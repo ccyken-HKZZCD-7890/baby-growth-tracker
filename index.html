@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>BB成長記錄表</title>
+  <meta name="description" content="香港新手爸媽全模組化離線育兒記錄表：食奶、瞓覺、換片、體溫生長、24H時間線、圖表、成長檔案及多人Google雙雲端免費同步">
+  <meta name="theme-color" content="#fff7f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161210" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" id="meta-theme-color" content="#fff7f0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="BB成長表">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="app-shell">
+    <!-- 系統提示橫幅（私密瀏覽降級／無損遷移通知） -->
+    <div id="storage-warning" class="storage-banner" role="alert" hidden></div>
+
+    <!-- 常駐頂部列 -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">🍼</span>
+        <h1 class="brand-title">BB成長記錄表</h1>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.0">v1.0</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
+          <span id="sync-dot" class="sync-dot" data-state="offline" aria-hidden="true">●</span>
+          <span id="sync-status-label" class="btn-label">雲端同步</span>
+        </button>
+        <button id="btn-open-share" type="button" class="icon-btn" aria-label="分享文字或匯出 CSV">
+          <span aria-hidden="true">📤</span>
+          <span class="btn-label">分享</span>
+        </button>
+        <button id="btn-theme-toggle" type="button" class="icon-btn" aria-label="切換至夜間模式" aria-pressed="false">
+          <span id="theme-icon" aria-hidden="true">🌙</span>
+          <span id="theme-text" class="btn-label">夜間</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 跨分頁常駐計時條（切去時間線／清單／圖表／成長都依然見到、絕不中斷） -->
+    <div id="global-timer-strip" class="live-timer-strip" role="status" hidden>
+      <div class="live-timer-info">
+        <span id="global-timer-badge" class="live-timer-badge">計時中</span>
+        <strong id="global-timer-clock" class="live-timer-clock">00:00</strong>
+        <span id="global-timer-sub" class="live-timer-sub">跨分頁常駐</span>
+      </div>
+      <button id="btn-global-timer-goto" type="button" class="btn-mini btn-timer-jump">返回操作</button>
+    </div>
+
+    <!-- 主頁頂部摘要與交更便條（於「快記」分頁顯示，由外殼即時維護） -->
+    <div id="shell-record-head" class="shell-record-head">
+      <section class="stats-bar" aria-label="今日育兒即時摘要">
+        <div class="stat-item">
+          <span class="stat-label">距上餐</span>
+          <strong id="stat-since" class="stat-value stat-milk">--</strong>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">目前狀態</span>
+          <strong id="stat-sleep-state" class="stat-value stat-sleep">--</strong>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">今日奶量</span>
+          <strong id="stat-today-ml" class="stat-value">0 ml</strong>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">今日換片</span>
+          <strong id="stat-today-diaper" class="stat-value stat-diaper">0尿 0屎</strong>
+        </div>
+      </section>
+
+      <section id="handover-bar" class="handover-bar is-empty" aria-label="交更一句話與今日交帶">
+        <div class="handover-main">
+          <button id="btn-handover-done" type="button" class="handover-check" aria-label="標記交更交帶已完成" aria-pressed="false" hidden>○</button>
+          <button id="btn-open-handover" type="button" class="handover-text-btn" aria-label="編輯交更便條">
+            <span id="handover-text" class="handover-text">📌 交更便條：按此寫低今日交帶（例：已食維他命D、下餐加10ml）</span>
+            <span id="handover-meta" class="handover-meta" hidden></span>
+          </button>
+        </div>
+        <button id="btn-edit-handover" type="button" class="btn-mini handover-edit-btn" aria-label="寫或修改交更便條">✏️</button>
+      </section>
+    </div>
+
+    <!-- 動態模組單一掛載主區（撳分頁即時 import() 載入對應模組） -->
+    <main id="module-stage" class="main-content" role="tabpanel" aria-live="polite">
+      <div class="module-loading-state">正在啟動統一 IndexedDB 資料大腦…</div>
+    </main>
+
+    <!-- 底部 5 大分頁常駐導覽列 -->
+    <nav class="bottom-nav" role="tablist" aria-label="主要功能分頁">
+      <button
+        id="tab-record"
+        type="button"
+        class="bottom-tab"
+        role="tab"
+        data-tab="record"
+        aria-selected="true"
+        tabindex="0"
+      >
+        <span class="tab-icon" aria-hidden="true">🍼<span id="tab-live-dot" class="tab-live-dot" hidden>●</span></span>
+        <span class="tab-text">快記</span>
+      </button>
+      <button
+        id="tab-timeline"
+        type="button"
+        class="bottom-tab"
+        role="tab"
+        data-tab="timeline"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span class="tab-icon" aria-hidden="true">🕒</span>
+        <span class="tab-text">時間線</span>
+      </button>
+      <button
+        id="tab-history"
+        type="button"
+        class="bottom-tab"
+        role="tab"
+        data-tab="history"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span class="tab-icon" aria-hidden="true">📋</span>
+        <span class="tab-text">過往清單</span>
+      </button>
+      <button
+        id="tab-charts"
+        type="button"
+        class="bottom-tab"
+        role="tab"
+        data-tab="charts"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span class="tab-icon" aria-hidden="true">📊</span>
+        <span class="tab-text">圖表</span>
+      </button>
+      <button
+        id="tab-growth"
+        type="button"
+        class="bottom-tab"
+        role="tab"
+        data-tab="growth"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span class="tab-icon" aria-hidden="true">🌱</span>
+        <span class="tab-text">成長</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== 編輯／補錄彈窗（時間置頂優先聚焦） ==================== -->
+  <div id="modal-edit" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-edit-title">補錄記錄</h2>
+        <button id="btn-close-edit" type="button" class="btn-close-modal" aria-label="關閉編輯視窗">✕</button>
+      </div>
+      <form id="edit-form" class="modal-body" novalidate>
+        <input id="edit-id" type="hidden">
+
+        <div class="form-field">
+          <label for="edit-category">記錄類別</label>
+          <select id="edit-category">
+            <option value="feed">食奶</option>
+            <option value="sleep">瞓覺</option>
+            <option value="diaper">換片</option>
+            <option value="health">體溫與生長</option>
+            <option value="more">更多項目</option>
+          </select>
+        </div>
+
+        <div class="modal-grid-datetime">
+          <div class="form-field">
+            <label for="edit-time">時間（或結束時間）</label>
+            <input id="edit-time" type="time" required>
+          </div>
+          <div class="form-field">
+            <label for="edit-date">日期（預設當日）</label>
+            <input id="edit-date" type="date" required>
+          </div>
+        </div>
+
+        <div id="edit-dynamic-fields" class="more-dynamic-fields"></div>
+
+        <div class="form-field">
+          <label id="edit-note-label" for="edit-note">備註（最多 120 字）</label>
+          <input id="edit-note" type="text" maxlength="120" autocomplete="off" placeholder="選填">
+        </div>
+
+        <p id="edit-error" class="field-error" role="alert" hidden></p>
+
+        <div class="modal-footer">
+          <button id="btn-cancel-edit" type="button" class="btn-secondary">取消</button>
+          <button id="btn-save-edit" type="submit" class="btn-primary">儲存變更</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 雲端同步、Drive 冷封存與空間保養彈窗 ==================== -->
+  <div id="modal-sync" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-sync-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-sync-title">☁️ 雙雲端同步與空間保養</h2>
+        <button id="btn-close-sync" type="button" class="btn-close-modal" aria-label="關閉同步視窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="sync-status-box" class="sync-status-box">
+          目前為純離線單機模式（全部資料安全儲存於統一 IndexedDB）。
+        </div>
+
+        <!-- 1. Google Sheets & Drive 連線設定 -->
+        <div class="share-section">
+          <span class="section-subtitle">1. Google 雙雲端連線（沿用原網址與權限）</span>
+          <div class="form-field">
+            <label for="input-sync-url">Google 網頁應用程式網址 (exec URL)</label>
+            <input id="input-sync-url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="modal-grid-2">
+            <div class="form-field">
+              <label for="input-sync-secret">家庭同步密碼</label>
+              <input id="input-sync-secret" type="password" autocomplete="off" placeholder="與 Code.gs 一致">
+            </div>
+            <div class="form-field">
+              <label for="input-sync-device">裝置名稱（選填）</label>
+              <input id="input-sync-device" type="text" maxlength="20" autocomplete="off" placeholder="例：媽媽手機">
+            </div>
+          </div>
+          <div class="share-btn-grid">
+            <button id="btn-save-sync-cfg" type="button" class="btn-primary">儲存並立即同步</button>
+            <button id="btn-sync-now" type="button" class="btn-secondary">🔄 立即同步</button>
+          </div>
+          <div class="share-btn-grid">
+            <button id="btn-copy-invite" type="button" class="btn-action">📩 複製家庭邀請碼</button>
+            <button id="btn-disconnect-sync" type="button" class="btn-secondary">停用雲端同步</button>
+          </div>
+        </div>
+
+        <!-- 2. 其他家人一鍵連線 -->
+        <div class="share-section">
+          <span class="section-subtitle">2. 其他家人一鍵連線</span>
+          <div class="form-field">
+            <label for="input-invite-code">貼上家庭邀請碼 (BBSYNC1:...)</label>
+            <div class="sync-row">
+              <textarea id="input-invite-code" rows="2" placeholder="貼上 WhatsApp 收到嘅家庭邀請碼…"></textarea>
+              <button id="btn-apply-invite" type="button" class="btn-primary">連線</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 統一 IndexedDB 與相片快取空間管理 -->
+        <div class="share-section">
+          <span class="section-subtitle">3. 本機 IndexedDB 與相片快取保養</span>
+          <div id="storage-report-box" class="cloud-stat-card">正在計算統一 IndexedDB 容量…</div>
+          <div class="share-btn-grid">
+            <button id="btn-clear-photo-cache" type="button" class="btn-action">🧹 清空本機相片快取</button>
+            <button id="btn-cloud-backup-now" type="button" class="btn-action">☁️ 立即雲端全庫備份</button>
+          </div>
+          <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100% 保留；雲端備份會直接寫入 Google Drive「BB成長記錄_雲端資料庫/backup-latest.json」，無須佔用手機本機下載位。</p>
+        </div>
+
+        <!-- 4. Google Drive 月度冷封存與清理 -->
+        <div class="share-section">
+          <span class="section-subtitle">4. 熱冷分離：自動封存舊記錄至 Google Drive</span>
+          <div class="archive-cutoff-pills archive-cutoff-3" role="group" aria-label="選擇封存清理範圍">
+            <button type="button" class="archive-cutoff-pill" data-days="60" aria-pressed="true">超過 60 日 (建議)</button>
+            <button type="button" class="archive-cutoff-pill" data-days="180" aria-pressed="false">超過 180 日</button>
+            <button type="button" class="archive-cutoff-pill" data-days="365" aria-pressed="false">超過 365 日</button>
+          </div>
+          <button id="btn-archive-purge" type="button" class="btn-archive-purge">
+            📦 封存超過 60 日舊資料上 Google Drive 並清理本機
+          </button>
+          <p class="helper-text">會自動將舊記錄按月份存成 archive-YYYY-MM.json 並先更新 backup-latest.json，再同步清理本機與試算表（寫入防復活標記），日後隨時可於「過往清單 → ☁️ Drive 封存」翻查。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 分享與匯出彈窗（純分享／CSV，無本機備份雜檔） ==================== -->
+  <div id="modal-share" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-share-title" hidden>
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-share-title">📤 分享與匯出記錄</h2>
+        <button id="btn-close-share" type="button" class="btn-close-modal" aria-label="關閉分享視窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="share-section">
+          <span class="section-subtitle">1. 選擇分享範圍</span>
+          <div class="share-range-pills" role="group" aria-label="分享範圍">
+            <button type="button" class="share-range-pill" data-range="today" aria-pressed="true">僅今日</button>
+            <button type="button" class="share-range-pill" data-range="3d" aria-pressed="false">最近 3 日</button>
+            <button type="button" class="share-range-pill" data-range="selected" aria-pressed="false">目前所選日子</button>
+            <button type="button" class="share-range-pill" data-range="all" aria-pressed="false">本機全部</button>
+          </div>
+          <p id="share-range-info" class="helper-text"></p>
+        </div>
+
+        <div class="share-section">
+          <span class="section-subtitle">2. 傳送畀家人／陪月／母嬰健康院</span>
+          <div class="share-btn-grid">
+            <button id="btn-copy-text" type="button" class="btn-action">💬 複製文字</button>
+            <button id="btn-native-share" type="button" class="btn-action">📲 系統分享</button>
+            <button id="btn-export-csv" type="button" class="btn-action">📊 匯出 CSV</button>
+            <button id="btn-share-goto-cloud" type="button" class="btn-action">☁️ 雲端備份/封存</button>
+          </div>
+          <p class="helper-text">所有永久備份已改為直上 Google Drive「BB成長記錄_雲端資料庫」，可按「☁️ 雲端備份/封存」一鍵執行。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 交更便條編輯彈窗 ==================== -->
+  <div id="modal-handover" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-handover-title" hidden>
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-handover-title">📌 交更便條／今日交帶</h2>
+        <button id="btn-close-handover" type="button" class="btn-close-modal" aria-label="關閉交更便條視窗">✕</button>
+      </div>
+      <form id="handover-form" class="modal-body" novalidate>
+        <div class="preset-chips" id="handover-preset-chips" role="group" aria-label="交更快捷標籤">
+          <button type="button" class="preset-chip handover-preset-btn" data-preset="已食維他命D">已食維他命D</button>
+          <button type="button" class="preset-chip handover-preset-btn" data-preset="已沖涼">已沖涼</button>
+          <button type="button" class="preset-chip handover-preset-btn" data-preset="下餐試加10ml">下餐試加10ml</button>
+          <button type="button" class="preset-chip handover-preset-btn" data-preset="留意體溫">留意體溫</button>
+          <button type="button" class="preset-chip handover-preset-btn" data-preset="已掃風">已掃風</button>
+        </div>
+        <div class="form-field">
+          <label for="input-handover-text">交帶內容（最多 120 字・多人同步可見）</label>
+          <textarea id="input-handover-text" rows="3" maxlength="120" placeholder="例：今朝 8 點已食維他命 D，下餐試加 10 ml…"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-clear-handover" type="button" class="btn-secondary">清空便條</button>
+          <button id="btn-save-handover" type="submit" class="btn-primary">儲存交帶</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 自定義項目管理彈窗 ==================== -->
+  <div id="modal-custom" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-custom-title" hidden>
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-custom-title">⚙ 管理「更多」自定義項目</h2>
+        <button id="btn-close-custom" type="button" class="btn-close-modal" aria-label="關閉自定義管理視窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="custom-add-form" class="more-form" novalidate>
+          <div class="custom-input-grid">
+            <div class="form-field">
+              <label for="input-custom-name">項目名稱</label>
+              <input id="input-custom-name" type="text" maxlength="16" autocomplete="off" placeholder="例：Tummy Time">
+            </div>
+            <div class="form-field">
+              <label for="input-custom-emoji">圖示 (選填)</label>
+              <input id="input-custom-emoji" type="text" maxlength="4" autocomplete="off" placeholder="例：☀️">
+            </div>
+          </div>
+          <p id="custom-error" class="field-error" role="alert" hidden></p>
+          <button type="submit" class="btn-primary">＋ 新增自定義按鈕</button>
+        </form>
+        <div id="custom-items-list" class="custom-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 當日全部換片相簿彈窗（覆診／健康院專用・Layer 1） ==================== -->
+  <div id="modal-photo-gallery" class="modal-backdrop modal-layer-gallery" role="dialog" aria-modal="true" aria-labelledby="modal-gallery-title" hidden>
+    <div class="modal-card modal-gallery-card">
+      <div class="modal-header">
+        <h2 id="modal-gallery-title">📷 當日換片相簿</h2>
+        <button id="btn-close-gallery" type="button" class="btn-close-modal" aria-label="關閉當日換片相簿">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="date-nav-row">
+          <button id="btn-gal-prev" type="button" class="btn-mini" aria-label="前一日換片相">◀</button>
+          <div class="date-picker-wrap">
+            <label for="input-gal-date" class="sr-only">選擇換片相簿日期</label>
+            <input id="input-gal-date" type="date">
+          </div>
+          <button id="btn-gal-today" type="button" class="btn-mini btn-accent">今日</button>
+          <button id="btn-gal-next" type="button" class="btn-mini" aria-label="後一日換片相">▶</button>
+        </div>
+        <p id="gallery-summary" class="helper-text" aria-live="polite"></p>
+        <div id="gallery-list" class="gallery-list"></div>
+        <div class="modal-footer">
+          <button id="btn-gallery-done" type="button" class="btn-primary">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 全尺寸高清睇相彈窗（Layer 2・支援存落相簿） ==================== -->
+  <div id="modal-photo" class="modal-backdrop modal-layer-photo" role="dialog" aria-modal="true" aria-labelledby="modal-photo-title" hidden>
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-photo-title">📷 換片相片</h2>
+        <button id="btn-close-photo" type="button" class="btn-close-modal" aria-label="關閉相片視窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="photo-viewer-meta" class="helper-text"></p>
+        <div id="photo-viewer-loading" class="helper-text" hidden>正在從快取／Google Drive 載入高清相片…</div>
+        <img id="photo-viewer-img" class="photo-full-img" alt="BB 換片相片" hidden>
+        <p id="photo-viewer-error" class="field-error" role="alert" hidden></p>
+        <div class="modal-footer">
+          <button id="btn-photo-share" type="button" class="btn-secondary" hidden>📤 存落相簿／分享</button>
+          <button id="btn-photo-done" type="button" class="btn-primary">關閉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 通用無障礙確認彈窗（Layer 3） ==================== -->
+  <div id="modal-confirm" class="modal-backdrop modal-layer-confirm" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title" hidden>
+    <div class="modal-card modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-confirm-title">確認操作</h2>
+        <button id="btn-close-confirm" type="button" class="btn-close-modal" aria-label="關閉確認視窗">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="modal-confirm-desc" class="confirm-desc"></p>
+        <div class="modal-footer">
+          <button id="btn-confirm-cancel" type="button" class="btn-secondary">保留</button>
+          <button id="btn-confirm-ok" type="button" class="btn-danger">確認</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知＋8 秒復原列 -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toast-msg"></span>
+    <button id="toast-undo" type="button" class="toast-undo-btn" hidden>復原</button>
+  </div>
+
+  <!-- 原生 ES Module 單一入口（零框架、零打包；撳分頁自動懶加載 modules/mod-*.js） -->
+  <script type="module" src="./core/app-shell.js"></script>
+</body>
+</html>
