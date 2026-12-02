@@ -1,8 +1,8 @@
-# BB成長記錄表 v1.2（全模組化統一 IndexedDB＋Google 雙雲端免費同步 PWA）— 專案說明書 (README)
+# BB成長記錄表 v1.2（v1.2.1 瘦身強化版｜全模組化統一 IndexedDB＋Google 雙雲端免費同步 PWA）— 專案說明書 (README)
 
-> **目前版本**：`v1.2`（2026-12-02｜新增「🧩 育兒工具大堂」與第一隻獨立外掛模組 **🌊 白噪音安撫機＋Google Drive 私人安撫音檔庫**）｜詳細更新紀錄請查閱 **`UPDATE.md`**｜排錯紀錄請查閱 **`BUGFIX.md`**
+> **目前版本**：`v1.2`（核心快取 **`v1.2.1`**｜2026-12-02｜外殼核心瘦身重構、防重疊彈窗堆疊、統一計時收斂與 1 秒定時器慳電優化）｜詳細更新紀錄請查閱 **`UPDATE.md`**｜排錯紀錄請查閱 **`BUGFIX.md`**
 >
-> **本檔案用途**：同時寫畀 **專案擁有人** 同 **日後協助修改程式嘅 AI**。日後開全新對話時，只要交低本專案並講「請先閱讀 README.md、UPDATE.md 及 BUGFIX.md，我想改……」，AI 即可即時掌握 `v1.2` 嘅兩層模組隔離架構、統一 IndexedDB 結構、Google 雙雲端熱冷分離與外掛大堂規範，絕不破壞現有功能。
+> **本檔案用途**：同時寫畀 **專案擁有人** 同 **日後協助修改程式嘅 AI**。日後開全新對話時，只要交低本專案並講「請先閱讀 README.md、UPDATE.md 及 BUGFIX.md，我想改……」，AI 即可即時掌握 `v1.2.1` 嘅兩層模組隔離架構、精簡外殼分工、統一 IndexedDB 結構、Google 雙雲端熱冷分離與外掛大堂規範，絕不破壞現有功能。
 
 ---
 
@@ -13,10 +13,10 @@
   * 純 HTML / CSS / 原生 ES Modules JavaScript（`<script type="module">` ＋ 動態 `import()`），**零框架、零打包工具、零外部 CDN**，直接託管於 **GitHub Pages**（使用相對路徑 `./`）。
   * 全站日期選擇器統一顯示香港中文格式 **`2026年12月2日 (三)`**，徹底解決手機與電腦瀏覽器原生日期格式不一致問題。
   * 採用 **CSS Container Queries (`@container`)**、Intrinsic `auto-fit` 彈性網格、`clamp()` 流體字體及安全區（`env(safe-area-inset-*)`），全面支援 iPhone / iPad / Android 手機、摺機外屏／內屏、平板及橫屏。
-* **單一外殼＋動態懶加載＋插件大堂（Plugin Hub）**：
+* **精簡外殼＋動態懶加載＋插件大堂（Plugin Hub）**：
   * 底部 5 大分頁為 **`🍼 快記`｜`🕒 時間線`｜`📋 過往清單`｜`📊 圖表`｜`⋯ 更多`**；成長檔案由快記「更多 → 🌱 打針／加固」直入並自動雙向連動時間線與清單。
   * 底欄「⋯ 更多」作為 **🧩 育兒工具大堂**，現已裝載 **`🌊 白噪音安撫機`**，日後可隨時擴充紅光小夜燈、發燒食藥倒數、媽媽袋 Checklist 等獨立模組，撳到先載入、零拖慢主頁、0% 風險影響日常記錄。
-  * 跨分頁常駐 **餵奶／瞓覺互斥計時條** 與 **白噪音播放條**，切換任何分頁零閃屏、不斷計時、不斷安撫聲。
+  * **[v1.2.1 瘦身強化]** 原 960 行 `core/app-shell.js` 拆分為職責單一嘅三兄弟：`core/app-shell.js`（約 350 行分階段啟動與狀態總控）、`core/shell-ui.js`（DOM 參照快取、統一 `runAction` 除錯與防重疊 `createModalStack`）及 `core/shell-modals.js`（6 大共用彈窗與 `diaperPhotoActions`），配合 1 秒定時器摘要快取大幅減少手機耗電。
 * **統一 IndexedDB 資料大腦（`baby-tracker-unified.v1`）**：
   * 徹底擺脫 5 MB `localStorage` 上限，單一 IndexedDB 統一管理日常熱記錄、成長檔案、交更便條、相片 LRU 30 張滾動快取、雲端歷史月份與安撫音檔快取，內置由 `v0.9` 自動無損過戶。
 * **雙手機防重覆加速同步＋Google 雙雲端（免重授權）**：
@@ -31,7 +31,7 @@
 baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口）
 ├── index.html                       # 單一輕量外殼（摘要、便條、常駐計時/白噪音列、5分頁底欄、多層彈窗）
 ├── styles.css                       # 全站自適應樣式（首行標註版本，含日間/夜間/高對比/純黑模式）
-├── sw.js                            # 離線優先 Service Worker（預快取全部 core/ 與 modules/）
+├── sw.js                            # 離線優先 Service Worker（快取 v1.2.1，預快取全部 core/ 與 modules/）
 ├── manifest.webmanifest             # PWA 主畫面設定檔
 ├── icon-192.png                     # PWA 圖示 (192x192)
 ├── icon-512.png                     # PWA 圖示 (512x512)
@@ -41,11 +41,13 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口）
 ├── UPDATE.md                        # 版本更新紀錄
 ├── BUGFIX.md                        # 實測除錯紀錄
 ├── core/                            # 【系統共用大腦】
-│   ├── app-shell.js                 # 外殼總控、動態 import() 載入器、成長連動橋接、多層彈窗堆疊
+│   ├── app-shell.js                 # [v1.2.1 瘦身] 分階段啟動、統一計時收斂、動態 import() 與慳電定時器
+│   ├── shell-ui.js                  # [v1.2.1 新增] DOM 參照快取、AppError/runAction、防重疊多層彈窗堆疊與工具
+│   ├── shell-modals.js              # [v1.2.1 新增] 6 大共用彈窗總管與統一 diaperPhotoActions
 │   ├── db.js                        # 統一 IndexedDB (baby-tracker-unified.v1) 與 v0.9 無損遷移器
 │   ├── sync.js                      # Sheets 加速同步＋Drive 相片、月度冷封存與私人安撫音檔引擎
 │   ├── photo.js                     # Canvas 壓縮、Drive 讀取快取與 Web Share 存落手機相簿
-│   ├── whitenoise-engine.js         # [v1.2] 跨分頁常駐 Web Audio 合成、15 秒錄音與 Wake Lock 引擎
+│   ├── whitenoise-engine.js         # 跨分頁常駐 Web Audio 合成、15 秒錄音與 Wake Lock 引擎
 │   └── utils.js                     # 純邏輯、香港疫苗表、統一中文日期元件、音檔驗證與安全 DOM
 ├── modules/                         # 【獨立隔離分頁與外掛模組】（撳到先載入）
 │   ├── mod-record.js                # 分頁 1：日常快記（食奶／瞓覺／換片／體溫生長／更多）
@@ -54,9 +56,9 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口）
 │   ├── mod-charts.js                # 分頁 4：純本機離線 SVG 統計圖表
 │   ├── mod-growth.js                # 成長檔案（加固優先｜發展里程碑｜核對版香港疫苗）
 │   ├── mod-more.js                  # 分頁 5：🧩 育兒工具大堂 (Plugin Hub)
-│   └── mod-whitenoise.js            # [v1.2] 外掛模組：🌊 白噪音安撫機＋Google Drive 私人音檔庫
+│   └── mod-whitenoise.js            # 外掛模組：🌊 白噪音安撫機＋Google Drive 私人音檔庫
 ├── tests/                           # 【自動化測試】
-│   └── tests.js                     # 27 組自動化單元測試（含防重覆計時與白噪音音檔驗證）
+│   └── tests.js                     # 31 組自動化單元測試（含防重疊彈窗、runAction、防重覆計時與白噪音驗證）
 └── server/                          # 【後端參考範本】（⚠️ 切勿將含真實密碼嘅版本推上公開 GitHub）
     └── Code.gs                      # Google Apps Script v1.2（Sheets 同步＋Drive 三大資料夾讀寫）
 ```
@@ -70,7 +72,7 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口）
 | **Google Sheets** | `Records`、`State`、`Growth` | 多人即時同步熱資料、跨手機計時狀態、交更便條、`purgeMeta` 防復活標記與成長檔案 |
 | **Google Drive** | `BB成長記錄_換片相片` | 永久保存換片高清原圖（100% 沿用 `v0.9` 舊資料夾，舊相無縫續睇） |
 | **Google Drive** | `BB成長記錄_雲端資料庫` | 存放月度冷封存檔（`archive-YYYY-MM.json`）與雲端全庫快照（`backup-latest.json`），零本機備份檔 |
-| **Google Drive** | `BB成長記錄_安撫音檔` | **[v1.2 新增]** 私人安撫音檔庫：同步爸媽 15 秒錄音給家人手機，亦支援自行喺電腦放入短 MP3／M4A（≤ 6 MB）供全家離線快取循環播放 |
+| **Google Drive** | `BB成長記錄_安撫音檔` | 私人安撫音檔庫：同步爸媽 15 秒錄音給家人手機，亦支援自行喺電腦放入短 MP3／M4A（≤ 6 MB）供全家離線快取循環播放 |
 
 ---
 
@@ -80,26 +82,22 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口）
    * 預設停於「食奶」，支援瓶餵（`30/60/90/120/180/240 ml`）與親餵（`左邊/右邊/兩邊` 及上次提示）；雙計時器絕對互斥防撞，儲存前先 3 秒極速對數＋固定 Session ID 防重複＋3 分鐘手動防重覆確認。
    * 換片支援小便 `透明/淡黃/深黃 🚨`、大便 `淺白/紅 🚨` 即時警示及壓縮影相上 Drive；「更多」將打針與加固合併成單一 **`🌱 打針／加固`** 入口直入成長檔案。
 2. **分頁 2（24H 時間線 `modules/mod-timeline.js`）**：單一全闊統一欄（每小時 44px 真實比例），重疊先並排，跨午夜自動拆段且奶量只計完成日，附離線 PNG 匯出。
-3. **分頁 3（過往清單 `modules/mod-history.js`）**：最新日期置頂、每日由早到晚排序；編輯換片預設隱藏縮圖改以 `👁 睇相` 按需開啟大圖（`modalStack` 多層彈窗）；內置當日換片相簿及 `☁️ Drive 月度封存` 翻查。
+3. **分頁 3（過往清單 `modules/mod-history.js`）**：最新日期置頂、每日由早到晚排序；編輯換片預設隱藏縮圖改以 `👁 睇相` 按需開啟大圖（`createModalStack` 多層彈窗）；內置當日換片相簿及 `☁️ Drive 月度封存` 翻查。
 4. **分頁 4（統計圖表 `modules/mod-charts.js`）**：7 / 14 / 30 日純本機離線 SVG 趨勢圖（奶量、夜／日睡眠、37.5°C 體溫線、體重／身高／頭圍、濕片統計）。
 5. **成長檔案（`modules/mod-growth.js`）**：分頁由左至右為 **`🥣 加固`（預設）｜`🌟 發展`｜`💉 疫苗`**，頂置 48 小時針後觀察條；疫苗還原獨立詳情彈窗（可改針名、三合一地點定位／Google Maps、48H 反應、小學摺疊區＋7 項自費針快捷鍵）；全部記錄雙向自動同步至 24H 時間線與過往清單。
 6. **分頁 5（育兒工具大堂 `modules/mod-more.js` → 白噪音安撫機 `modules/mod-whitenoise.js`）**：
    * 0 KB 離線 Web Audio API 數學合成 5 種護耳聲（粉紅噪音、啡噪音、白噪音、子宮心跳、節奏「噓～噓～」），支援 15 / 30 / 60 分鐘最後 30 秒平滑淡出、純黑省電防誤觸模式（Wake Lock＋雙擊解鎖）、15 秒爸媽錄音／手機自揀音檔及 Google Drive 私人音檔庫同步。
-7. **安全與無障礙鐵則**：嚴禁 `innerHTML` 渲染用戶資料（一律 `createElement`＋`textContent`）；全站輸入框 `>= 16px` 防 iOS 縮放；每次改版同步核對 `core/utils.js`、`index.html`、`styles.css`、`sw.js`、`tests.html`、`tests/tests.js`。
+7. **安全與無障礙鐵則**：嚴禁 `innerHTML` 渲染用戶資料（一律 `createElement`＋`textContent`）；全站輸入框 `>= 16px` 防 iOS 縮放；每次改版同步核對 `sw.js` 預快取清單與 `tests/tests.js`。
 
 ---
 
-## 5. `v1.1` → `v1.2` 無痛升級與部署步驟
+## 5. `v1.2` → `v1.2.1` 無痛升級步驟（免動後端）
 
-### A. 升級 Google Apps Script 後端（啟用 Google Drive 私人安撫音檔庫・免重新授權）
-1. 打開原有 Google 試算表 →「擴充功能」→「Apps Script」。
-2. 貼上新版 **`server/Code.gs`**，**將 `FAMILY_SECRET` 改回你原本設定好嘅家庭密碼**並按儲存。
-3. 右上角「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「**新版本**」→ 按「**部署**」（沿用原有 `DriveApp` 權限，**無須重新授權、不改 `/exec` 網址、家人手機零重連**）。
-4. **⚠️ 安全提醒**：切勿將含真實 `FAMILY_SECRET` 密碼嘅 `Code.gs` 上傳至公開 GitHub 專案。
-
-### B. 上傳至 GitHub Pages
-1. 依資料夾結構上傳／覆蓋更新檔案（特別留意新檔案位置：`core/whitenoise-engine.js`、`modules/mod-whitenoise.js`，以及子資料夾內嘅 `tests/tests.js`）。
-2. 待 GitHub **Actions** 分頁最新一行變為綠色剔號後，按強制重整確認頂部徽章顯示 **`v1.2`**。
-3. 開啟 `.../tests.html` 確認 **27 / 27 項測試全數通過 (v1.2)**，再點入底欄 **`⋯ 更多 → 🌊 白噪音安撫機`** 實測離線合成聲、純黑防誤觸模式、15 秒錄音及 Google Drive 私人音檔庫。
+1. **無須改動 Google Apps Script**：`v1.2.1` 屬純前端架構瘦身與穩定性強化，完全沿用 `v1.2` 嘅 `Code.gs`，**免重新部署、免重新授權、家人手機零重連**。
+2. **上傳至 GitHub Pages**：
+   * `core/` 資料夾：新增 **`shell-ui.js`** 與 **`shell-modals.js`**，並覆蓋瘦身版 **`app-shell.js`**。
+   * 根目錄：覆蓋 **`sw.js`**、**`README.md`**、**`UPDATE.md`**。
+   * `tests/` 資料夾：覆蓋 **`tests.js`**。
+3. 待 GitHub **Actions** 分頁變綠剔後，開啟 `.../tests.html` 確認 **🎉 全部 31 / 31 項測試全數通過！(v1.2 / v1.2.1)** 即可完成驗證。
 
 > **本機測試提醒**：因採用瀏覽器原生 ES Modules（`<script type="module">`），不可直接雙擊本機 `index.html`（`file://`）打開，必須透過 **GitHub Pages（`https://`）** 或本機簡易 HTTP 伺服器運行。

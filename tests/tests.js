@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   BB成長記錄表 v1.2.1 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
@@ -9,6 +9,11 @@ import {
   findCompletedSessionRecord,
   reconcileTimersWithRecords
 } from '../core/sync.js';
+import {
+  AppError,
+  runAction,
+  createModalStack
+} from '../core/shell-ui.js';
 
 const tests = [];
 
@@ -501,6 +506,118 @@ test('27. v1.2 錄音中繼資料標準化與自動停機倒數格式化 (format
   assertEqual(Utils.formatCountdownMS(0), '00:00');
 });
 
+/* ==================== 10. v1.2.1 Additions: Modal Stack, runAction & Timer Pipeline ==================== */
+
+test('28. v1.2.1 多層彈窗堆疊與確認框排隊：連續觸發確認框絕不互覆或懸掛', async () => {
+  const mLayer1 = document.createElement('div');
+  const mConfirm = document.createElement('div');
+  const mTitle = document.createElement('h2');
+  const mDesc = document.createElement('p');
+  const mOk = document.createElement('button');
+  const mCancel = document.createElement('button');
+  mLayer1.hidden = true;
+  mConfirm.hidden = true;
+
+  const stack = createModalStack({
+    confirmModal: mConfirm,
+    confirmTitle: mTitle,
+    confirmDesc: mDesc,
+    confirmOk: mOk,
+    confirmCancel: mCancel
+  });
+
+  stack.push(mLayer1);
+  assertEqual(stack.size(), 1);
+  assertEqual(mLayer1.hidden, false);
+
+  const p1 = stack.openConfirm({ title: '第一個確認', desc: '確認 A' });
+  const p2 = stack.openConfirm({ title: '第二個確認', desc: '確認 B' });
+  assertEqual(mTitle.textContent, '第一個確認');
+
+  await stack.resolveTopConfirm(true);
+  assertEqual(await p1, true, '第一個確認框應正常返回 true');
+  assertEqual(mTitle.textContent, '第二個確認', '第二個排隊確認框應自動接續顯示');
+
+  await stack.resolveTopConfirm(false);
+  assertEqual(await p2, false, '第二個確認框應正常返回 false');
+  assertEqual(stack.size(), 1, '關閉確認框後底層彈窗必須仍保持開啟');
+  assertEqual(mLayer1.hidden, false);
+
+  await stack.closeTop();
+  assertEqual(stack.size(), 0);
+  assertEqual(mLayer1.hidden, true);
+});
+
+test('29. v1.2.1 統一非同步錯誤處理包裝 (runAction + AppError)', async () => {
+  const messages = [];
+  const fakeToast = (m) => messages.push(m);
+
+  const okRes = await runAction(async () => 42, { toast: fakeToast, successMessage: '完成操作' });
+  assertEqual(okRes.ok, true);
+  assertEqual(okRes.result, 42);
+  assertEqual(messages[0], '完成操作');
+
+  const failRes = await runAction(async () => {
+    throw new AppError('密碼格式錯誤', 'BAD_SECRET');
+  }, { toast: fakeToast });
+  assertEqual(failRes.ok, false);
+  assertEqual(failRes.error.code, 'BAD_SECRET');
+  assertEqual(messages[1], '密碼格式錯誤');
+});
+
+test('30. v1.2.1 成長檔案 ↔ 日常記錄反向更新：修改連動記錄時間後保留 growthId 並可回寫', () => {
+  const baseTs = new Date(2026, 11, 2, 10, 0, 0).getTime();
+  const linked = Utils.buildLinkedRecordFromGrowth({
+    id: 'solid_pumpkin',
+    kind: 'solid',
+    foodName: '南瓜蓉',
+    reaction: 'safe',
+    date: '2026-12-02',
+    time: '10:00'
+  }, null, baseTs);
+
+  const editedTs = new Date(2026, 11, 2, 11, 45, 0).getTime();
+  const edited = Utils.normalizeRecord({
+    ...linked,
+    timestamp: editedTs,
+    note: '改回 11:45 食完半碗',
+    updatedAt: editedTs
+  });
+
+  assertEqual(edited.growthId, 'solid_pumpkin');
+  assertEqual(Utils.formatTimeHM(edited.timestamp), '11:45');
+  assertEqual(edited.note, '改回 11:45 食完半碗');
+});
+
+test('31. v1.2.1 統一計時收斂管線：同時處理雙開衝突與已完成區段歸零', () => {
+  const tFeed = 1764650000000;
+  const tSleep = tFeed + 30000;
+  const doneFeed = Utils.normalizeRecord({
+    id: buildSessionRecordId('feed', tFeed),
+    category: 'feed',
+    amountMl: 120,
+    milkType: 'formula',
+    startTime: tFeed,
+    endTime: tFeed + 600000,
+    timestamp: tFeed + 600000,
+    updatedAt: tFeed + 600000
+  });
+
+  // Step 1: Dual running conflict -> earlier feed wins, sleep cleared
+  const resolved = Utils.resolveDualRunningTimers({
+    feed: Utils.startTimer(tFeed),
+    sleep: Utils.startTimer(tSleep)
+  }, tSleep + 1000);
+  assertEqual(resolved.feed.status, 'running');
+  assertEqual(resolved.sleep.status, 'idle');
+
+  // Step 2: Reconcile against completed record -> feed also resets cleanly to idle
+  const reconciled = reconcileTimersWithRecords({ feed: resolved.feed, sleep: resolved.sleep }, [doneFeed], tFeed + 610000);
+  assertEqual(reconciled.timers.feed.status, 'idle');
+  assertEqual(reconciled.timers.sleep.status, 'idle');
+  assertEqual(reconciled.clearedKinds.length, 1);
+});
+
 /* ==================== Runner ==================== */
 
 async function runAll() {
@@ -542,7 +659,7 @@ async function runAll() {
 
   sumEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
   sumEl.textContent = failed === 0
-    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ')'
+    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ' / v1.2.1)'
     : '⚠️ 測試完成：通過 ' + passed + ' 項，失敗 ' + failed + ' 項';
 }
 
