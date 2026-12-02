@@ -1,0 +1,782 @@
+/* ==========================================================================
+   BB成長記錄表 v1.2.2 — core/utils-views.js
+   職責：
+   1. 跨午夜分段與快取 (WeakMap) ＋ 單次 O(N) 按日建立索引加速 30 日圖表與時間線
+   2. 24H 統一時間線重疊並排排版演算法 (layoutTimelineEvents)
+   3. 過往清單篩選與分組、主頁即時摘要、防重覆提交鎖
+   4. 強化安全 CSV 匯出（抵禦首部空白＋公式注入與 Unicode 控制字元）
+   5. 家庭邀請碼編解碼（設 URL 與密碼長度安全上限防異常巨型輸入）
+   ========================================================================== */
+
+import {
+  LIMITS,
+  CATEGORIES,
+  BREAST_SIDES,
+  MILK_TYPES,
+  DIAPER_TYPES,
+  URINE_COLORS,
+  POOP_COLORS
+} from './utils-constants.js';
+import {
+  toLocalDateKey,
+  parseLocalDateKey,
+  getLocalDayBounds,
+  shiftDateKey,
+  formatTimeHM,
+  formatDurationLabel,
+  formatSinceLabel,
+  getActiveRecords,
+  sortRecordsDesc,
+  sortRecordsAsc,
+  sanitizeTimerState,
+  createIdleTimer,
+  getTimerElapsedMs
+} from './utils-domain.js';
+
+// Per-record cached interval splits (auto GC'd when record objects are replaced)
+const intervalSplitCache = new WeakMap();
+
+/* ==========================================================================
+   1. Midnight Interval Splitting & 24H Proportional Timeline Layout
+   ========================================================================== */
+
+export function splitIntervalByLocalDay(startTime, endTime) {
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) {
+    return [];
+  }
+  const segments = [];
+  let cursor = startTime;
+  const finalEnd = endTime;
+  let safety = 0;
+
+  while (cursor < finalEnd && safety < 7) {
+    safety += 1;
+    const dayKey = toLocalDateKey(cursor);
+    const bounds = getLocalDayBounds(dayKey);
+    if (!bounds) break;
+
+    const segEnd = Math.min(finalEnd, bounds.end);
+    const isCrossFromPrev = cursor === bounds.start && startTime < bounds.start;
+    const isCrossToNext = segEnd === bounds.end && finalEnd > bounds.end;
+
+    const startHour = (cursor - bounds.start) / 3600000;
+    const endHour = (segEnd - bounds.start) / 3600000;
+
+    const dayStart = bounds.start + 7 * 3600000;
+    const dayEnd = bounds.start + 19 * 3600000;
+    const dayOverlapStart = Math.max(cursor, dayStart);
+    const dayOverlapEnd = Math.min(segEnd, dayEnd);
+    const daySec = dayOverlapEnd > dayOverlapStart ? Math.round((dayOverlapEnd - dayOverlapStart) / 1000) : 0;
+    const totalSec = Math.max(1, Math.round((segEnd - cursor) / 1000));
+    const nightSec = Math.max(0, totalSec - daySec);
+
+    segments.push({
+      dateKey: dayKey,
+      segStart: cursor,
+      segEnd,
+      startHour,
+      endHour,
+      startLabel: formatTimeHM(cursor),
+      endLabel: isCrossToNext ? '24:00' : formatTimeHM(segEnd),
+      durationSec: totalSec,
+      daySec,
+      nightSec,
+      sleepKind: nightSec >= daySec ? 'night' : 'nap',
+      isCrossFromPrev,
+      isCrossToNext
+    });
+
+    cursor = segEnd;
+  }
+
+  return segments;
+}
+
+function getCachedRecordIntervalSplits(record) {
+  if (!record || !Number.isFinite(record.startTime) || !Number.isFinite(record.endTime) || record.endTime <= record.startTime) {
+    return [];
+  }
+  const hit = intervalSplitCache.get(record);
+  if (hit && hit.startTime === record.startTime && hit.endTime === record.endTime) {
+    return hit.segments;
+  }
+  const segments = splitIntervalByLocalDay(record.startTime, record.endTime);
+  intervalSplitCache.set(record, { startTime: record.startTime, endTime: record.endTime, segments });
+  return segments;
+}
+
+export function splitSleepByLocalDay(record) {
+  if (!record || record.category !== 'sleep' || record.deletedAt) return [];
+  return getCachedRecordIntervalSplits(record).map((seg) => ({
+    ...seg,
+    recordId: record.id,
+    fullDurationSec: record.durationSec,
+    note: record.note || ''
+  }));
+}
+
+export function formatRecordShortSummary(r) {
+  if (!r) return '';
+  if (r.category === 'feed') {
+    const dur = r.durationSec ? ' · ' + formatDurationLabel(r.durationSec) : '';
+    if (r.feedMode === 'breast' || r.milkType === 'direct') {
+      return '親餵（' + (BREAST_SIDES[r.breastSide] || '左邊') + '）' + dur;
+    }
+    const vol = r.amountMl > 0 ? r.amountMl + 'ml' : '0ml';
+    const type = MILK_TYPES[r.milkType] || '';
+    return '食奶 ' + vol + (type ? ' (' + type + ')' : '') + dur;
+  }
+  if (r.category === 'sleep') return '瞓覺 ' + formatDurationLabel(r.durationSec);
+  if (r.category === 'diaper') {
+    const base = DIAPER_TYPES[r.diaperType] || '換片';
+    const uCol = r.urineColor ? '尿:' + (URINE_COLORS[r.urineColor] || '') : '';
+    const pCol = r.poopColor ? '屎:' + (POOP_COLORS[r.poopColor] || '') : '';
+    const det = [uCol, pCol].filter(Boolean).join(' / ');
+    return '換片 ' + base + (det ? '・' + det : '') + (r.photoId ? ' 📷' : '');
+  }
+  if (r.category === 'health') {
+    const parts = [];
+    if (r.tempC != null) parts.push('體溫 ' + r.tempC + '°C');
+    if (r.weightKg != null) parts.push('重 ' + r.weightKg + 'kg');
+    if (r.heightCm != null) parts.push('高 ' + r.heightCm + 'cm');
+    if (r.headCm != null) parts.push('頭 ' + r.headCm + 'cm');
+    return parts.join(' · ');
+  }
+  return (r.subEmoji ? r.subEmoji + ' ' : '') + (r.subLabel || '更多') +
+    (r.detailText ? ' · ' + r.detailText : '');
+}
+
+function createEmptyDayBucket() {
+  return {
+    totalMilkMl: 0,
+    feedCount: 0,
+    totalSleepSec: 0,
+    nightSleepSec: 0,
+    daySleepSec: 0,
+    wetCount: 0,
+    dirtyCount: 0,
+    latestTemp: null,
+    latestWeight: null
+  };
+}
+
+/**
+ * 單次 O(N) 建立按日期索引（供 7/14/30 日圖表一次過掃描，避免重複掃描整個資料庫）
+ * @param {Array} allRecords
+ * @returns {Map<string, ReturnType<typeof createEmptyDayBucket>>}
+ */
+export function buildDailySummaryIndex(allRecords) {
+  const active = getActiveRecords(allRecords);
+  const byDay = new Map();
+  const getBucket = (dk) => {
+    let b = byDay.get(dk);
+    if (!b) {
+      b = createEmptyDayBucket();
+      byDay.set(dk, b);
+    }
+    return b;
+  };
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (r.category === 'sleep') {
+      const segs = getCachedRecordIntervalSplits(r);
+      for (let s = 0; s < segs.length; s += 1) {
+        const seg = segs[s];
+        const b = getBucket(seg.dateKey);
+        b.totalSleepSec += seg.durationSec;
+        b.nightSleepSec += seg.nightSec;
+        b.daySleepSec += seg.daySec;
+      }
+      continue;
+    }
+
+    const dk = toLocalDateKey(r.timestamp);
+    if (!dk) continue;
+    const b = getBucket(dk);
+
+    if (r.category === 'feed') {
+      // Timed cross-midnight feed ml is strictly credited to the completion date (r.timestamp)
+      b.feedCount += 1;
+      b.totalMilkMl += r.amountMl || 0;
+    } else if (r.category === 'diaper') {
+      if (r.diaperType === 'wet' || r.diaperType === 'both') b.wetCount += 1;
+      if (r.diaperType === 'dirty' || r.diaperType === 'both') b.dirtyCount += 1;
+    } else if (r.category === 'health') {
+      if (r.tempC != null && (!b.latestTemp || r.timestamp > b.latestTemp.timestamp)) b.latestTemp = r;
+      if (r.weightKg != null && (!b.latestWeight || r.timestamp > b.latestWeight.timestamp)) b.latestWeight = r;
+    }
+  }
+
+  return byDay;
+}
+
+export function getTimelineDataForDate(allRecords, dateKey) {
+  const active = getActiveRecords(allRecords);
+  const bounds = getLocalDayBounds(dateKey);
+  const sleepSegments = [];
+  const events = [];
+
+  let totalMilkMl = 0;
+  let feedCount = 0;
+  let totalSleepSec = 0;
+  let nightSleepSec = 0;
+  let daySleepSec = 0;
+  let wetCount = 0;
+  let dirtyCount = 0;
+  let latestTemp = null;
+  let latestWeight = null;
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (r.category === 'sleep') {
+      const segs = splitSleepByLocalDay(r);
+      for (let s = 0; s < segs.length; s += 1) {
+        if (segs[s].dateKey === dateKey) {
+          const seg = segs[s];
+          sleepSegments.push(seg);
+          totalSleepSec += seg.durationSec;
+          nightSleepSec += seg.nightSec;
+          daySleepSec += seg.daySec;
+
+          const sleepTag = seg.isCrossFromPrev
+            ? '跨夜續瞓'
+            : (seg.isCrossToNext ? '入夜拆段' : (seg.sleepKind === 'night' ? '夜睡' : '小睡'));
+          events.push({
+            record: r,
+            isSleep: true,
+            sleepKind: seg.sleepKind,
+            hasDuration: true,
+            startHour: seg.startHour,
+            endHour: seg.endHour,
+            hourFloat: seg.startHour,
+            durationSec: seg.durationSec,
+            timeLabel: seg.startLabel + '–' + seg.endLabel,
+            isCrossFromPrev: seg.isCrossFromPrev,
+            isCrossToNext: seg.isCrossToNext,
+            shortText: sleepTag + ' · ' + formatDurationLabel(seg.durationSec)
+          });
+        }
+      }
+    } else if (r.category === 'feed' && Number.isFinite(r.startTime) && Number.isFinite(r.endTime) && r.endTime > r.startTime) {
+      if (toLocalDateKey(r.timestamp) === dateKey) {
+        feedCount += 1;
+        totalMilkMl += r.amountMl || 0;
+      }
+      const fSegs = getCachedRecordIntervalSplits(r);
+      for (let s = 0; s < fSegs.length; s += 1) {
+        if (fSegs[s].dateKey === dateKey) {
+          const seg = fSegs[s];
+          events.push({
+            record: r,
+            hasDuration: true,
+            startHour: seg.startHour,
+            endHour: seg.endHour,
+            hourFloat: seg.startHour,
+            durationSec: seg.durationSec,
+            timeLabel: seg.startLabel + '–' + seg.endLabel,
+            isCrossFromPrev: seg.isCrossFromPrev,
+            isCrossToNext: seg.isCrossToNext,
+            shortText: formatRecordShortSummary(r)
+          });
+        }
+      }
+    } else if (toLocalDateKey(r.timestamp) === dateKey) {
+      const hourFloat = bounds ? Math.max(0, Math.min(23.98, (r.timestamp - bounds.start) / 3600000)) : 0;
+      events.push({
+        record: r,
+        hasDuration: false,
+        startHour: hourFloat,
+        endHour: hourFloat,
+        hourFloat,
+        durationSec: 0,
+        timeLabel: formatTimeHM(r.timestamp),
+        isCrossFromPrev: false,
+        isCrossToNext: false,
+        shortText: formatRecordShortSummary(r)
+      });
+
+      if (r.category === 'feed') {
+        feedCount += 1;
+        totalMilkMl += r.amountMl || 0;
+      } else if (r.category === 'diaper') {
+        if (r.diaperType === 'wet' || r.diaperType === 'both') wetCount += 1;
+        if (r.diaperType === 'dirty' || r.diaperType === 'both') dirtyCount += 1;
+      } else if (r.category === 'health') {
+        if (r.tempC != null && (!latestTemp || r.timestamp > latestTemp.timestamp)) latestTemp = r;
+        if (r.weightKg != null && (!latestWeight || r.timestamp > latestWeight.timestamp)) latestWeight = r;
+      }
+    }
+  }
+
+  sleepSegments.sort((a, b) => a.segStart - b.segStart);
+  events.sort((a, b) => {
+    if (a.startHour !== b.startHour) return a.startHour - b.startHour;
+    return (b.endHour - b.startHour) - (a.endHour - a.startHour);
+  });
+
+  return {
+    dateKey,
+    sleepSegments,
+    events,
+    summary: {
+      totalMilkMl,
+      feedCount,
+      totalSleepSec,
+      nightSleepSec,
+      daySleepSec,
+      wetCount,
+      dirtyCount,
+      latestTempC: latestTemp ? latestTemp.tempC : null,
+      latestWeightKg: latestWeight ? latestWeight.weightKg : null
+    }
+  };
+}
+
+export function layoutTimelineEvents(events, hourPx) {
+  const pxPerHour = Number.isFinite(hourPx) && hourPx > 0 ? hourPx : 44;
+  const totalH = 24 * pxPerHour;
+  const MIN_PILL_H = 24;
+
+  const items = (Array.isArray(events) ? events : []).map((ev) => {
+    let topPx;
+    let heightPx;
+    if (ev.hasDuration) {
+      topPx = Math.round(ev.startHour * pxPerHour);
+      const exactH = Math.round((ev.endHour - ev.startHour) * pxPerHour);
+      heightPx = Math.max(MIN_PILL_H, exactH);
+      if (topPx + heightPx > totalH) topPx = Math.max(0, totalH - heightPx);
+    } else {
+      heightPx = MIN_PILL_H;
+      topPx = Math.max(0, Math.min(totalH - heightPx, Math.round(ev.startHour * pxPerHour) - Math.round(heightPx / 2)));
+    }
+    return {
+      ev,
+      topPx,
+      heightPx,
+      bottomPx: topPx + heightPx,
+      colIndex: 0,
+      colCount: 1
+    };
+  });
+
+  items.sort((a, b) => (a.topPx !== b.topPx ? a.topPx - b.topPx : b.heightPx - a.heightPx));
+
+  let cluster = [];
+  let clusterEnd = -1;
+
+  function flushCluster() {
+    if (cluster.length === 0) return;
+    const colEnds = [];
+    for (let i = 0; i < cluster.length; i += 1) {
+      const it = cluster[i];
+      let placed = -1;
+      for (let c = 0; c < colEnds.length; c += 1) {
+        if (it.topPx >= colEnds[c] + 2) {
+          placed = c;
+          colEnds[c] = it.bottomPx;
+          break;
+        }
+      }
+      if (placed === -1) {
+        placed = colEnds.length;
+        colEnds.push(it.bottomPx);
+      }
+      it.colIndex = placed;
+    }
+    const maxCols = colEnds.length;
+    for (let i = 0; i < cluster.length; i += 1) {
+      cluster[i].colCount = maxCols;
+    }
+    cluster = [];
+    clusterEnd = -1;
+  }
+
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    if (cluster.length === 0 || it.topPx < clusterEnd + 2) {
+      cluster.push(it);
+      if (it.bottomPx > clusterEnd) clusterEnd = it.bottomPx;
+    } else {
+      flushCluster();
+      cluster.push(it);
+      clusterEnd = it.bottomPx;
+    }
+  }
+  flushCluster();
+
+  return items;
+}
+
+/* ==========================================================================
+   2. Filtering, History Grouping, Dashboard & O(N) Chart Series
+   ========================================================================== */
+
+export function filterRecords(allRecords, options = {}) {
+  const active = getActiveRecords(allRecords);
+  const category = options.category || 'all';
+  const range = options.range || 'today';
+  const selectedDateKey = options.selectedDateKey || '';
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const todayKey = toLocalDateKey(nowMs);
+
+  // Precompute range boundary keys once outside the loop
+  const yKey = range === 'yesterday' ? shiftDateKey(todayKey, -1) : '';
+  const min3 = range === '3d' ? shiftDateKey(todayKey, -2) : '';
+  const min7 = range === '7d' ? shiftDateKey(todayKey, -6) : '';
+  const targetDate = (range === 'date' || range === 'selected')
+    ? (parseLocalDateKey(selectedDateKey) ? selectedDateKey : todayKey)
+    : '';
+
+  return active.filter((r) => {
+    if (category !== 'all' && r.category !== category) return false;
+    if (range === 'all') return true;
+
+    const recDay = toLocalDateKey(r.timestamp);
+    const startDay = r.category === 'sleep' && r.startTime ? toLocalDateKey(r.startTime) : recDay;
+
+    if (range === 'today') return recDay === todayKey || startDay === todayKey;
+    if (range === 'yesterday') return recDay === yKey || startDay === yKey;
+    if (range === '3d') return (recDay >= min3 && recDay <= todayKey) || (startDay >= min3 && startDay <= todayKey);
+    if (range === '7d') return (recDay >= min7 && recDay <= todayKey) || (startDay >= min7 && startDay <= todayKey);
+    if (range === 'date' || range === 'selected') return recDay === targetDate || startDay === targetDate;
+    return true;
+  });
+}
+
+export function getDiaperPhotosForDate(allRecords, dateKey) {
+  const active = getActiveRecords(allRecords);
+  const target = parseLocalDateKey(dateKey) ? dateKey : toLocalDateKey(Date.now());
+  return sortRecordsAsc(active.filter((r) => (
+    r.category === 'diaper' && Boolean(r.photoId) && toLocalDateKey(r.timestamp) === target
+  )));
+}
+
+export function groupHistoryByDay(filteredRecords) {
+  const map = new Map();
+  const list = Array.isArray(filteredRecords) ? filteredRecords : [];
+
+  for (let i = 0; i < list.length; i += 1) {
+    const r = list[i];
+    const dayKey = toLocalDateKey(r.timestamp);
+    if (!map.has(dayKey)) map.set(dayKey, []);
+    map.get(dayKey).push(r);
+  }
+
+  const sortedDayKeys = Array.from(map.keys()).sort((a, b) => (a < b ? 1 : (a > b ? -1 : 0)));
+
+  return sortedDayKeys.map((dayKey) => ({
+    dateKey: dayKey,
+    records: sortRecordsAsc(map.get(dayKey))
+  }));
+}
+
+export function computeDashboardSummary(allRecords, timers, nowMs) {
+  const active = sortRecordsDesc(getActiveRecords(allRecords));
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const todayKey = toLocalDateKey(now);
+
+  let todayMl = 0;
+  let todayFeedCount = 0;
+  let todayWet = 0;
+  let todayDirty = 0;
+  let latestFeed = null;
+  let latestBreast = null;
+  let latestSleep = null;
+  let latestWeight = null;
+  let latestHeight = null;
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    const key = toLocalDateKey(r.timestamp);
+
+    if (r.category === 'feed') {
+      if (!latestFeed) latestFeed = r;
+      if (!latestBreast && (r.feedMode === 'breast' || r.milkType === 'direct')) latestBreast = r;
+      if (key === todayKey) {
+        todayFeedCount += 1;
+        todayMl += r.amountMl || 0;
+      }
+    } else if (r.category === 'sleep') {
+      if (!latestSleep) latestSleep = r;
+    } else if (r.category === 'diaper' && key === todayKey) {
+      if (r.diaperType === 'wet' || r.diaperType === 'both') todayWet += 1;
+      if (r.diaperType === 'dirty' || r.diaperType === 'both') todayDirty += 1;
+    } else if (r.category === 'health') {
+      if (!latestWeight && r.weightKg != null) latestWeight = r;
+      if (!latestHeight && r.heightCm != null) latestHeight = r;
+    }
+  }
+
+  let sleepStateLabel = '--';
+  const sleepTimer = timers && timers.sleep ? sanitizeTimerState(timers.sleep) : createIdleTimer(0);
+  if (sleepTimer.status === 'running') {
+    const mins = Math.floor(getTimerElapsedMs(sleepTimer, now) / 60000);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    sleepStateLabel = '瞓緊 ' + (h > 0 ? h + 'h' + m + 'm' : m + 'm');
+  } else if (latestSleep) {
+    const awakeMin = Math.max(0, Math.floor((now - latestSleep.timestamp) / 60000));
+    const h = Math.floor(awakeMin / 60);
+    const m = awakeMin % 60;
+    sleepStateLabel = awakeMin < 1 ? '剛起身' : '清醒 ' + (h > 0 ? h + 'h' + m + 'm' : m + 'm');
+  } else {
+    sleepStateLabel = '清醒中';
+  }
+
+  return {
+    todayKey,
+    sinceFeedLabel: latestFeed ? formatSinceLabel(latestFeed.timestamp, now) : '--',
+    sleepStateLabel,
+    todayMl,
+    todayFeedCount,
+    todayWet,
+    todayDirty,
+    latestBreast,
+    latestRecord: active.length > 0 ? active[0] : null,
+    latestWeight,
+    latestHeight
+  };
+}
+
+export function computeChartSeries(allRecords, daysCount, nowMs) {
+  const days = Math.max(1, Math.min(60, Number(daysCount) || 7));
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const todayKey = toLocalDateKey(now);
+  const active = getActiveRecords(allRecords);
+
+  // Single-pass O(N) daily aggregation instead of O(days * N) repeated timeline scans
+  const dailyIndex = buildDailySummaryIndex(active);
+
+  const dateKeys = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    dateKeys.push(shiftDateKey(todayKey, -i));
+  }
+
+  const milkByDay = [];
+  const sleepByDay = [];
+  let totalMilk = 0;
+  let milkDaysActive = 0;
+  let totalSleepHrs = 0;
+  let sleepDaysActive = 0;
+  let totalWet = 0;
+  let totalDirty = 0;
+  let diaperDaysActive = 0;
+
+  for (let i = 0; i < dateKeys.length; i += 1) {
+    const dk = dateKeys[i];
+    const s = dailyIndex.get(dk) || createEmptyDayBucket();
+
+    milkByDay.push({ dateKey: dk, label: dk.slice(5), value: s.totalMilkMl });
+    if (s.totalMilkMl > 0) {
+      totalMilk += s.totalMilkMl;
+      milkDaysActive += 1;
+    }
+
+    const nightH = Math.round((s.nightSleepSec / 3600) * 10) / 10;
+    const dayH = Math.round((s.daySleepSec / 3600) * 10) / 10;
+    const totH = Math.round((s.totalSleepSec / 3600) * 10) / 10;
+    sleepByDay.push({ dateKey: dk, label: dk.slice(5), nightH, dayH, totalH: totH });
+    if (totH > 0) {
+      totalSleepHrs += totH;
+      sleepDaysActive += 1;
+    }
+
+    if (s.wetCount > 0 || s.dirtyCount > 0) {
+      totalWet += s.wetCount;
+      totalDirty += s.dirtyCount;
+      diaperDaysActive += 1;
+    }
+  }
+
+  // Single scan for health metrics (temp + weight/height/head)
+  const minDateKey = dateKeys[0];
+  const healthRecords = active
+    .filter((r) => r.category === 'health')
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const tempPoints = [];
+  const weightAll = [];
+  const heightAll = [];
+  const headAll = [];
+
+  for (let i = 0; i < healthRecords.length; i += 1) {
+    const r = healthRecords[i];
+    const dk = toLocalDateKey(r.timestamp);
+    const lbl = dk.slice(5);
+    if (r.tempC != null && dk >= minDateKey) tempPoints.push({ dateKey: dk, label: lbl, value: r.tempC });
+    if (r.weightKg != null) weightAll.push({ dateKey: dk, label: lbl, value: r.weightKg });
+    if (r.heightCm != null) heightAll.push({ dateKey: dk, label: lbl, value: r.heightCm });
+    if (r.headCm != null) headAll.push({ dateKey: dk, label: lbl, value: r.headCm });
+  }
+
+  return {
+    days,
+    milkByDay,
+    avgMilkMl: milkDaysActive > 0 ? Math.round(totalMilk / milkDaysActive) : 0,
+    sleepByDay,
+    avgSleepHrs: sleepDaysActive > 0 ? Math.round((totalSleepHrs / sleepDaysActive) * 10) / 10 : 0,
+    tempPoints,
+    growth: {
+      weightKg: weightAll.slice(-12),
+      heightCm: heightAll.slice(-12),
+      headCm: headAll.slice(-12)
+    },
+    diaperStats: {
+      daysWithData: diaperDaysActive,
+      avgWet: diaperDaysActive > 0 ? Math.round((totalWet / diaperDaysActive) * 10) / 10 : 0,
+      avgDirty: diaperDaysActive > 0 ? Math.round((totalDirty / diaperDaysActive) * 10) / 10 : 0
+    }
+  };
+}
+
+/* ==========================================================================
+   3. Submit Guard, Share Text, Hardened CSV & Family Invite Code
+   ========================================================================== */
+
+export function createSubmitGuard(lockMs) {
+  const duration = Number.isFinite(lockMs) ? lockMs : LIMITS.submitLockMs;
+  let lockedUntil = 0;
+  let inFlight = false;
+  return {
+    tryAcquire(nowMs) {
+      const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+      if (inFlight || now < lockedUntil) return false;
+      inFlight = true;
+      lockedUntil = now + duration;
+      return true;
+    },
+    releaseInFlight() { inFlight = false; },
+    isLocked(nowMs) {
+      const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+      return inFlight || now < lockedUntil;
+    }
+  };
+}
+
+export function buildShareText(allRecords, rangeLabel) {
+  const active = getActiveRecords(allRecords);
+  if (active.length === 0) {
+    return '🍼 BB成長記錄表（' + rangeLabel + '）\n暫無記錄。';
+  }
+  const groups = groupHistoryByDay(active);
+  const lines = ['🍼 BB成長記錄表（' + rangeLabel + '）', '————————————'];
+
+  for (let g = 0; g < groups.length; g += 1) {
+    const grp = groups[g];
+    lines.push('📅 ' + grp.dateKey);
+    for (let i = 0; i < grp.records.length; i += 1) {
+      const r = grp.records[i];
+      const tStr = (r.startTime && r.endTime)
+        ? formatTimeHM(r.startTime) + '–' + formatTimeHM(r.endTime)
+        : formatTimeHM(r.timestamp);
+      const noteStr = r.note ? '｜' + r.note : '';
+      lines.push('• ' + tStr + '  ' + formatRecordShortSummary(r) + noteStr);
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * 強化版 CSV 轉義：移除危險 Unicode 控制／方向字元，防禦首部空白＋公式注入及換行破壞
+ */
+function csvEscape(val) {
+  let s = String(val == null ? '' : val);
+  // Strip non-whitespace ASCII & Unicode Bidi/control chars while preserving \r \n \t for quoting
+  s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '');
+  if (/^[\s\uFEFF]*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) {
+    s = "'" + s;
+  }
+  if (/[",\r\n]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+export function buildCsv(allRecords) {
+  const active = sortRecordsAsc(getActiveRecords(allRecords));
+  const header = ['記錄ID', '類別', '日期', '開始時間', '完成時間', '時長(秒)', '內容摘要', '奶量(ml)', '體溫(°C)', '體重(kg)', '身高(cm)', '頭圍(cm)', '備註'];
+  const rows = [header.map(csvEscape).join(',')];
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    rows.push([
+      r.id,
+      CATEGORIES[r.category] || r.category,
+      toLocalDateKey(r.timestamp),
+      r.startTime ? formatTimeHM(r.startTime) : '',
+      formatTimeHM(r.endTime || r.timestamp),
+      r.durationSec || '',
+      formatRecordShortSummary(r),
+      r.amountMl != null ? r.amountMl : '',
+      r.tempC != null ? r.tempC : '',
+      r.weightKg != null ? r.weightKg : '',
+      r.heightCm != null ? r.heightCm : '',
+      r.headCm != null ? r.headCm : '',
+      r.note || ''
+    ].map(csvEscape).join(','));
+  }
+
+  return '\uFEFF' + rows.join('\r\n');
+}
+
+function base64EncodeUtf8(str) {
+  if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  return str;
+}
+
+function base64DecodeUtf8(b64) {
+  if (typeof atob === 'function' && typeof TextDecoder !== 'undefined') {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  return b64;
+}
+
+export function encodeFamilyInvite(url, secret) {
+  const cleanUrl = String(url || '').trim();
+  const cleanSecret = String(secret || '').trim();
+  if (!cleanUrl || !cleanSecret) return '';
+  if (cleanUrl.length > LIMITS.inviteMaxUrlLen || cleanSecret.length > LIMITS.inviteMaxSecretLen) return '';
+  return 'BBSYNC1:' + base64EncodeUtf8(JSON.stringify({ url: cleanUrl, secret: cleanSecret }));
+}
+
+export function decodeFamilyInvite(code) {
+  const cleaned = String(code || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  if (cleaned.length > LIMITS.inviteMaxCodeLen) {
+    return { valid: false, url: '', secret: '', error: '邀請碼長度異常過長，請確認只複製邀請碼內容' };
+  }
+  const match = cleaned.match(/bbsync1\s*[:：]\s*([A-Za-z0-9+/=_\-%]+)/i);
+  if (!match || !match[1]) {
+    return { valid: false, url: '', secret: '', error: '搵唔到有效邀請碼（須包含 BBSYNC1: 開頭）' };
+  }
+  try {
+    let payload = match[1].trim();
+    if (payload.includes('%')) {
+      try { payload = decodeURIComponent(payload); } catch (_) {}
+    }
+    payload = payload.replace(/-/g, '+').replace(/_/g, '/');
+    while (payload.length % 4 !== 0) payload += '=';
+
+    const parsed = JSON.parse(base64DecodeUtf8(payload));
+    const url = parsed && typeof parsed.url === 'string' ? parsed.url.trim() : '';
+    const secret = parsed && parsed.secret != null ? String(parsed.secret).trim() : '';
+
+    if (!url || !/^https:\/\/script\.google\.com\//.test(url) || !secret) {
+      return { valid: false, url: '', secret: '', error: '邀請碼內嘅 Google 同步網址或密碼無效' };
+    }
+    if (url.length > LIMITS.inviteMaxUrlLen || secret.length > LIMITS.inviteMaxSecretLen) {
+      return { valid: false, url: '', secret: '', error: '邀請碼內嘅網址或密碼超過安全長度上限' };
+    }
+    return { valid: true, url, secret, error: '' };
+  } catch (_) {
+    return { valid: false, url: '', secret: '', error: '無法解讀家庭邀請碼，請確認有冇複製漏字' };
+  }
+}

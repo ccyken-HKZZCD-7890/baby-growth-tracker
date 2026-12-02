@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.1 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   BB成長記錄表 v1.2.2 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
@@ -35,6 +35,7 @@ function assertEqual(actual, expected, msg) {
 
 test('01. 版本號必須正確為 v1.2 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
   assertEqual(Utils.APP_VERSION, 'v1.2');
+  assertEqual(Utils.CORE_BUILD, 'v1.2.2');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -618,6 +619,122 @@ test('31. v1.2.1 統一計時收斂管線：同時處理雙開衝突與已完成
   assertEqual(reconciled.clearedKinds.length, 1);
 });
 
+/* ==================== 11. v1.2.2 Additions: Split Utils, O(N) Index & Security ==================== */
+
+test('32. v1.2.2 DOM 安全白名單 el()：封鎖 innerHTML、javascript: 連結與非白名單屬性／事件', () => {
+  let magicCalled = false;
+  const node = Utils.el('a', {
+    href: 'javascript:void(0)',
+    innerHTML: '<img src=x>',
+    srcdoc: '<p>bad</p>',
+    onMagic: () => { magicCalled = true; },
+    'data-safe': 'ok',
+    text: '安全文字'
+  });
+  assertEqual(node.getAttribute('href'), null, '危險 javascript: 連結必須被封鎖');
+  assertEqual(node.getAttribute('srcdoc'), null, '危險 srcdoc 屬性必須被封鎖');
+  assertEqual(node.textContent, '安全文字');
+  assertEqual(node.getAttribute('data-safe'), 'ok');
+  node.dispatchEvent(new Event('magic'));
+  assertEqual(magicCalled, false, '非白名單事件不可被綁定');
+
+  const safeLink = Utils.el('a', { href: 'https://www.fhs.gov.hk/', text: '官網' });
+  assertEqual(safeLink.getAttribute('href'), 'https://www.fhs.gov.hk/');
+});
+
+test('33. v1.2.2 Emoji 安全截字（不斷半變亂碼）與香港疫苗官方來源中繼資料', () => {
+  const cleaned = Utils.sanitizeText('  \u0000🍼👶🍼👶🍼  ', 3);
+  assertEqual(cleaned, '🍼👶🍼');
+  assertEqual(Array.from(cleaned).length, 3);
+  assert(!cleaned.includes('\uFFFD'), '截字後不可產生損壞字元');
+
+  assert(Utils.HK_VACCINE_META && Utils.HK_VACCINE_META.sourceUrl.startsWith('https://www.fhs.gov.hk/'));
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(Utils.HK_VACCINE_META.sourceCheckedAt));
+});
+
+test('34. v1.2.2 嚴格資料驗證：親餵鎖定 0ml、缺 kind 成長項拒收（保留舊 foodName 兼容）與統一格式', () => {
+  const bf = Utils.normalizeRecord({
+    category: 'feed',
+    feedMode: 'breast',
+    amountMl: 180,
+    timestamp: Date.now()
+  });
+  assert(bf && bf.amountMl === 0, '親餵記錄奶量必須嚴格約束為 0 ml');
+
+  assertEqual(Utils.normalizeGrowthItem({ id: 'bad_g', title: '冇指定類別' }), null, '缺少 kind 且非舊版加固必須拒收');
+  const legacySolid = Utils.normalizeGrowthItem({ id: 'legacy_s', foodName: '白米糊', trialDays: '' });
+  assert(legacySolid && legacySolid.kind === 'solid' && legacySolid.trialDays === 1, '舊版帶 foodName 記錄應兼容並正確處理空數字');
+
+  const aChk = Utils.validateAmount('120', 'formula');
+  assertEqual(aChk.value, 120);
+  assertEqual(aChk.amountMl, 120);
+  const dChk = Utils.validateDurationMinutes('15');
+  assertEqual(dChk.value, 900);
+  assertEqual(dChk.durationSec, 900);
+  const auChk = Utils.validateAudioFileMeta('lullaby.mp3', 2048, 'audio/mpeg');
+  assert(auChk.valid && auChk.value && auChk.value.fileName === 'lullaby.mp3');
+});
+
+test('35. v1.2.2 單次 O(N) 按日索引與 30 日圖表一致性（含跨午夜睡眠與跨日餵奶）', () => {
+  const sStart = new Date(2026, 11, 1, 22, 0, 0).getTime();
+  const sEnd = new Date(2026, 11, 2, 6, 0, 0).getTime();
+  const fStart = new Date(2026, 11, 1, 23, 55, 0).getTime();
+  const fEnd = new Date(2026, 11, 2, 0, 10, 0).getTime();
+  const recs = [
+    Utils.normalizeRecord({ id: 'idx_s1', category: 'sleep', startTime: sStart, endTime: sEnd, timestamp: sEnd }),
+    Utils.normalizeRecord({ id: 'idx_f1', category: 'feed', amountMl: 150, milkType: 'formula', startTime: fStart, endTime: fEnd, timestamp: fEnd }),
+    Utils.normalizeRecord({ id: 'idx_d1', category: 'diaper', diaperType: 'both', timestamp: new Date(2026, 11, 2, 9, 0, 0).getTime() })
+  ];
+
+  const idx = Utils.buildDailySummaryIndex(recs);
+  const tl1 = Utils.getTimelineDataForDate(recs, '2026-12-01').summary;
+  const tl2 = Utils.getTimelineDataForDate(recs, '2026-12-02').summary;
+
+  assertEqual(idx.get('2026-12-01').totalMilkMl, tl1.totalMilkMl);
+  assertEqual(idx.get('2026-12-01').totalSleepSec, tl1.totalSleepSec);
+  assertEqual(idx.get('2026-12-02').totalMilkMl, tl2.totalMilkMl);
+  assertEqual(idx.get('2026-12-02').totalSleepSec, tl2.totalSleepSec);
+  assertEqual(idx.get('2026-12-02').wetCount, 1);
+  assertEqual(idx.get('2026-12-02').dirtyCount, 1);
+
+  const series = Utils.computeChartSeries(recs, 7, new Date(2026, 11, 2, 12, 0, 0).getTime());
+  const todayMilk = series.milkByDay[series.milkByDay.length - 1];
+  const todaySleep = series.sleepByDay[series.sleepByDay.length - 1];
+  assertEqual(todayMilk.value, 150);
+  assertEqual(todaySleep.totalH, 6);
+});
+
+test('36. v1.2.2 強化 CSV 匯出安全：抵禦首部空白＋公式注入、換行與 Unicode 控制字元', () => {
+  const tricky = Utils.normalizeRecord({
+    id: 'csv_sec_1',
+    category: 'feed',
+    amountMl: 90,
+    timestamp: new Date(2026, 11, 2, 10, 0, 0).getTime(),
+    note: '  =SUM(A1:A2)\u202E危險'
+  });
+  // Inject a raw whitespace+formula note to test csvEscape directly even if trimmed earlier
+  const withRawNote = { ...tricky, note: '  =CMD("x")\n換行\u202E文字' };
+  const csv = Utils.buildCsv([withRawNote]);
+  assert(csv.includes('"\'  =CMD(""x"")'), '首部空白加公式必須前置單引號並雙引號包裹');
+  assert(!csv.includes('\u202E'), '危險 Unicode Bidi 控制字元必須被清除');
+});
+
+test('37. v1.2.2 家庭邀請碼安全長度上限攔截（阻擋超長 URL、超長密碼與巨型輸入）', () => {
+  assertEqual(Utils.decodeFamilyInvite('BBSYNC1:' + 'A'.repeat(1200)).valid, false);
+
+  const hugeUrl = 'https://script.google.com/macros/s/' + 'x'.repeat(320) + '/exec';
+  assertEqual(Utils.encodeFamilyInvite(hugeUrl, '123456'), '');
+
+  const hugeSecret = 's'.repeat(80);
+  assertEqual(Utils.encodeFamilyInvite('https://script.google.com/macros/s/ok/exec', hugeSecret), '');
+
+  const forgedPayload = btoa(JSON.stringify({
+    url: 'https://script.google.com/macros/s/ok/exec',
+    secret: hugeSecret
+  }));
+  assertEqual(Utils.decodeFamilyInvite('BBSYNC1:' + forgedPayload).valid, false);
+});
+
 /* ==================== Runner ==================== */
 
 async function runAll() {
@@ -659,7 +776,7 @@ async function runAll() {
 
   sumEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
   sumEl.textContent = failed === 0
-    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ' / v1.2.1)'
+    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ' / ' + Utils.CORE_BUILD + ')'
     : '⚠️ 測試完成：通過 ' + passed + ' 項，失敗 ' + failed + ' 項';
 }
 

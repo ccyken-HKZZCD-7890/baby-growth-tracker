@@ -3,8 +3,29 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.2`／核心瘦身強化版 `v1.2.1`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.2`／核心瘦身加速版 `v1.2.2`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.2.2（2026-12-02）— `core/utils.js` 3 檔＋1 總出口瘦身、O(N) 圖表加速、安全加固與篩選列排版修正（免動後端）
+- **「3 檔＋1 總出口」重構 `core/utils.js`（維持兩層資料夾，全站 15 個既有檔案零改動）**：
+  - **新增 `core/utils-constants.js`**：集中全部常數、驗證與安全上限設定物件（`LIMITS`）、標準 JSDoc `@typedef` 型別定義，以及附帶官方來源連結與最後核對日期（`HK_VACCINE_META`）嘅香港兒童免疫接種計劃。
+  - **新增 `core/utils-domain.js`**：收斂日期工具（明確區分 DST 安全正午日曆鍵 `dateKey` 與精確時間戳 `ms`）、白名單安全 DOM 建構器、Emoji 安全文字清理、統一回傳格式驗證器及領域資料標準化／合併引擎。
+  - **新增 `core/utils-views.js`**：承接跨午夜分段與排版、摘要、圖表統計、分享文字、強化安全 CSV 及家庭邀請碼編解碼。
+  - **精簡 `core/utils.js` 至 15 行統一總出口（Barrel）**：保持原有全部匯出名稱 100% 不變。
+- **效能大躍進（30 日圖表與時間線加速）**：
+  - 引入 **`WeakMap` 跨午夜分段快取**（`intervalSplitCache`），避免同一筆跨日睡眠／餵奶被反覆拆段。
+  - 新增單次 O(N) 按日彙總索引（`buildDailySummaryIndex()`），讓 `computeChartSeries()` 開 30 日圖表時只掃描一次資料庫，取代原本迴圈重複呼叫 30 次時間線計算。
+- **安全與驗證邏輯全面加固**：
+  - **DOM 屬性與事件白名單（`el()`）**：明確封鎖 `innerHTML`、`outerHTML`、`srcdoc`、`formaction` 與 `javascript:`／`vbscript:` 危險連結，事件僅允許合法白名單綁定。
+  - **Emoji 安全截字（`sanitizeText()`）**：先清除控制字元與前後空白，再以 `Array.from()` 按 Unicode 碼點截斷，避免 4-byte Emoji 被切半變亂碼。
+  - **嚴格驗證與統一回傳格式**：親餵模式強制約束 `amountMl = 0`；`normalizeGrowthItem()` 拒絕缺少合法 `kind` 嘅無效物件（僅對舊版帶 `foodName` 嘅加固紀錄保留向下兼容）並一致處理空字串與無效數字；統一 `validateAmount`、`validateDurationMinutes`、`validateAudioFileMeta` 回傳 `{ valid, value, error }`。
+  - **CSV 與邀請碼防護升級**：CSV 轉義過濾 Unicode Bidi／控制字元並抵禦「首部空白＋公式」注入；家庭邀請碼設 URL（≤ 300 字）、密碼（≤ 64 字）與總長上限攔截異常巨型輸入。
+- **介面修正、離線快取與測試升級**：
+  - **`styles.css`（首行升為 `v1.2.2`）**：修正「過往清單」類別與日期範圍篩選按鈕列（`.filter-pills`）於闊屏縮喺左邊一小段嘅問題，改為平均撐滿全行並保留手機窄屏自然換行。
+  - **`sw.js`**：快取升至 `baby-tracker-shell-v1.2.2` 並預快取 3 個新拆解核心檔；**無須改動 `server/Code.gs`**。
+  - **`tests/tests.js`**：自動化單元測試擴充至 **37 組**（新增第 32–37 項安全白名單、Emoji 截字、嚴格驗證、O(N) 圖表一致性、CSV 及邀請碼長度防護回歸測試）。
 
 ---
 
