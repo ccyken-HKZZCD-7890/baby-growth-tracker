@@ -3,8 +3,23 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.2`／核心瘦身加速版 `v1.2.2`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.2`／視覺與無障礙強化版 `v1.2.3`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.2.3（2026-12-02）— `styles.css` 日間／夜間無障礙對比度強化、380px 窄屏斷點與覆診列印支援（免動後端與 JS）
+- **日間與夜間模式 WCAG AA 對比度全面升級（`styles.css`）**：
+  - 日間主色由 `#c9622e`（原對比度 3.99:1）微調為更沉穩清晰嘅暖橘 `#b34d1c`（對比度升至 **5.26:1**），並微調 `--milk-soft`、`--diaper`、`--sleep`、`--ok`、`--danger` 與 `--text-muted`，全站細字與按鈕均達無障礙標準。
+  - **修復夜間模式暖色按鈕白字偏朦問題**：新增 `--on-accent` 語意變數（日間 `#ffffff`／夜間 `#18110d`）與 `--strip-badge-bg`，深色模式下所有主按鈕、選中膠囊、頂部常駐計時／白噪音條與時間線睡覺色帶改配深色文字（對比度由 2.5:1 大幅提升至 **6:1–8:1**），半夜護眼又清晰。
+- **尺寸變數、流體間距與跨瀏覽器日期點擊熱區強化**：
+  - `:root` 抽出 `--tap-size-sm`（36px）、`--tap-size`（44px）、`--tap-size-lg`（48px）與 `--content-gap`，`.app-shell` 改用邏輯屬性（`margin-inline`、`padding-block-*`、`padding-inline: clamp(12px, 3vw, 24px)`）。
+  - 為 `.unified-date-wrap` 補上 `:focus-within` 鍵盤焦點外框，並將 `.unified-date-native::-webkit-calendar-picker-indicator` 撐滿整個點擊框，確保 iOS Safari、Android Chrome 及桌面瀏覽器點擊任何位置都穩定彈出原生月曆。
+- **超窄手機斷點、系統高對比與覆診專用列印／存 PDF**：
+  - 新增 `@media (max-width: 380px)`：於 iPhone SE 或摺機外屏自動將頂部 4 格摘要與加固 4 格統計轉為 **2 × 2 排位**，避免標題及按鈕擠壓溢出。
+  - 補齊 `@media (prefers-reduced-motion: reduce)` 之 `scroll-behavior: auto` 及 Windows 系統高對比 `@media (forced-colors: active)` 邊框規則。
+  - 新增 **`@media print` 覆診列印樣式**：列印或另存 PDF 帶去母嬰健康院／兒科診所時，自動隱藏導覽列、按鈕與常駐條，並以 `break-inside: avoid` 防止記錄卡及圖表被跨頁截斷。
+- **零風險極簡升級**：完全無須改動 `server/Code.gs`、`index.html` 或任何 JS 模組，僅需更新 `styles.css`、`README.md`、`UPDATE.md` 並將 `sw.js` 快取升至 `baby-tracker-shell-v1.2.3`。
 
 ---
 

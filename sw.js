@@ -1,9 +1,9 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.2 — sw.js（離線優先 Service Worker）
+   BB成長記錄表 v1.2.3 — sw.js（離線優先 Service Worker）
    安裝時預先快取全站 core/ 與 modules/ 檔案，確保飛機模式首次切換分頁一樣秒開
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.2.2';
+const CACHE_NAME = 'baby-tracker-shell-v1.2.3';
 
 const PRECACHE_ASSETS = [
   './',
