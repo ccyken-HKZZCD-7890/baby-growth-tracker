@@ -162,6 +162,25 @@ function initAppShell() {
     });
   }
 
+  function openDynamicModal({ title = '詳情', content = null, focusEl = null } = {}) {
+    $('modal-dynamic-title').textContent = title;
+    const body = $('modal-dynamic-body');
+    clearEl(body);
+    if (content) body.appendChild(content);
+    pushModal($('modal-dynamic'), focusEl || $('btn-close-dynamic'));
+  }
+
+  function closeDynamicModal() {
+    closeModal($('modal-dynamic'));
+  }
+
+  function syncStaticDateDisplay(inputId, displayId, dateVal) {
+    const inp = $(inputId);
+    const disp = $(displayId);
+    if (inp && dateVal) inp.value = dateVal;
+    if (disp) disp.textContent = Utils.formatDateChineseWithWeekday(dateVal || (inp ? inp.value : ''));
+  }
+
   /* ========================================================================
      2. Shared Shell UI: Stats, Handover Note & Persistent Live Timer Strip
      ======================================================================== */
@@ -426,6 +445,8 @@ function initAppShell() {
     updateCustomTypes,
     openEditModal: (opts) => openEditModal(opts),
     openCustomManagerModal: () => openCustomManagerModal(),
+    openDynamicModal,
+    closeDynamicModal,
     openPhotoViewer: (opts) => openPhotoViewer(opts),
     openDiaperGalleryModal: (dk) => openDiaperGalleryModal(dk),
     openConfirmModal,
@@ -552,21 +573,21 @@ function initAppShell() {
   async function renderDiaperGalleryDate(dateKey) {
     const seq = ++galleryLoadSeq;
     galleryDateKey = Utils.parseLocalDateKey(dateKey) ? dateKey : Utils.toLocalDateKey(Date.now());
-    $('input-gal-date').value = galleryDateKey;
+    syncStaticDateDisplay('input-gal-date', 'gal-date-display', galleryDateKey);
 
     const listEl = $('gallery-list');
     const sumEl = $('gallery-summary');
     clearEl(listEl);
 
     const photos = Utils.getDiaperPhotosForDate(state.records, galleryDateKey);
+    const dateZh = Utils.formatDateChineseWithWeekday(galleryDateKey);
     if (photos.length === 0) {
-      sumEl.textContent = galleryDateKey + ' 沒有附相片嘅換片記錄。';
+      sumEl.textContent = dateZh + ' 沒有附相片嘅換片記錄。';
       listEl.appendChild(el('div', { class: 'empty-state', text: '當日未有換片相片，可按左右掣切換其他日子。' }));
       return;
     }
 
-    sumEl.textContent = galleryDateKey + ' 共 ' + photos.length + ' 張換片相片（由早到晚順序載入，點相可放大）：';
-
+    sumEl.textContent = dateZh + ' 共 ' + photos.length + ' 張換片相片（由早到晚順序載入，點相可放大）：';
     const placeholders = [];
     for (let i = 0; i < photos.length; i += 1) {
       const r = photos[i];
@@ -716,6 +737,11 @@ function initAppShell() {
 
     if (category === 'sleep') {
       const defStartTs = record && record.startTime ? record.startTime : Date.now() - 60 * 60000;
+      const startDatePicker = Utils.createUnifiedDateInput({
+        id: 'edit-sleep-start-date',
+        value: Utils.toLocalDateKey(defStartTs),
+        ariaLabel: '開始瞓覺日期'
+      });
       box.appendChild(el('div', { class: 'modal-grid-datetime' }, [
         el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-sleep-start-time', text: '開始瞓覺時間' }),
@@ -723,7 +749,7 @@ function initAppShell() {
         ]),
         el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-sleep-start-date', text: '開始日期（支援跨午夜）' }),
-          el('input', { id: 'edit-sleep-start-date', type: 'date', value: Utils.toLocalDateKey(defStartTs) })
+          startDatePicker
         ])
       ]));
       box.appendChild(el('div', { class: 'quick-tag-row', role: 'group', 'aria-label': '瞓覺快捷標籤' }, Utils.SLEEP_TAGS.map((tag) =>
@@ -939,7 +965,7 @@ function initAppShell() {
     $('edit-category').value = cat;
     $('edit-category').disabled = isEdit;
     $('edit-time').value = Utils.formatTimeHM(refTs);
-    $('edit-date').value = useDate;
+    syncStaticDateDisplay('edit-date', 'edit-date-display', useDate);
     $('edit-note').value = isEdit ? (record.note || '') : '';
     $('edit-error').hidden = true;
 
@@ -1273,13 +1299,13 @@ function initAppShell() {
     $('edit-form').addEventListener('submit', handleEditSubmit);
     $('btn-close-edit').addEventListener('click', () => closeModal($('modal-edit')));
     $('btn-cancel-edit').addEventListener('click', () => closeModal($('modal-edit')));
-
-    $('btn-close-sync').addEventListener('click', () => closeModal($('modal-sync')));
-    $('btn-save-sync-cfg').addEventListener('click', async () => {
-      const url = $('input-sync-url').value.trim();
-      const secret = $('input-sync-secret').value.trim();
-      const deviceName = $('input-sync-device').value.trim();
-      if (!/^https:\/\/script\.google\.com\//.test(url) || !secret) {
+    $('edit-date').addEventListener('change', (e) => syncStaticDateDisplay('edit-date', 'edit-date-display', e.target.value));
+    $('edit-date').addEventListener('click', () => {
+      if (typeof $('edit-date').showPicker === 'function') {
+        try { $('edit-date').showPicker(); } catch (_) {}
+      }
+    });
+    $('btn-close-dynamic').addEventListener('click', closeDynamicModal);
         toast('請輸入正確嘅 Google Apps Script /exec 網址及家庭密碼');
         return;
       }
@@ -1456,43 +1482,9 @@ function initAppShell() {
     $('btn-gal-next').addEventListener('click', () => renderDiaperGalleryDate(Utils.shiftDateKey(galleryDateKey, 1)));
     $('btn-gal-today').addEventListener('click', () => renderDiaperGalleryDate(Utils.toLocalDateKey(Date.now())));
     $('input-gal-date').addEventListener('change', (e) => renderDiaperGalleryDate(e.target.value));
-
-    $('btn-close-photo').addEventListener('click', () => closeModal($('modal-photo')));
-    $('btn-photo-done').addEventListener('click', () => closeModal($('modal-photo')));
-    $('btn-photo-share').addEventListener('click', async () => {
-      const res = await photo.shareOrSavePhoto(currentPhotoShareData.dataUrl, currentPhotoShareData.fileName);
-      if (res.ok) toast(res.method === 'share' ? '已開啟系統分享／存落相簿' : '已下載相片');
-      else if (!res.cancelled) toast(res.error || '未能儲存相片');
-    });
-
-    const resolveConfirm = (val) => {
-      const r = confirmResolver;
-      confirmResolver = null;
-      closeModal($('modal-confirm'));
-      if (r) r(val);
-    };
-    $('btn-confirm-ok').addEventListener('click', () => resolveConfirm(true));
-    $('btn-confirm-cancel').addEventListener('click', () => resolveConfirm(false));
-    $('btn-close-confirm').addEventListener('click', () => resolveConfirm(false));
-
-    $('toast-undo').addEventListener('click', () => {
-      const fn = toastUndoAction;
-      toastUndoAction = null;
-      $('toast').hidden = true;
-      if (fn) fn();
-    });
-
-    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop && modalStack.length > 0 && modalStack[modalStack.length - 1].el === backdrop) {
-          closeModal(backdrop);
-        }
-      });
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && modalStack.length > 0) {
-        closeModal(modalStack[modalStack.length - 1].el);
+    $('input-gal-date').addEventListener('click', () => {
+      if (typeof $('input-gal-date').showPicker === 'function') {
+        try { $('input-gal-date').showPicker(); } catch (_) {}
       }
     });
   }

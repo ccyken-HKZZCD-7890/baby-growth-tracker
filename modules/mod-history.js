@@ -185,13 +185,13 @@ function renderLocalHistory(panel) {
       }),
       el('div', { class: 'date-picker-wrap' }, [
         el('label', { for: 'input-hist-date', class: 'sr-only', text: '選擇清單特定日子' }),
-        el('input', {
+        ctx.utils.createUnifiedDateInput({
           id: 'input-hist-date',
-          type: 'date',
           value: local.selectedDateKey,
-          onChange: (e) => {
-            if (ctx.utils.parseLocalDateKey(e.target.value)) {
-              local.selectedDateKey = e.target.value;
+          ariaLabel: '選擇清單特定日子',
+          onChange: (nextVal) => {
+            if (ctx.utils.parseLocalDateKey(nextVal)) {
+              local.selectedDateKey = nextVal;
               local.range = 'date';
               ctx.setSelectedDateKey(local.selectedDateKey);
               render();
@@ -253,7 +253,7 @@ function renderLocalHistory(panel) {
       const grpPhotos = ctx.utils.getDiaperPhotosForDate(records, grp.dateKey).length;
       const dayEl = el('div', { class: 'day-group' }, [
         el('div', { class: 'day-header' }, [
-          el('span', { text: '📅 ' + grp.dateKey + (grp.dateKey === todayKey ? '（今日）' : '') }),
+          el('span', { text: '📅 ' + ctx.utils.formatDateChineseWithWeekday(grp.dateKey) + (grp.dateKey === todayKey ? '（今日）' : '') }),
           el('span', { class: 'day-header-right' }, [
             grpPhotos > 0 ? el('button', {
               type: 'button',
@@ -348,7 +348,7 @@ function renderDriveArchiveHistory(panel) {
         groups.forEach((grp) => {
           const dayEl = el('div', { class: 'day-group' }, [
             el('div', { class: 'day-header' }, [
-              el('span', { text: '📦 ' + grp.dateKey }),
+              el('span', { text: '📦 ' + ctx.utils.formatDateChineseWithWeekday(grp.dateKey) }),
               el('span', { text: grp.records.length + ' 筆（雲端封存）' })
             ])
           ]);

@@ -29,7 +29,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.0">v1.0</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.1">v1.1</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -188,72 +188,10 @@
           </div>
           <div class="form-field">
             <label for="edit-date">日期（預設當日）</label>
-            <input id="edit-date" type="date" required>
-          </div>
-        </div>
-
-        <div id="edit-dynamic-fields" class="more-dynamic-fields"></div>
-
-        <div class="form-field">
-          <label id="edit-note-label" for="edit-note">備註（最多 120 字）</label>
-          <input id="edit-note" type="text" maxlength="120" autocomplete="off" placeholder="選填">
-        </div>
-
-        <p id="edit-error" class="field-error" role="alert" hidden></p>
-
-        <div class="modal-footer">
-          <button id="btn-cancel-edit" type="button" class="btn-secondary">取消</button>
-          <button id="btn-save-edit" type="submit" class="btn-primary">儲存變更</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ==================== 雲端同步、Drive 冷封存與空間保養彈窗 ==================== -->
-  <div id="modal-sync" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-sync-title" hidden>
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="modal-sync-title">☁️ 雙雲端同步與空間保養</h2>
-        <button id="btn-close-sync" type="button" class="btn-close-modal" aria-label="關閉同步視窗">✕</button>
-      </div>
-      <div class="modal-body">
-        <div id="sync-status-box" class="sync-status-box">
-          目前為純離線單機模式（全部資料安全儲存於統一 IndexedDB）。
-        </div>
-
-        <div class="share-section">
-          <span class="section-subtitle">1. Google 雙雲端連線（沿用原網址與權限）</span>
-          <div class="form-field">
-            <label for="input-sync-url">Google 網頁應用程式網址 (exec URL)</label>
-            <input id="input-sync-url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
-          </div>
-          <div class="modal-grid-2">
-            <div class="form-field">
-              <label for="input-sync-secret">家庭同步密碼</label>
-              <input id="input-sync-secret" type="password" autocomplete="off" placeholder="與 Code.gs 一致">
-            </div>
-            <div class="form-field">
-              <label for="input-sync-device">裝置名稱（選填）</label>
-              <input id="input-sync-device" type="text" maxlength="20" autocomplete="off" placeholder="例：媽媽手機">
-            </div>
-          </div>
-          <div class="share-btn-grid">
-            <button id="btn-save-sync-cfg" type="button" class="btn-primary">儲存並立即同步</button>
-            <button id="btn-sync-now" type="button" class="btn-secondary">🔄 立即同步</button>
-          </div>
-          <div class="share-btn-grid">
-            <button id="btn-copy-invite" type="button" class="btn-action">📩 複製家庭邀請碼</button>
-            <button id="btn-disconnect-sync" type="button" class="btn-secondary">停用雲端同步</button>
-          </div>
-        </div>
-
-        <div class="share-section">
-          <span class="section-subtitle">2. 其他家人一鍵連線</span>
-          <div class="form-field">
-            <label for="input-invite-code">貼上家庭邀請碼 (BBSYNC1:...)</label>
-            <div class="sync-row">
-              <textarea id="input-invite-code" rows="2" placeholder="貼上 WhatsApp 收到嘅家庭邀請碼…"></textarea>
-              <button id="btn-apply-invite" type="button" class="btn-primary">連線</button>
+            <div class="unified-date-wrap">
+              <span id="edit-date-display" class="unified-date-text">--</span>
+              <span class="unified-date-ico" aria-hidden="true">📅</span>
+              <input id="edit-date" class="unified-date-native" type="date" required>
             </div>
           </div>
         </div>
@@ -371,6 +309,17 @@
     </div>
   </div>
 
+  <!-- ==================== 通用動態彈窗（供獨立模組如疫苗接種詳情使用） ==================== -->
+  <div id="modal-dynamic" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-dynamic-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-dynamic-title">詳情</h2>
+        <button id="btn-close-dynamic" type="button" class="btn-close-modal" aria-label="關閉詳情視窗">✕</button>
+      </div>
+      <div id="modal-dynamic-body" class="modal-body"></div>
+    </div>
+  </div>
+
   <!-- ==================== 當日全部換片相簿彈窗（Layer 1） ==================== -->
   <div id="modal-photo-gallery" class="modal-backdrop modal-layer-gallery" role="dialog" aria-modal="true" aria-labelledby="modal-gallery-title" hidden>
     <div class="modal-card modal-gallery-card">
@@ -383,7 +332,11 @@
           <button id="btn-gal-prev" type="button" class="btn-mini" aria-label="前一日換片相">◀</button>
           <div class="date-picker-wrap">
             <label for="input-gal-date" class="sr-only">選擇換片相簿日期</label>
-            <input id="input-gal-date" type="date">
+            <div class="unified-date-wrap">
+              <span id="gal-date-display" class="unified-date-text">--</span>
+              <span class="unified-date-ico" aria-hidden="true">📅</span>
+              <input id="input-gal-date" class="unified-date-native" type="date">
+            </div>
           </div>
           <button id="btn-gal-today" type="button" class="btn-mini btn-accent">今日</button>
           <button id="btn-gal-next" type="button" class="btn-mini" aria-label="後一日換片相">▶</button>

@@ -40,7 +40,7 @@ function generateTimelinePng(tlData, dateKey) {
   // Header
   c.fillStyle = '#2a1f1a';
   c.font = 'bold 22px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-  c.fillText('🍼 BB成長記錄表 — 24H 時間線 (' + dateKey + ')', 20, 36);
+  c.fillText('🍼 BB成長記錄表 — 24H 時間線 (' + ctx.utils.formatDateChineseWithWeekday(dateKey) + ')', 20, 36);
 
   const s = tlData.summary;
   const sleepH = Math.round((s.totalSleepSec / 3600) * 10) / 10;
@@ -136,6 +136,21 @@ function render() {
 
   const panel = el('section', { class: 'tab-panel' });
 
+  // Unified Date Picker (displays 2026年12月2日 (三) identically on phone & desktop)
+  const datePicker = ctx.utils.createUnifiedDateInput({
+    id: 'input-tl-date',
+    value: selectedDateKey,
+    ariaLabel: '選擇 24 小時時間線日期',
+    onChange: (nextVal) => {
+      if (ctx.utils.parseLocalDateKey(nextVal)) {
+        selectedDateKey = nextVal;
+        ctx.setSelectedDateKey(selectedDateKey);
+        pngPreviewUrl = '';
+        render();
+      }
+    }
+  });
+
   // Date nav
   panel.appendChild(el('div', { class: 'date-nav-card' }, [
     el('button', {
@@ -152,19 +167,7 @@ function render() {
     }),
     el('div', { class: 'date-picker-wrap' }, [
       el('label', { for: 'input-tl-date', class: 'sr-only', text: '選擇 24 小時時間線日期' }),
-      el('input', {
-        id: 'input-tl-date',
-        type: 'date',
-        value: selectedDateKey,
-        onChange: (e) => {
-          if (ctx.utils.parseLocalDateKey(e.target.value)) {
-            selectedDateKey = e.target.value;
-            ctx.setSelectedDateKey(selectedDateKey);
-            pngPreviewUrl = '';
-            render();
-          }
-        }
-      })
+      datePicker
     ]),
     el('button', {
       type: 'button',

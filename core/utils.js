@@ -3,7 +3,7 @@
    零儲存依賴，供所有核心模組、分頁模組與自動化單元測試共用
    ========================================================================== */
 
-export const APP_VERSION = 'v1.0';
+export const APP_VERSION = 'v1.1';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -129,22 +129,37 @@ export const SOLID_REACTIONS = Object.freeze({
   allergy: '敏感異常 🚨'
 });
 
-/* 香港兒童免疫接種計劃預設清單（衞生署母嬰健康院標準） */
+/* 香港兒童免疫接種計劃預設清單（對照衞生署家庭健康服務最新標準：0–18 個月＋小學階段） */
 export const HK_VACCINE_SCHEDULE = Object.freeze([
-  { id: 'vac_bcg', stage: '初生', title: '卡介苗 (BCG)', note: '出生醫院接種' },
-  { id: 'vac_hepb_1', stage: '初生', title: '乙型肝炎疫苗 — 第一次', note: '出生醫院接種' },
-  { id: 'vac_hepb_2', stage: '1 個月', title: '乙型肝炎疫苗 — 第二次', note: '母嬰健康院' },
-  { id: 'vac_dtap_1', stage: '2 個月', title: '白喉、破傷風、無細胞型百日咳及滅活小兒麻痺混合疫苗 — 第一次', note: '俗稱四合一／五合一' },
-  { id: 'vac_pcv_1', stage: '2 個月', title: '肺炎球菌疫苗 — 第一次', note: 'PCV15' },
-  { id: 'vac_dtap_2', stage: '4 個月', title: '混合疫苗 (DTaP-IPV) — 第二次', note: '母嬰健康院' },
-  { id: 'vac_pcv_2', stage: '4 個月', title: '肺炎球菌疫苗 — 第二次', note: 'PCV15' },
-  { id: 'vac_dtap_3', stage: '6 個月', title: '混合疫苗 (DTaP-IPV) — 第三次', note: '母嬰健康院' },
-  { id: 'vac_hepb_3', stage: '6 個月', title: '乙型肝炎疫苗 — 第三次', note: '母嬰健康院' },
-  { id: 'vac_mmr_1', stage: '12 個月', title: '麻疹、流行性腮腺炎及德國麻疹混合疫苗 (MMR) — 第一次', note: '1 歲檢查' },
-  { id: 'vac_pcv_b', stage: '12 個月', title: '肺炎球菌疫苗 — 加強劑', note: '1 歲檢查' },
-  { id: 'vac_var_1', stage: '12 個月', title: '水痘疫苗 — 第一次', note: '1 歲檢查' },
-  { id: 'vac_dtap_b', stage: '18 個月', title: '混合疫苗 (DTaP-IPV) — 加強劑', note: '18 個月檢查' },
-  { id: 'vac_mmrv_2', stage: '18 個月', title: '麻疹、流行性腮腺炎、德國麻疹及水痘混合疫苗 (MMRV) — 第二次', note: '18 個月檢查' }
+  { id: 'vac_bcg', stage: '初生', title: '卡介苗 (BCG)', note: '出生醫院接種', group: 'infant' },
+  { id: 'vac_hepb_1', stage: '初生', title: '乙型肝炎疫苗 — 第一次', note: '出生醫院接種', group: 'infant' },
+  { id: 'vac_hepb_2', stage: '1 個月', title: '乙型肝炎疫苗 — 第二次', note: '母嬰健康院', group: 'infant' },
+  { id: 'vac_dtap_1', stage: '2 個月', title: '白喉、破傷風、無細胞型百日咳及滅活小兒麻痺混合疫苗 (DTaP-IPV) — 第一次', note: '俗稱四合一（母嬰健康院免費）', group: 'infant' },
+  { id: 'vac_pcv_1', stage: '2 個月', title: '肺炎球菌疫苗 — 第一次', note: 'PCV15（母嬰健康院）', group: 'infant' },
+  { id: 'vac_dtap_2', stage: '4 個月', title: '混合疫苗 (DTaP-IPV) — 第二次', note: '母嬰健康院', group: 'infant' },
+  { id: 'vac_pcv_2', stage: '4 個月', title: '肺炎球菌疫苗 — 第二次', note: 'PCV15（母嬰健康院）', group: 'infant' },
+  { id: 'vac_dtap_3', stage: '6 個月', title: '混合疫苗 (DTaP-IPV) — 第三次', note: '母嬰健康院', group: 'infant' },
+  { id: 'vac_hepb_3', stage: '6 個月', title: '乙型肝炎疫苗 — 第三次', note: '母嬰健康院', group: 'infant' },
+  { id: 'vac_mmr_1', stage: '12 個月', title: '麻疹、流行性腮腺炎及德國麻疹混合疫苗 (MMR) — 第一次', note: '1 歲檢查', group: 'infant' },
+  { id: 'vac_pcv_b', stage: '12 個月', title: '肺炎球菌疫苗 — 加強劑', note: 'PCV15（1 歲檢查）', group: 'infant' },
+  { id: 'vac_var_1', stage: '12 個月', title: '水痘疫苗 — 第一次', note: '1 歲檢查', group: 'infant' },
+  { id: 'vac_dtap_b', stage: '18 個月', title: '混合疫苗 (DTaP-IPV) — 加強劑', note: '18 個月檢查', group: 'infant' },
+  { id: 'vac_mmrv_2', stage: '18 個月', title: '麻疹、流行性腮腺炎、德國麻疹及水痘混合疫苗 (MMRV) — 第二次', note: '18 個月檢查', group: 'infant' },
+  { id: 'vac_p1_dtap', stage: '小一', title: '混合疫苗 (DTaP-IPV) — 加強劑', note: '學童免疫注射小組', group: 'school' },
+  { id: 'vac_p5_hpv_1', stage: '小五', title: '九價人類乳頭瘤病毒疫苗 (HPV) — 第一次', note: '女學童（學童免疫注射小組）', group: 'school' },
+  { id: 'vac_p6_dtap', stage: '小六', title: '白喉(減量)、破傷風、百日咳(減量)及滅活小兒麻痺混合疫苗 (dTap-IPV) — 加強劑', note: '學童免疫注射小組', group: 'school' },
+  { id: 'vac_p6_hpv_2', stage: '小六', title: '九價人類乳頭瘤病毒疫苗 (HPV) — 第二次', note: '女學童（學童免疫注射小組）', group: 'school' }
+]);
+
+/* 常見自費／建議疫苗快捷鍵（新增自訂針劑時一撳填入） */
+export const HK_PRIVATE_VACCINE_PRESETS = Object.freeze([
+  '季節性流感疫苗（6個月起每年）',
+  '六合一混合疫苗 (DTaP-IPV-Hib-HepB)',
+  '五合一混合疫苗 (DTaP-IPV-Hib)',
+  '口服輪狀病毒疫苗',
+  'B型腦膜炎雙球菌疫苗 (MenB)',
+  '甲型肝炎疫苗',
+  '呼吸道合胞病毒 (RSV) 單株抗體'
 ]);
 
 /* 衞生署 0–3 歲發展里程碑預設清單 */
@@ -260,6 +275,72 @@ export function shiftDateKey(dateKey, deltaDays) {
   if (!base) return '';
   const shifted = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays, 12, 0, 0, 0);
   return toLocalDateKey(shifted);
+}
+
+const WEEKDAYS_ZH = Object.freeze(['日', '一', '二', '三', '四', '五', '六']);
+
+/**
+ * 統一全裝置中文日期格式：2026年12月2日 (三)
+ * 解決手機與電腦瀏覽器原生 <input type="date"> 格式不一致問題
+ */
+export function formatDateChineseWithWeekday(input) {
+  let d = null;
+  if (typeof input === 'string') {
+    d = parseLocalDateKey(input);
+  } else if (input instanceof Date) {
+    d = input;
+  } else if (Number.isFinite(Number(input))) {
+    d = new Date(Number(input));
+  }
+  if (!d || Number.isNaN(d.getTime())) return String(input || '');
+  return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 (' + WEEKDAYS_ZH[d.getDay()] + ')';
+}
+
+/**
+ * 跨裝置統一日期選擇器：
+ * 表面永遠顯示「2026年12月2日 (三)」，點擊時觸發裝置原生月曆選擇器
+ */
+export function createUnifiedDateInput({ id = '', value = '', ariaLabel = '選擇日期', required = false, onChange } = {}) {
+  const initialVal = parseLocalDateKey(value) ? value : toLocalDateKey(Date.now());
+  const textSpan = el('span', { class: 'unified-date-text', text: formatDateChineseWithWeekday(initialVal) });
+
+  const inputAttrs = {
+    type: 'date',
+    class: 'unified-date-native',
+    value: initialVal,
+    'aria-label': ariaLabel,
+    onChange: (e) => {
+      const nextVal = e.target.value;
+      if (parseLocalDateKey(nextVal)) {
+        textSpan.textContent = formatDateChineseWithWeekday(nextVal);
+      }
+      if (typeof onChange === 'function') onChange(nextVal, e);
+    }
+  };
+  if (id) inputAttrs.id = id;
+  if (required) inputAttrs.required = 'required';
+
+  const nativeInput = el('input', inputAttrs);
+  nativeInput.addEventListener('click', () => {
+    if (typeof nativeInput.showPicker === 'function') {
+      try { nativeInput.showPicker(); } catch (_) {}
+    }
+  });
+
+  const wrap = el('div', { class: 'unified-date-wrap' }, [
+    textSpan,
+    el('span', { class: 'unified-date-ico', 'aria-hidden': 'true', text: '📅' }),
+    nativeInput
+  ]);
+  wrap.setDateValue = (nextVal) => {
+    if (parseLocalDateKey(nextVal)) {
+      nativeInput.value = nextVal;
+      textSpan.textContent = formatDateChineseWithWeekday(nextVal);
+    }
+  };
+  wrap.getDateValue = () => nativeInput.value;
+  wrap.inputEl = nativeInput;
+  return wrap;
 }
 
 export function formatTimeHM(ms) {
@@ -558,6 +639,18 @@ export function normalizeGrowthItem(raw) {
     ? Number(raw.deletedAt)
     : null;
 
+  let locationCoords = null;
+  if (raw.locationCoords && typeof raw.locationCoords === 'object') {
+    const lat = Number(raw.locationCoords.lat);
+    const lng = Number(raw.locationCoords.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      locationCoords = {
+        lat: Math.round(lat * 1000000) / 1000000,
+        lng: Math.round(lng * 1000000) / 1000000
+      };
+    }
+  }
+
   return {
     id,
     kind,
@@ -571,6 +664,9 @@ export function normalizeGrowthItem(raw) {
     reaction: kind === 'solid' ? (hasKey(SOLID_REACTIONS, raw.reaction) ? raw.reaction : 'safe') : '',
     date: typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : '',
     time: typeof raw.time === 'string' && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : '',
+    location: kind === 'vaccine' ? sanitizeText(raw.location || '', 80) : '',
+    locationCoords: kind === 'vaccine' ? locationCoords : null,
+    reaction48h: kind === 'vaccine' ? sanitizeText(raw.reaction48h || '', 160) : '',
     vaccinatedAt: Number.isFinite(Number(raw.vaccinatedAt)) && Number(raw.vaccinatedAt) > 0 ? Number(raw.vaccinatedAt) : null,
     done: Boolean(raw.done || raw.status === 'done'),
     isCustom: Boolean(raw.isCustom),
@@ -624,12 +720,18 @@ export function buildLinkedRecordFromGrowth(growthItem, existingRecord, nowMs) {
   let subLabel = '加固/副食品';
   let subEmoji = '🥣';
   let detailText = '';
+  let mergedNote = clean.note || '';
 
   if (clean.kind === 'vaccine') {
     subType = 'vaccine';
     subLabel = '打針';
     subEmoji = '💉';
-    detailText = clean.title || '疫苗接種';
+    detailText = (clean.title || '疫苗接種') + (clean.location ? ' @ ' + clean.location : '');
+    const noteParts = [
+      clean.reaction48h ? ('48H反應：' + clean.reaction48h) : '',
+      clean.note || ''
+    ].filter(Boolean);
+    mergedNote = noteParts.join(' · ');
   } else if (clean.kind === 'milestone') {
     subType = 'milestone';
     subLabel = '發展里程碑';
@@ -652,7 +754,7 @@ export function buildLinkedRecordFromGrowth(growthItem, existingRecord, nowMs) {
     subLabel,
     subEmoji,
     detailText: sanitizeText(detailText, 80),
-    note: clean.note || '',
+    note: mergedNote,
     timestamp: ts,
     createdAt: existingRecord ? existingRecord.createdAt : now,
     updatedAt: now,

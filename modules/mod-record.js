@@ -905,14 +905,14 @@ function renderMorePanel() {
     el('span', { class: 'more-item-name', text: item.label })
   ]));
 
-  // Merged 打針 + 加固 (+ 里程碑) single button -> jumps straight to Growth module (zero duplication!)
+  // Merged 打針 + 加固 (+ 里程碑) single button -> jumps straight to Growth module (defaults to 加固)
   gridChildren.push(el('button', {
     type: 'button',
     class: 'more-item-btn is-growth-entry',
-    'aria-label': '開啟成長檔案：打針疫苗、加固試食及發展里程碑',
+    'aria-label': '開啟成長檔案：加固試食、發展里程碑及疫苗接種',
     onClick: () => {
       local.activeMoreId = '';
-      ctx.switchTab('growth', { subTab: 'vaccine' });
+      ctx.switchTab('growth', { subTab: 'solid' });
     }
   }, [
     el('span', { class: 'more-item-emoji', 'aria-hidden': 'true', text: '🌱' }),

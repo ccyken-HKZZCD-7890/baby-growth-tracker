@@ -23,8 +23,8 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.0 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.0');
+test('01. 版本號必須正確為 v1.1 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.1');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -357,6 +357,47 @@ test('19. 成長檔案自動連動 24H 時間線與過往清單（新增、更�
   assertEqual(Utils.getActiveRecords([vacRemoved, solidLinked]).length, 1);
 });
 
+/* ==================== 7. v1.1 Additions: Unified Date, HK Vaccines & Location ==================== */
+
+test('20. 跨裝置統一中文日期格式：2026-12-02 永遠顯示「2026年12月2日 (三)」', () => {
+  assertEqual(Utils.formatDateChineseWithWeekday('2026-12-02'), '2026年12月2日 (三)');
+  assertEqual(Utils.formatDateChineseWithWeekday('2026-01-04'), '2026年1月4日 (日)');
+});
+
+test('21. 香港兒童免疫接種計劃完整核對：0–18 個月 14 針＋小學階段 4 針＋自費快捷鍵', () => {
+  const infantVacs = Utils.HK_VACCINE_SCHEDULE.filter((v) => v.group === 'infant');
+  const schoolVacs = Utils.HK_VACCINE_SCHEDULE.filter((v) => v.group === 'school');
+  assertEqual(infantVacs.length, 14);
+  assertEqual(schoolVacs.length, 4);
+  assert(Utils.HK_PRIVATE_VACCINE_PRESETS.length >= 7);
+});
+
+test('22. 疫苗詳情完整欄位保留（改名、地點、座標、48H反應）並連動至時間線／清單', () => {
+  const now = new Date(2026, 11, 2, 10, 30, 0).getTime();
+  const vac = Utils.normalizeGrowthItem({
+    id: 'vac_dtap_1',
+    kind: 'vaccine',
+    stage: '2 個月',
+    title: '六合一混合疫苗（私家）',
+    done: true,
+    date: '2026-12-02',
+    time: '10:30',
+    location: '西九龍母嬰健康院',
+    locationCoords: { lat: 22.3265, lng: 114.1592 },
+    reaction48h: '針口微紅、37.4°C',
+    note: '左大腿接種'
+  });
+  assertEqual(vac.title, '六合一混合疫苗（私家）');
+  assertEqual(vac.location, '西九龍母嬰健康院');
+  assertEqual(vac.locationCoords.lat, 22.3265);
+  assertEqual(vac.reaction48h, '針口微紅、37.4°C');
+
+  const linked = Utils.buildLinkedRecordFromGrowth(vac, null, now);
+  assert(linked.detailText.includes('六合一混合疫苗（私家）'));
+  assert(linked.detailText.includes('西九龍母嬰健康院'));
+  assert(linked.note.includes('48H反應：針口微紅、37.4°C'));
+});
+
 /* ==================== Runner ==================== */
 
 async function runAll() {
@@ -398,7 +439,7 @@ async function runAll() {
 
   sumEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
   sumEl.textContent = failed === 0
-    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(v1.0)'
+    ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ')'
     : '⚠️ 測試完成：通過 ' + passed + ' 項，失敗 ' + failed + ' 項';
 }
 
