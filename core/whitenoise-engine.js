@@ -1,10 +1,11 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — core/whitenoise-engine.js（跨分頁常駐白噪音與錄音引擎）
-   1. 100% 離線 Web Audio API 數學合成（0 KB 音檔、零接縫無限循環）：
-      粉紅噪音（柔和落雨）、啡噪音（低頻風筒）、白噪音、子宮心跳、節奏「噓～噓～」
-   2. 支援播放爸媽 15 秒錄音及自選／Google Drive 私人音檔（無縫循環＋iOS 兼容降級）
-   3. 15 / 30 / 60 分鐘自動漸弱停機（最後 30 秒平滑淡出，唔會突然嚇醒 BB）
-   4. 內置 15 秒咪高風錄音器（自動揀選 iPhone Safari / Android 支援格式）
+   BB成長記錄表 v1.2 — core/whitenoise-engine.js（護耳聲學重造版白噪音與錄音引擎）
+   聲學升級重點：
+   1. 5 種聲全部經 RMS 均方根標準化＋人耳響度校準＋Soft Limiter 防爆音，切換絕不突襲嚇親 BB
+   2. 子宮心跳改採手機喇叭可清晰重現嘅 62 BPM 頻率滑降「噗通、噗通」＋溫柔胎流底聲
+   3. 節奏噓聲切除 1500Hz 以下刮地雜音，改為 2.1 秒慢速柔和人聲氣息「噓～」＋靜音換氣位
+   4. 粉紅落雨／溫暖風筒／柔化白噪音升級 10 秒等功率無縫循環＋自然微幅呼吸濾波（LFO）
+   5. 保留 15/30/60 分鐘最後 30 秒平滑淡出、15 秒爸媽錄音與 Wake Lock 支援
    ========================================================================== */
 
 import { AUDIO_MAX_RECORD_SEC, WHITENOISE_PRESETS } from './utils.js';
@@ -13,6 +14,7 @@ const FADE_OUT_WINDOW_MS = 30000;
 
 let audioCtx = null;
 let masterGain = null;
+let safetyLimiter = null;
 let activeNodes = [];
 let fallbackAudioEl = null;
 let tickIntervalId = null;
@@ -70,17 +72,39 @@ export function getEngineState() {
   };
 }
 
-function ensureAudioContext() {
+/**
+ * 將線性推桿 (0.05–1.0) 轉為符合人耳聽覺嘅溫和對數感音量曲線，低音量區更易微調
+ */
+function toPerceptualGain(vol) {
+  const clamped = Math.max(0, Math.min(1, Number(vol) || 0));
+  if (clamped <= 0.001) return 0.0001;
+  return Math.max(0.0001, Math.pow(clamped, 1.55));
+}
+
+async function ensureAudioContext() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) throw new Error('此瀏覽器不支援 Web Audio 音訊播放');
   if (!audioCtx) {
     audioCtx = new Ctx();
     masterGain = audioCtx.createGain();
     masterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
-    masterGain.connect(audioCtx.destination);
+
+    // Baby-safe soft-knee limiter prevents sudden loud spikes on any device
+    if (typeof audioCtx.createDynamicsCompressor === 'function') {
+      safetyLimiter = audioCtx.createDynamicsCompressor();
+      safetyLimiter.threshold.setValueAtTime(-10, audioCtx.currentTime);
+      safetyLimiter.knee.setValueAtTime(14, audioCtx.currentTime);
+      safetyLimiter.ratio.setValueAtTime(6, audioCtx.currentTime);
+      safetyLimiter.attack.setValueAtTime(0.005, audioCtx.currentTime);
+      safetyLimiter.release.setValueAtTime(0.18, audioCtx.currentTime);
+      masterGain.connect(safetyLimiter);
+      safetyLimiter.connect(audioCtx.destination);
+    } else {
+      masterGain.connect(audioCtx.destination);
+    }
   }
   if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {});
+    try { await audioCtx.resume(); } catch (_) {}
   }
   return audioCtx;
 }
@@ -107,115 +131,410 @@ function clearActiveAudioNodes() {
 }
 
 /* ==========================================================================
-   Gentle Baby-Safe Synthesized Buffers (Seamless Crossfade Loops)
+   Acoustic Buffer Synthesis Utilities (Equal-Power Crossfade + RMS Calibration)
    ========================================================================== */
 
-function applySeamlessLoopFade(data, sampleRate) {
-  // Crossfade last 0.08s into first 0.08s so loop boundary has zero click
-  const fadeSamples = Math.min(Math.floor(sampleRate * 0.08), Math.floor(data.length / 4));
+/** Gaussian-like smooth random noise (softer and less harsh than uniform Math.random) */
+function smoothRand() {
+  return (Math.random() + Math.random() + Math.random() - 1.5) * 0.6667;
+}
+
+/** Equal-power crossfade at loop seam so continuous sounds have zero dip or click */
+function applyEqualPowerLoopFade(data, sampleRate, fadeSec = 0.25) {
+  const fadeSamples = Math.min(Math.floor(sampleRate * fadeSec), Math.floor(data.length / 5));
   for (let i = 0; i < fadeSamples; i += 1) {
     const ratio = i / fadeSamples;
+    const gainIn = Math.sin(ratio * Math.PI * 0.5);
+    const gainOut = Math.cos(ratio * Math.PI * 0.5);
     const tailIdx = data.length - fadeSamples + i;
-    data[i] = data[i] * ratio + data[tailIdx] * (1 - ratio);
+    data[i] = data[i] * gainIn + data[tailIdx] * gainOut;
   }
 }
 
-function buildNoiseBuffer(ctx, kind) {
-  const sampleRate = ctx.sampleRate || 44100;
-  const durationSec = kind === 'womb' ? 4.0 : (kind === 'shush' ? 2.4 : 5.0);
-  const length = Math.floor(sampleRate * durationSec);
-  const buffer = ctx.createBuffer(1, length, sampleRate);
+/** Normalize RMS level and soft-clip peaks so every preset starts from a calibrated energy floor */
+function normalizeBufferRms(data, targetRms = 0.22) {
+  let sumSq = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    sumSq += data[i] * data[i];
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, data.length));
+  if (rms < 1e-6) return;
+  const scale = targetRms / rms;
+  for (let i = 0; i < data.length; i += 1) {
+    const v = data[i] * scale;
+    // Soft tanh-like saturation keeps peaks gentle
+    data[i] = v > 0.92 ? 0.92 + 0.08 * Math.tanh(v - 0.92) : (v < -0.92 ? -0.92 + 0.08 * Math.tanh(v + 0.92) : v);
+  }
+}
+
+function buildPinkRainBuffer(ctx) {
+  const sr = ctx.sampleRate || 44100;
+  const durationSec = 10.0;
+  const length = Math.floor(sr * durationSec);
+  const buffer = ctx.createBuffer(1, length, sr);
   const out = buffer.getChannelData(0);
 
-  if (kind === 'white') {
-    for (let i = 0; i < length; i += 1) {
-      out[i] = (Math.random() * 2 - 1) * 0.35;
-    }
-    applySeamlessLoopFade(out, sampleRate);
-    return buffer;
-  }
-
-  if (kind === 'pink') {
-    // Paul Kellet refined pink noise filter (warm rainfall texture)
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.065;
-      b6 = white * 0.115926;
-    }
-    applySeamlessLoopFade(out, sampleRate);
-    return buffer;
-  }
-
-  if (kind === 'brown') {
-    let lastOut = 0;
-    for (let i = 0; i < length; i += 1) {
-      const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.02 * white) / 1.02;
-      out[i] = lastOut * 2.2;
-    }
-    applySeamlessLoopFade(out, sampleRate);
-    return buffer;
-  }
-
-  if (kind === 'womb') {
-    // Soft muffled blood-flow brown bed + 60 BPM gentle lub-dub heartbeat (4 beats per 4.0s)
-    let lastOut = 0;
-    const beatPeriod = 1.0; // 60 BPM calm resting maternal pulse
-    for (let i = 0; i < length; i += 1) {
-      const t = i / sampleRate;
-      const white = Math.random() * 2 - 1;
-      lastOut = (lastOut + 0.018 * white) / 1.018;
-      const bed = lastOut * 1.4;
-
-      const phase = t % beatPeriod;
-      let pulse = 0;
-      // "Lub" (primary soft thump at 0.05s)
-      if (phase < 0.22) {
-        const env1 = Math.sin((phase / 0.22) * Math.PI);
-        pulse += Math.sin(2 * Math.PI * 52 * phase) * env1 * env1 * 0.36;
-      }
-      // "Dub" (secondary softer thump at 0.30s)
-      if (phase >= 0.26 && phase < 0.44) {
-        const p2 = phase - 0.26;
-        const env2 = Math.sin((p2 / 0.18) * Math.PI);
-        pulse += Math.sin(2 * Math.PI * 44 * p2) * env2 * env2 * 0.24;
-      }
-      out[i] = Math.max(-0.9, Math.min(0.9, bed + pulse));
-    }
-    applySeamlessLoopFade(out, sampleRate);
-    return buffer;
-  }
-
-  // kind === 'shush': Rhythmic soothing "shhh... shhh..." (2.4s = 2 calm breaths)
-  let b0 = 0, b1 = 0, b2 = 0;
-  const cycle = 1.2;
+  // Warm Paul Kellet pink noise bed (soft steady rainfall)
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
   for (let i = 0; i < length; i += 1) {
-    const t = i / sampleRate;
-    const phase = t % cycle;
-    const white = Math.random() * 2 - 1;
-    // Soft pink-ish breath
-    b0 = 0.99 * b0 + white * 0.09;
-    b1 = 0.96 * b1 + white * 0.15;
-    b2 = 0.85 * b2 + white * 0.25;
-    const breathNoise = (b0 + b1 + b2 + white * 0.3) * 0.28;
-
-    // Smooth bell envelope: 0.78s gentle "shhh", 0.42s quiet pause
-    let env = 0.04;
-    if (phase < 0.78) {
-      const norm = phase / 0.78;
-      env = 0.04 + Math.pow(Math.sin(norm * Math.PI), 1.35) * 0.96;
-    }
-    out[i] = breathNoise * env;
+    const w = smoothRand();
+    b0 = 0.99886 * b0 + w * 0.0555179;
+    b1 = 0.99332 * b1 + w * 0.0750759;
+    b2 = 0.96900 * b2 + w * 0.1538520;
+    b3 = 0.86650 * b3 + w * 0.3104856;
+    b4 = 0.55000 * b4 + w * 0.5329522;
+    b5 = -0.7616 * b5 - w * 0.0168980;
+    out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+    b6 = w * 0.115926;
   }
-  applySeamlessLoopFade(out, sampleRate);
+
+  // Layer ultra-gentle soft raindrop micro-texture (organic rain feel, never clicks)
+  const dropCount = 38;
+  for (let d = 0; d < dropCount; d += 1) {
+    const startIdx = Math.floor(Math.random() * (length - Math.floor(sr * 0.08)));
+    const freq = 520 + Math.random() * 580; // soft muffled droplet resonance
+    const amp = 0.045 + Math.random() * 0.055;
+    const dropLen = Math.floor(sr * 0.045);
+    for (let j = 0; j < dropLen; j += 1) {
+      const t = j / sr;
+      const env = Math.sin((j / dropLen) * Math.PI) * Math.exp(-t / 0.014);
+      const pitch = freq * (1 + 0.18 * (j / dropLen));
+      out[startIdx + j] += Math.sin(2 * Math.PI * pitch * t) * env * amp;
+    }
+  }
+
+  applyEqualPowerLoopFade(out, sr, 0.3);
+  normalizeBufferRms(out, 0.22);
   return buffer;
+}
+
+function buildBrownCabinBuffer(ctx) {
+  const sr = ctx.sampleRate || 44100;
+  const durationSec = 10.0;
+  const length = Math.floor(sr * durationSec);
+  const buffer = ctx.createBuffer(1, length, sr);
+  const out = buffer.getChannelData(0);
+
+  // Smooth warm brown noise + tiny DC blocker for cozy cabin/hairdryer hum
+  let brown = 0;
+  let dcPrevIn = 0;
+  let dcPrevOut = 0;
+  for (let i = 0; i < length; i += 1) {
+    const w = smoothRand();
+    brown = (brown + 0.022 * w) / 1.022;
+    // Remove ultra-low sub-bass DC drift so phone speakers stay clean
+    const hp = brown - dcPrevIn + 0.994 * dcPrevOut;
+    dcPrevIn = brown;
+    dcPrevOut = hp;
+    out[i] = hp;
+  }
+
+  applyEqualPowerLoopFade(out, sr, 0.3);
+  normalizeBufferRms(out, 0.24);
+  return buffer;
+}
+
+function buildSoftWhiteBuffer(ctx) {
+  const sr = ctx.sampleRate || 44100;
+  const durationSec = 10.0;
+  const length = Math.floor(sr * durationSec);
+  const buffer = ctx.createBuffer(1, length, sr);
+  const out = buffer.getChannelData(0);
+
+  // One-pole gently softened Gaussian noise (silky air, never harsh or spiky)
+  let prev = 0;
+  for (let i = 0; i < length; i += 1) {
+    const w = smoothRand();
+    prev = prev * 0.45 + w * 0.55;
+    out[i] = prev;
+  }
+
+  applyEqualPowerLoopFade(out, sr, 0.25);
+  normalizeBufferRms(out, 0.20);
+  return buffer;
+}
+
+/**
+ * 子宮心跳（專為手機喇叭聲學調校）：
+ * 透過 155→68 Hz 頻率滑降＋溫暖二／三次泛音（Psychoacoustic Missing Fundamental），
+ * 令手機小喇叭即使開細聲依然清楚呈現厚實柔和嘅「噗通、噗通」心跳，配極輕胎內血流底聲。
+ */
+function buildWombHeartbeatBuffer(ctx) {
+  const sr = ctx.sampleRate || 44100;
+  const beatPeriod = 0.96; // 62.5 BPM calm maternal resting pulse
+  const beatCount = 6;
+  const durationSec = beatPeriod * beatCount; // 5.76s exact integer beats -> seamless rhythm
+  const length = Math.floor(sr * durationSec);
+  const buffer = ctx.createBuffer(1, length, sr);
+  const out = buffer.getChannelData(0);
+
+  // Soft muffled placental fluid bed
+  let brown = 0;
+  let smoothBed = 0;
+  for (let i = 0; i < length; i += 1) {
+    const t = i / sr;
+    const w = smoothRand();
+    brown = (brown + 0.015 * w) / 1.015;
+    smoothBed = smoothBed * 0.92 + brown * 0.08;
+
+    // Offset by 0.10s so loop boundary sits in quiet rest between beats
+    const phase = (t - 0.10 + beatPeriod) % beatPeriod;
+
+    // Subtle arterial blood-flow swish right after Lub
+    const swishEnv = phase >= 0.05 && phase < 0.62
+      ? 0.72 + 0.28 * Math.sin(((phase - 0.05) / 0.57) * Math.PI)
+      : 0.72;
+    let sample = smoothBed * 1.15 * swishEnv;
+
+    // Beat 1: "Lub" (噗) — warm pitch-dropping drum-like thump (150 Hz -> 68 Hz)
+    if (phase < 0.17) {
+      const p = phase;
+      const tau = 0.042;
+      const fEnd = 68;
+      const fDrop = 82; // starts at 150 Hz
+      const phi = 2 * Math.PI * (fEnd * p + fDrop * tau * (1 - Math.exp(-p / tau)));
+      const attack = 1 - Math.exp(-p / 0.011);
+      const decay = Math.exp(-p / 0.048);
+      const tailFade = p > 0.13 ? Math.cos(((p - 0.13) / 0.04) * Math.PI * 0.5) : 1;
+      const env = attack * decay * tailFade;
+      const tone = Math.sin(phi) * 0.62 + Math.sin(2 * phi) * 0.28 + Math.sin(3 * phi) * 0.10;
+      sample += tone * env * 0.88;
+    }
+
+    // Beat 2: "Dub" (通) — slightly lighter & subtly higher thump (175 Hz -> 82 Hz) at +0.26s
+    if (phase >= 0.26 && phase < 0.41) {
+      const p2 = phase - 0.26;
+      const tau2 = 0.036;
+      const fEnd2 = 82;
+      const fDrop2 = 93; // starts at 175 Hz
+      const phi2 = 2 * Math.PI * (fEnd2 * p2 + fDrop2 * tau2 * (1 - Math.exp(-p2 / tau2)));
+      const attack2 = 1 - Math.exp(-p2 / 0.010);
+      const decay2 = Math.exp(-p2 / 0.040);
+      const tailFade2 = p2 > 0.115 ? Math.cos(((p2 - 0.115) / 0.035) * Math.PI * 0.5) : 1;
+      const env2 = attack2 * decay2 * tailFade2;
+      const tone2 = Math.sin(phi2) * 0.60 + Math.sin(2 * phi2) * 0.30 + Math.sin(3 * phi2) * 0.10;
+      sample += tone2 * env2 * 0.64;
+    }
+
+    out[i] = sample;
+  }
+
+  applyEqualPowerLoopFade(out, sr, 0.06);
+  normalizeBufferRms(out, 0.20);
+  return buffer;
+}
+
+/**
+ * 節奏「噓～噓～」聲（告別刮地聲）：
+ * 慢速 2.1 秒自然呼吸節奏（0.28s 柔和起氣 → 0.68s 輕柔呼氣 → 0.44s 漸弱收尾 → 0.70s 安靜換氣），
+ * 配合高通 1500Hz 濾走粗糙低中頻，聽感似爸媽輕輕喺耳邊「噓～～」。
+ */
+function buildSoftShushBuffer(ctx) {
+  const sr = ctx.sampleRate || 44100;
+  const cycleSec = 2.1; // 慢速平靜呼吸節奏，唔急促唔刮耳
+  const cycles = 3;
+  const durationSec = cycleSec * cycles; // 6.3s exact breaths
+  const length = Math.floor(sr * durationSec);
+  const buffer = ctx.createBuffer(1, length, sr);
+  const out = buffer.getChannelData(0);
+
+  let lp = 0;
+  for (let i = 0; i < length; i += 1) {
+    const t = i / sr;
+    const phase = t % cycleSec;
+
+    // Soft airy breath source
+    const w = smoothRand();
+    lp = lp * 0.25 + w * 0.75;
+
+    // Gentle exhalation envelope starting at 0.14s, ending at 1.54s (0.70s calm silence between shushes)
+    let env = 0;
+    if (phase >= 0.14 && phase < 1.54) {
+      const p = phase - 0.14; // 0 .. 1.40s
+      if (p < 0.28) {
+        // Soft raised-cosine attack
+        env = 0.5 * (1 - Math.cos((p / 0.28) * Math.PI));
+      } else if (p < 0.96) {
+        // Gentle sustained breath with slight natural exhale taper
+        env = 1.0 - 0.16 * ((p - 0.28) / 0.68);
+      } else {
+        // Silky exhale fade-out
+        env = 0.84 * 0.5 * (1 + Math.cos(((p - 0.96) / 0.44) * Math.PI));
+      }
+    }
+
+    // Tiny soft room air floor (0.015) so silence between breaths doesn't feel abruptly muted
+    out[i] = lp * (0.015 + env * 0.985);
+  }
+
+  normalizeBufferRms(out, 0.22);
+  return buffer;
+}
+
+function buildNoiseBuffer(ctx, kind) {
+  if (kind === 'pink') return buildPinkRainBuffer(ctx);
+  if (kind === 'brown') return buildBrownCabinBuffer(ctx);
+  if (kind === 'white') return buildSoftWhiteBuffer(ctx);
+  if (kind === 'womb') return buildWombHeartbeatBuffer(ctx);
+  return buildSoftShushBuffer(ctx);
+}
+
+/**
+ * 替每種聲音建構專屬聲學濾波鏈與響度平衡（確保 5 種聲體感音量一致、全部護耳唔刺耳）
+ */
+function connectPresetChain(ctx, src, presetId) {
+  const presetGain = ctx.createGain();
+  const createdNodes = [src, presetGain];
+
+  const attachFilterLfo = (targetFilter, rateHz, depthHz) => {
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(rateHz, ctx.currentTime);
+    lfoGain.gain.setValueAtTime(depthHz, ctx.currentTime);
+    lfo.connect(lfoGain);
+    lfoGain.connect(targetFilter.frequency);
+    lfo.start(0);
+    createdNodes.push(lfo, lfoGain);
+  };
+
+  if (presetId === 'pink') {
+    // 柔和落雨：去低頻悶聲 + 溫潤低通 + 超慢自然雨勢呼吸起伏
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(140, ctx.currentTime);
+    hp.Q.setValueAtTime(0.6, ctx.currentTime);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1350, ctx.currentTime);
+    lp.Q.setValueAtTime(0.55, ctx.currentTime);
+
+    attachFilterLfo(lp, 0.11, 180);
+    presetGain.gain.setValueAtTime(0.52, ctx.currentTime);
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(presetGain);
+    presetGain.connect(masterGain);
+    createdNodes.push(hp, lp);
+    return createdNodes;
+  }
+
+  if (presetId === 'brown') {
+    // 溫暖風筒／機艙：防破音高通 + 200Hz 暖身補償 + 440Hz 深低通（零沙沙聲）
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(75, ctx.currentTime);
+    hp.Q.setValueAtTime(0.7, ctx.currentTime);
+
+    const warm = ctx.createBiquadFilter();
+    warm.type = 'peaking';
+    warm.frequency.setValueAtTime(210, ctx.currentTime);
+    warm.Q.setValueAtTime(0.9, ctx.currentTime);
+    warm.gain.setValueAtTime(3.2, ctx.currentTime);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(440, ctx.currentTime);
+    lp.Q.setValueAtTime(0.65, ctx.currentTime);
+
+    attachFilterLfo(lp, 0.08, 45);
+    presetGain.gain.setValueAtTime(0.82, ctx.currentTime);
+
+    src.connect(hp);
+    hp.connect(warm);
+    warm.connect(lp);
+    lp.connect(presetGain);
+    presetGain.connect(masterGain);
+    createdNodes.push(hp, warm, lp);
+    return createdNodes;
+  }
+
+  if (presetId === 'white') {
+    // 柔化護耳白噪音：壓低 2.5–3.5kHz 刺耳區＋降低響度電平，徹底解決比其他聲大聲嚇親問題
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(260, ctx.currentTime);
+    hp.Q.setValueAtTime(0.6, ctx.currentTime);
+
+    const notch = ctx.createBiquadFilter();
+    notch.type = 'peaking';
+    notch.frequency.setValueAtTime(3000, ctx.currentTime);
+    notch.Q.setValueAtTime(0.8, ctx.currentTime);
+    notch.gain.setValueAtTime(-6.5, ctx.currentTime);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1950, ctx.currentTime);
+    lp.Q.setValueAtTime(0.55, ctx.currentTime);
+
+    presetGain.gain.setValueAtTime(0.32, ctx.currentTime);
+
+    src.connect(hp);
+    hp.connect(notch);
+    notch.connect(lp);
+    lp.connect(presetGain);
+    presetGain.connect(masterGain);
+    createdNodes.push(hp, notch, lp);
+    return createdNodes;
+  }
+
+  if (presetId === 'womb') {
+    // 子宮心跳：保留 80–480Hz 清晰心跳泛音並切走所有高頻沙沙聲
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(65, ctx.currentTime);
+    hp.Q.setValueAtTime(0.7, ctx.currentTime);
+
+    const body = ctx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.setValueAtTime(165, ctx.currentTime);
+    body.Q.setValueAtTime(1.0, ctx.currentTime);
+    body.gain.setValueAtTime(3.5, ctx.currentTime);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, ctx.currentTime);
+    lp.Q.setValueAtTime(0.65, ctx.currentTime);
+
+    presetGain.gain.setValueAtTime(0.95, ctx.currentTime);
+
+    src.connect(hp);
+    hp.connect(body);
+    body.connect(lp);
+    lp.connect(presetGain);
+    presetGain.connect(masterGain);
+    createdNodes.push(hp, body, lp);
+    return createdNodes;
+  }
+
+  // presetId === 'shush': 人聲輕氣音「噓～」（切走 1500Hz 以下刮地雜音＋柔化高頻氣聲）
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.setValueAtTime(1550, ctx.currentTime);
+  hp.Q.setValueAtTime(0.75, ctx.currentTime);
+
+  const formant = ctx.createBiquadFilter();
+  formant.type = 'peaking';
+  formant.frequency.setValueAtTime(2800, ctx.currentTime);
+  formant.Q.setValueAtTime(1.2, ctx.currentTime);
+  formant.gain.setValueAtTime(3.2, ctx.currentTime);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(4200, ctx.currentTime);
+  lp.Q.setValueAtTime(0.7, ctx.currentTime);
+
+  presetGain.gain.setValueAtTime(0.30, ctx.currentTime);
+
+  src.connect(hp);
+  hp.connect(formant);
+  formant.connect(lp);
+  lp.connect(presetGain);
+  presetGain.connect(masterGain);
+  createdNodes.push(hp, formant, lp);
+  return createdNodes;
 }
 
 function startTickLoop() {
@@ -239,19 +558,19 @@ function startTickLoop() {
   }, 500);
 }
 
-function applyEffectiveGain(targetVol, rampSec = 0.12) {
-  const safe = Math.max(0.0001, Math.min(1, Number(targetVol) || 0.0001));
+function applyEffectiveGain(targetVol, rampSec = 0.14) {
+  const perceptual = toPerceptualGain(targetVol);
   if (audioCtx && masterGain) {
     try {
       const nowT = audioCtx.currentTime;
       masterGain.gain.cancelScheduledValues(nowT);
       masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), nowT);
-      masterGain.gain.linearRampToValueAtTime(safe, nowT + rampSec);
+      masterGain.gain.linearRampToValueAtTime(perceptual, nowT + rampSec);
     } catch (_) {}
   }
   if (fallbackAudioEl) {
     try {
-      fallbackAudioEl.volume = Math.max(0, Math.min(1, Number(targetVol) || 0));
+      fallbackAudioEl.volume = Math.max(0, Math.min(1, perceptual));
     } catch (_) {}
   }
 }
@@ -262,7 +581,7 @@ function applyEffectiveGain(targetVol, rampSec = 0.12) {
 
 export async function playPresetSound(presetId) {
   const preset = WHITENOISE_PRESETS.find((p) => p.id === presetId) || WHITENOISE_PRESETS[0];
-  const ctx = ensureAudioContext();
+  const ctx = await ensureAudioContext();
   clearActiveAudioNodes();
 
   const buffer = buildNoiseBuffer(ctx, preset.id);
@@ -270,30 +589,7 @@ export async function playPresetSound(presetId) {
   src.buffer = buffer;
   src.loop = true;
 
-  // Baby-safe gentle EQ filter to soften harsh piercing frequencies
-  const filter = ctx.createBiquadFilter();
-  if (preset.id === 'white') {
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3200, ctx.currentTime);
-  } else if (preset.id === 'pink') {
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2400, ctx.currentTime);
-  } else if (preset.id === 'brown') {
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(650, ctx.currentTime);
-  } else if (preset.id === 'womb') {
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(260, ctx.currentTime);
-  } else {
-    // shush bandpass around soft consonant warmth
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1650, ctx.currentTime);
-    filter.Q.setValueAtTime(0.75, ctx.currentTime);
-  }
-
-  src.connect(filter);
-  filter.connect(masterGain);
-  activeNodes.push(src, filter);
+  activeNodes = connectPresetChain(ctx, src, preset.id);
 
   state.isPlaying = true;
   state.sourceType = 'preset';
@@ -304,7 +600,8 @@ export async function playPresetSound(presetId) {
   masterGain.gain.cancelScheduledValues(ctx.currentTime);
   masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
   src.start(0);
-  applyEffectiveGain(state.volume, 0.7);
+  // Gentle 0.8s fade-in so switching sounds never startles baby
+  applyEffectiveGain(state.volume, 0.8);
 
   startTickLoop();
   emit();
@@ -319,7 +616,7 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
   // Try Web Audio decodeAudioData first for 100% gapless seamless looping
   let playedViaWebAudio = false;
   try {
-    const ctx = ensureAudioContext();
+    const ctx = await ensureAudioContext();
     const resp = await fetch(dataUrl);
     const arrayBuf = await resp.arrayBuffer();
     const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
@@ -333,7 +630,7 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
     masterGain.gain.cancelScheduledValues(ctx.currentTime);
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
     src.start(0);
-    applyEffectiveGain(state.volume, 0.5);
+    applyEffectiveGain(state.volume, 0.6);
     playedViaWebAudio = true;
   } catch (_) {
     playedViaWebAudio = false;
@@ -345,7 +642,7 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
     audio.src = dataUrl;
     audio.loop = true;
     audio.playsInline = true;
-    audio.volume = state.volume;
+    audio.volume = toPerceptualGain(state.volume);
     await audio.play();
     fallbackAudioEl = audio;
   }
@@ -372,7 +669,7 @@ export function stopWhiteNoise() {
   state.stopAtMs = 0;
 
   if (audioCtx && masterGain && activeNodes.length > 0) {
-    applyEffectiveGain(0.0001, 0.25);
+    applyEffectiveGain(0, 0.25);
     const nodesToStop = activeNodes.slice();
     activeNodes = [];
     window.setTimeout(() => {
@@ -400,7 +697,7 @@ export function setWhiteNoiseVolume(nextVol) {
   const safe = Math.max(0.05, Math.min(1, Number(nextVol) || 0.45));
   state.volume = Math.round(safe * 100) / 100;
   if (state.isPlaying) {
-    applyEffectiveGain(state.volume, 0.1);
+    applyEffectiveGain(state.volume, 0.12);
   }
   emit();
   return state.volume;
