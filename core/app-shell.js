@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — core/app-shell.js（單一輕量外殼總控）
+   BB成長記錄表 v1.1 — core/app-shell.js（單一輕量外殼總控）
    職責：
    1. 啟動統一 IndexedDB (baby-tracker-unified.v1) 並執行 v0.9 無損自動遷移
    2. 動態 import() 懶加載全部分頁模組（含快記、時間線、過往清單、圖表、成長檔案、預留更多）
@@ -1306,6 +1306,13 @@ function initAppShell() {
       }
     });
     $('btn-close-dynamic').addEventListener('click', closeDynamicModal);
+
+    $('btn-close-sync').addEventListener('click', () => closeModal($('modal-sync')));
+    $('btn-save-sync-cfg').addEventListener('click', async () => {
+      const url = $('input-sync-url').value.trim();
+      const secret = $('input-sync-secret').value.trim();
+      const deviceName = $('input-sync-device').value.trim();
+      if (!/^https:\/\/script\.google\.com\//.test(url) || !secret) {
         toast('請輸入正確嘅 Google Apps Script /exec 網址及家庭密碼');
         return;
       }
@@ -1485,6 +1492,44 @@ function initAppShell() {
     $('input-gal-date').addEventListener('click', () => {
       if (typeof $('input-gal-date').showPicker === 'function') {
         try { $('input-gal-date').showPicker(); } catch (_) {}
+      }
+    });
+
+    $('btn-close-photo').addEventListener('click', () => closeModal($('modal-photo')));
+    $('btn-photo-done').addEventListener('click', () => closeModal($('modal-photo')));
+    $('btn-photo-share').addEventListener('click', async () => {
+      if (!currentPhotoShareData.dataUrl) return;
+      const res = await photo.shareOrSavePhoto(currentPhotoShareData.dataUrl, currentPhotoShareData.fileName);
+      if (res.ok) toast('📤 已完成相片分享／下載');
+      else if (!res.cancelled && res.error) toast(res.error);
+    });
+
+    $('btn-close-confirm').addEventListener('click', () => closeModal($('modal-confirm')));
+    $('btn-confirm-cancel').addEventListener('click', () => closeModal($('modal-confirm')));
+    $('btn-confirm-ok').addEventListener('click', () => {
+      const r = confirmResolver;
+      confirmResolver = null;
+      closeModal($('modal-confirm'));
+      if (r) r(true);
+    });
+
+    $('toast-undo').addEventListener('click', async () => {
+      const fn = toastUndoAction;
+      toastUndoAction = null;
+      $('toast').hidden = true;
+      if (typeof fn === 'function') await fn();
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeModal(backdrop);
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modalStack.length > 0) {
+        const top = modalStack[modalStack.length - 1];
+        if (top && top.el) closeModal(top.el);
       }
     });
   }

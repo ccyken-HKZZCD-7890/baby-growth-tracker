@@ -16,7 +16,7 @@
  * 3. 儲存 →「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「新版本」→ 按「部署」
  */
 
-const FAMILY_SECRET = 'One@2612Bb'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿將真實密碼公開放上 GitHub）
+const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿將真實密碼公開放上 GitHub）
 
 const APP_BACKEND_VERSION = 'v1.0';
 const SHEET_RECORDS = 'Records';
