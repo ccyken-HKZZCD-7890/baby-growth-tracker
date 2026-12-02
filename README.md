@@ -1,6 +1,6 @@
 # 🍼 BB成長記錄表 v1.3（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.3`（2026-12-02｜新增獨立 **📈 BB 生長百分位曲線模組（WHO／香港母嬰健康院 P3・P50・P97 參考線＋精確月齡換算）**、護耳聲學重造版白噪音引擎、單手首屏即記、方案 B 自動撐高時間線及固定頂部獨立滾動）  
+> **目前版本**：`v1.3`（2026-12-02｜新增獨立 **📈 BB 生長百分位曲線模組（WHO／香港母嬰健康院 P3・P50・P97 參考線＋精確月齡換算）**、**🎒 出街／去健康院媽媽袋 Checklist**、白噪音 Google Drive 私人音檔庫置頂＋2 秒自動無縫循環、單手首屏即記、方案 B 自動撐高時間線、五大長頁固定頂部獨立滾動及電腦 1040px 大芒放大適配）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。
@@ -10,19 +10,22 @@
 ## 1. 核心亮點與最新功能體驗
 
 * **100% 香港繁體中文與本土育兒標準**：採用香港新手爸媽及母嬰健康院日常用語（掃風、濕片、便便卡顏色、kg、cm、衞生署兒童免疫接種計劃連官方來源核對日期、WHO 0–36 個月生長標準）。
-* **回歸單手即記初心**：
-  * 頂部強制單行不換行，手機一拎上手打開即預設停於「食奶」快記，**首屏免捲動即可撳到「✅ 儲存今餐食奶記錄」**。
+* **回歸單手即記初心＋電腦大芒舒適適配**：
+  * **手機單手一屏快記**：頂部強制單行不換行，iPhone／Android 一拎上手打開即預設停於「食奶」快記，**首屏免捲動即可撳到「✅ 儲存今餐食奶記錄」**。
+  * **電腦大芒專享放大（`>= 900px`）**：主內容自動放闊至 **`1040px`**、全局電腦基準字體與按鈕按比例放大、底欄 5 粒分頁掣置中對齊，日常圖表自動排成 2 欄並排。
   * 支援瓶餵（`30/60/90/120/180/240 ml`）與親餵（左／右／兩邊及上次提示）、食奶／瞓覺互斥計時器（跨分頁常駐不斷線），以及雙手機 0 秒即推＋3 秒極速對數＋固定 Session ID 防重複記錄。
-* **📈 獨立 BB 生長百分位曲線模組（v1.3 新增・免動後端）**：
+* **📈 獨立 BB 生長百分位曲線模組（`modules/mod-growth-chart.js`・免動後端）**：
   * 支援由 **「🌱 成長檔案 → 📈 曲線」** 或 **「📊 圖表 → 查看百分位生長曲線」** 雙入口直達。
   * 填入一次 BB **出生日期** 與 **性別（👦 男寶／👧 女寶）** 即自動記住並即時換算精確月齡（`X 個月 Y 日 · Z 週`）。
   * 內置 **0–36 個月（體重 kg・身高 cm・頭圍 cm）P3・P50・P97 參考曲線** 及柔和正常區間色帶，支援 `0–6 / 0–12 / 0–24 / 0–36 個月` 視窗與原地指標切換；點擊任何實測圓點即可睇當日精確插值落點並一鍵編輯。
-* **固定頂部＋獨立滾動與清晰視圖**：
+* **五大長列表頁全面固定頂部＋獨立滾動**：
   * **🕒 24H 時間線（方案 B 定案）**：頂部日期列、全日總計與圖例固定不郁；下方 24 小時按活動量**自動垂直撐高、逐行 100% 全闊顯示零省略號**，左欄保留睡眠色帶，並支援離線匯出 PNG 圖片。
-  * **📋 過往清單**：固定來源切換（本機熱資料／Google Drive 月度封存）與全行撐滿篩選按鈕，列表獨立滾動；內置當日換片相簿，編輯換片預設隱藏縮圖改按 `👁 睇相` 於最上層開大圖。
+  * **📋 過往清單**：固定來源切換（本機熱資料／Google Drive 月度封存）與篩選按鈕，列表獨立滾動；內置當日換片相簿，編輯換片預設隱藏縮圖改按 `👁 睇相` 於最上層開大圖。
   * **📊 純本機離線 SVG 圖表**：固定 `最近 7 / 14 / 30 日` 切換列，單次 O(N) 索引高速運算每日奶量、夜／日睡眠、37.5°C 體溫線、濕片統計及最新生長指標直達卡。
-  * **🌱 成長檔案**：由快記「更多 → 🌱 打針／加固」直入，按 **`🥣 加固（預設）｜🌟 發展｜💉 疫苗｜📈 曲線`** 排序，頂置 48 小時針後觀察條、三合一接種地點定位／Google Maps，所有項目雙向自動連動時間線與過往清單。
-  * **🧩 育兒工具大堂 → 🌊 白噪音安撫機**：護耳聲學重造版 5 種 0 KB 離線合成安撫聲（RMS 響度平衡＋防爆音限幅器、針對手機喇叭優化嘅 62 BPM 子宮心跳與柔和慢節奏人聲噓聲）、30 秒漸弱自動停機、純黑防誤觸模式、15 秒錄音與 Google Drive 私人音檔庫。
+  * **🌱 成長檔案與生長曲線**：由快記「更多 → 🌱 打針／加固」直入，頂部固定返回列、48 小時針後觀察條與 **`🥣 加固（預設）｜🌟 發展｜💉 疫苗｜📈 曲線`** 4 格分頁，全部項目雙向自動連動時間線與過往清單。
+* **🧩 育兒工具大堂（底欄「⋯ 更多」獨立懶加載外掛）**：
+  * **🌊 白噪音安撫機（`modules/mod-whitenoise.js`）**：主打 **☁️ Google Drive 私人安撫音檔庫置頂**（將 45–60 秒真實落雨／子宮聲 MP3 或 M4A 放入 `BB成長記錄_安撫音檔` 即可全家離線快取播放），內置 **2 秒等功率自動無縫循環（Crossfade）** 播通宵零斷位、**15 秒爸媽錄音**、手機自選音檔、30 秒漸弱停機與 **🌑 純黑防誤觸模式**。
+  * **🎒 出街／去健康院媽媽袋 Checklist（`modules/mod-bag.js`）**：內置香港爸媽 3 大常用場景（**🏥 健康院／覆診｜🚶 短途出街｜🌙 全日／過夜**），頂部固定場景切換、即時進度與一鍵 **`🔄 重設今次清單`**，支援自由加減物品與還原預設。
 * **日間／夜間無障礙視覺與覆診列印**：
   * 日間與夜間模式全面採用 `--on-accent` 確保 WCAG AA 對比度（深色暖橘按鈕配深色字，半夜護眼又清晰）。
   * 全站統一顯示香港中文日期格式 **`2026年12月2日 (三)`**；手機編輯彈窗時間與日期自動上下分列防 iOS Safari 重疊；內置 **`@media print`** 覆診列印／存 PDF 排版。
@@ -34,10 +37,10 @@
 BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本專案由架構設計起即奉行 **「零開發者伺服器・數據完全自控」** 原則：
 
 1. **零第三方伺服器與零追蹤**：本 App 為 100% 純前端靜態網頁（GitHub Pages），**無任何後台伺服器、無廣告、無 Google Analytics 或任何第三方數據收集腳本**。
-2. **純單機模式**：如不設定同步，所有文字與相片只會保存在你手機瀏覽器嘅本機 **IndexedDB（`baby-tracker-unified.v1`）**，永不離開你部裝置。
+2. **純單機模式**：如不設定同步，所有文字、相片與清單只會保存在你手機瀏覽器嘅本機 **IndexedDB（`baby-tracker-unified.v1`）**，永不離開你部裝置。
 3. **私人 Google 雙雲端模式**：啟用同步後，所有數據只會經你親自部署嘅 Google Apps Script 直接傳送至**你自己私人 Google 帳號**下嘅 Google Sheets 與 Google Drive 資料夾，開發者及任何外人均無法讀取。
 4. **安全守則**：
-   * 切勿將已填入真實 `FAMILY_SECRET` 家庭密碼嘅 `server/Code.gs` 上傳至公開 GitHub 專案（`.gitignore` 預設已忽略此檔；如用網頁版拖曳上傳請勿剔選含真密碼嘅 `server/`）。
+   * 切勿將已填入真實 `FAMILY_SECRET` 家庭密碼嘅 `server/Code.gs` 上傳至公開 GitHub 專案（`.gitignore` 預設對 Git 工具生效；如用 GitHub 網頁版拖曳上傳，切記手動避開含真密碼嘅 `server/` 資料夾）。
    * 如懷疑家庭密碼外洩，只需於 Google Apps Script 修改 `FAMILY_SECRET` 並部署「新版本」，舊密碼會即時徹底作廢。
 
 ---
@@ -48,19 +51,19 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 直接喺手機瀏覽器打開已部署嘅 GitHub Pages 網址即可開始記錄，所有資料自動安全保存於本機 IndexedDB；斷網（飛行模式）亦可照常使用。
 
 ### B. 自行部署至免費 GitHub Pages（約 3 分鐘）
-1. 建立一個新 GitHub Repository（例：`baby-growth-tracker`），按下方兩層資料夾結構上傳所有前端檔案（**勿上傳含真實密碼嘅 `server/Code.gs`**）。
+1. 建立一個新 GitHub Repository（例：`baby-growth-tracker`），按下方兩層資料夾結構上傳所有前端檔案（**切勿上傳含真實密碼嘅 `server/Code.gs`**，並確保檔名為 `manifest.webmanifest` 而非 `.md`）。
 2. 進入 Repository 的 **Settings → Pages**，喺 **Build and deployment → Branch** 選擇 **`main` / `/ (root)`** 並按 **Save**。
 3. 待 **Actions** 分頁出現綠色剔號後，開啟 `https://<你的用戶名>.github.io/<專案名>/` 即可使用。
 4. 建議開啟 `.../tests.html` 確認 **41 / 41 項自動化單元測試全數 PASS**，並於確認穩定後喺 GitHub **Releases** 打 Tag 封存留底。
 
 > **本機開發測試提醒**：本專案採用瀏覽器原生 ES Modules（`<script type="module">`），不可直接雙擊本機 `index.html`（`file://`）打開，請使用 GitHub Pages（`https://`）或本機 HTTP 伺服器（例如 `npx serve .` 或 `python3 -m http.server 8000`）。
 
-### C. 啟用免費 Google 雙雲端多人同步與換片相簿（選用）
+### C. 啟用免費 Google 雙雲端多人同步、換片相簿與私人安撫音檔庫（選用）
 1. 開啟 [Google Sheets](https://sheets.google.com) 建立一份新空白試算表（例：`BB成長記錄表_資料庫`）。
-2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
-3. 按右上角 **「部署」→「新增部署作業」**：類型選 **「網頁應用程式」**、執行身分 **「我」**、誰可以存取 **「所有人」**，完成授權並複製 **`https://script.google.com/macros/s/.../exec`** 網址。
+2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `v1.2` 版 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
+3. 按右上角 **「部署」→「新增部署作業」**（若由舊版升級，請於「管理部署作業 → 編輯 → 版本揀『新版本』→ 部署」）：類型選 **「網頁應用程式」**、執行身分 **「我」**、誰可以存取 **「所有人」**，完成授權並複製 **`https://script.google.com/macros/s/.../exec`** 網址。
 4. 打開 App 頂部 **`● 雲端同步`** → 貼上 `/exec` 網址、輸入家庭密碼與裝置名稱 → 按 **「儲存並立即同步」** 即完成！
-5. *(由 `v1.2` 升級至 `v1.3`：**完全無須修改或重新部署 `server/Code.gs`**！)*
+5. *(由 `v1.2` 升級至 `v1.3`：**完全無須修改或重新部署 `server/Code.gs`**；若你嘅 `/exec` 網址仍顯示 `v1.0`，請先升至 `v1.2` 方可讀取 `BB成長記錄_安撫音檔`。)*
 
 ### D. 家人一鍵連線與手機安裝成 App (PWA)
 * **家人連線**：主設定人喺「雲端同步」按 **「📩 複製家庭邀請碼」** 傳去 WhatsApp；另一半或陪月只需貼入「雲端同步 → 貼上家庭邀請碼」按 **「連線」**（自動兼容 WhatsApp 細楷 `bbsync1:` 與夾雜文字）。
@@ -70,12 +73,12 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 
 ## 4. 🛠️ 技術棧與兩層模組化資料夾架構
 
-* **技術棧**：純原生 HTML5、CSS3（`@container`、`clamp()`、CSS Variables、`@media print`）、原生 ES Modules JavaScript（零框架、零打包、零外部 CDN）、IndexedDB、Service Worker（Network-First 離線優先）、Canvas / SVG 離線繪圖、Web Audio API、Google Apps Script（`SpreadsheetApp` + `DriveApp`）。
+* **技術棧**：純原生 HTML5、CSS3（`@container`、`clamp()`、CSS Variables、`@media print`）、原生 ES Modules JavaScript（零框架、零打包、零外部 CDN）、IndexedDB、Service Worker（Network-First 離線優先）、Canvas / SVG 離線繪圖、Web Audio API（等功率無縫循環與錄音）、Google Apps Script（`SpreadsheetApp` + `DriveApp`）。
 
 ```text
 baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專案文件）
 ├── index.html                       # 單一輕量外殼（摘要、便條、常駐條、5分頁底欄、多層彈窗）
-├── styles.css                       # 全站自適應樣式（WCAG AA 高對比、單手首屏、固定滾動、列印）
+├── styles.css                       # 全站自適應樣式（單手首屏、電腦1040px放大、固定滾動、列印）
 ├── sw.js                            # 離線優先 Service Worker（預快取全部 core/ 與 modules/）
 ├── manifest.webmanifest             # PWA 主畫面設定檔
 ├── icon-192.png                     # PWA 圖示 (192x192)
@@ -94,7 +97,7 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 │   ├── db.js                        # 統一 IndexedDB (baby-tracker-unified.v1) 與 v0.9 無損遷移
 │   ├── sync.js                      # Sheets 加速同步＋Drive 相片、月度冷封存與音檔引擎
 │   ├── photo.js                     # Canvas 壓縮、LRU 30 張相片快取與 Web Share 存相簿
-│   ├── whitenoise-engine.js         # 護耳聲學重造版 Web Audio 合成、錄音與 Wake Lock 引擎
+│   ├── whitenoise-engine.js         # 護耳音量限幅、自訂音檔 2 秒等功率無縫循環、錄音與 Wake Lock
 │   ├── utils.js                     # 15 行 Barrel 總出口，統一匯出以下 3 個純核心模組
 │   ├── utils-constants.js           # 集中常數、LIMITS、香港疫苗來源與 WHO 0–36 月百分位表
 │   ├── utils-domain.js              # 白名單安全 DOM、DST 安全日期、Emoji 截字與領域正規化
@@ -104,14 +107,15 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 │   ├── mod-timeline.js              # 分頁 2：24H 時間線方案 B（固定頂部＋自動撐高＋PNG 匯出）
 │   ├── mod-history.js               # 分頁 3：過往清單（固定篩選＋換片相簿＋Drive 月度封存）
 │   ├── mod-charts.js                # 分頁 4：純本機離線 SVG 統計圖表＋生長曲線直達摘要卡
-│   ├── mod-growth.js                # 成長檔案（加固｜發展｜疫苗｜📈 曲線第 4 格）
-│   ├── mod-growth-chart.js          # [v1.3] 獨立 BB 生長百分位曲線（WHO P3・P50・P97）
+│   ├── mod-growth.js                # 成長檔案（固定頂部｜加固｜發展｜疫苗｜📈 曲線第 4 格）
+│   ├── mod-growth-chart.js          # [v1.3] 獨立 BB 生長百分位曲線（固定頂部＋WHO P3・P50・P97）
 │   ├── mod-more.js                  # 分頁 5：🧩 育兒工具大堂 (Plugin Hub)
-│   └── mod-whitenoise.js            # 外掛模組：🌊 白噪音安撫機＋Drive 私人音檔庫
+│   ├── mod-whitenoise.js            # 外掛模組：🌊 白噪音安撫機（Drive 私人音檔庫置頂＋15 秒錄音）
+│   └── mod-bag.js                   # [v1.3] 外掛模組：🎒 出街／健康院媽媽袋 Checklist
 ├── tests/                           # 【自動化測試】
 │   └── tests.js                     # 41 組自動化單元測試
 └── server/                          # 【後端參考範本】（⚠️ 由 .gitignore 保護，勿傳真密碼）
-    └── Code.gs                      # Google Apps Script 後端範本（免重新授權升級）
+    └── Code.gs                      # Google Apps Script v1.2 後端範本（免重新授權升級）
 ```
 
 ---
@@ -123,7 +127,7 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 | **Google Sheets** | `Records`、`State`、`Growth` | 多人即時熱資料同步、跨手機計時狀態、交更便條、`purgeMeta` 防復活標記與成長檔案 |
 | **Google Drive** | `BB成長記錄_換片相片` | 永久保存換片高清相片（支援跨手機睇相與覆診當日相簿） |
 | **Google Drive** | `BB成長記錄_雲端資料庫` | 存放月度冷封存（`archive-YYYY-MM.json`）與雲端全庫快照（`backup-latest.json`） |
-| **Google Drive** | `BB成長記錄_安撫音檔` | 私人安撫音檔庫，供家人同步自錄音檔或自行於電腦放入短音檔離線快取播放 |
+| **Google Drive** | `BB成長記錄_安撫音檔` | 私人安撫音檔庫：建議放 45–60 秒 `.m4a`／`.mp3`（≤ 6 MB），全家手機一撳離線無縫循環播放 |
 
 ---
 

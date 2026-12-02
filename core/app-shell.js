@@ -17,8 +17,7 @@ import {
   createUiRefs,
   createToastManager,
   createModalStack,
-  applyThemeToDocument,
-  runAction
+  applyThemeToDocument
 } from './shell-ui.js';
 import { createShellModals } from './shell-modals.js';
 
@@ -30,7 +29,8 @@ const MODULE_MAP = {
   growth: '../modules/mod-growth.js',
   'growth-chart': '../modules/mod-growth-chart.js',
   more: '../modules/mod-more.js',
-  whitenoise: '../modules/mod-whitenoise.js'
+  whitenoise: '../modules/mod-whitenoise.js',
+  bag: '../modules/mod-bag.js'
 };
 
 const { el, clearEl } = Utils;
@@ -206,7 +206,7 @@ function initAppShell() {
         ui.globalWnStrip.hidden = true;
       } else {
         ui.globalWnStrip.hidden = false;
-        if (ui.globalWnLabel) ui.globalWnLabel.textContent = wn.activeLabel || '白噪音';
+        if (ui.globalWnLabel) ui.globalWnLabel.textContent = wn.activeLabel || '安撫音檔';
         if (ui.globalWnRem) {
           ui.globalWnRem.textContent = wn.remainingMs > 0 ? Utils.formatCountdownMS(wn.remainingMs) : '♾️';
         }
@@ -227,16 +227,13 @@ function initAppShell() {
   async function openWhiteNoiseBlackout() {
     const wn = WhiteNoise.getEngineState();
     if (!wn.isPlaying) {
-      const res = await runAction(() => WhiteNoise.playPresetSound(wn.sourceType === 'preset' ? wn.activeId : 'pink'), {
-        toast,
-        fallbackError: '請先揀選安撫聲音播放'
-      });
-      if (!res.ok) return;
+      toast('請先喺下方揀選並播放安撫音檔，再開啟純黑防誤觸模式');
+      return;
     }
     if (!ui.wnBlackoutOverlay) return;
     ui.wnBlackoutOverlay.hidden = false;
     lastBlackoutTapMs = 0;
-    renderGlobalWhiteNoiseStrip(WhiteNoise.getEngineState());
+    renderGlobalWhiteNoiseStrip(wn);
     await WhiteNoise.requestBlackoutWakeLock();
     announce('已進入純黑省電防誤觸模式，快速點兩下畫面即可解鎖返回');
   }
@@ -456,7 +453,7 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    const navTabId = tabId === 'whitenoise'
+    const navTabId = (tabId === 'whitenoise' || tabId === 'bag')
       ? 'more'
       : (tabId === 'growth-chart' && opts && opts.from === 'charts' ? 'charts' : tabId);
 

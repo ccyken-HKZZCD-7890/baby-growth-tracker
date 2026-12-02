@@ -1,10 +1,9 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — modules/mod-whitenoise.js（白噪音安撫機獨立模組）
+   BB成長記錄表 v1.3 — modules/mod-whitenoise.js（白噪音安撫機獨立模組）
    功能：
-   1. 5 種 0 KB 離線數學合成護耳聲（粉紅噪音、啡噪音、白噪音、子宮心跳、節奏噓聲）
+   1. Google Drive「BB成長記錄_安撫音檔」私人音檔庫置頂主力播放（自動無縫循環＋離線快取）
    2. 15 / 30 / 60 分鐘平滑漸弱停機＋護耳音量推桿＋純黑防誤觸模式（Wake Lock）
-   3. 15 秒爸媽「噓～噓～」即錄即循環播＋手機自選 MP3/M4A 音檔＋下載留念
-   4. Google Drive「BB成長記錄_安撫音檔」私人音檔庫（上傳同步家人、按需下載離線快取）
+   3. 15 秒爸媽「噓～噓～」即錄即循環播＋手機自選 MP3/M4A 音檔＋上傳 Drive 同步家人
    ========================================================================== */
 
 let ctx = null;
@@ -24,6 +23,7 @@ const local = {
   driveError: '',
   busyFileId: '',
   uploadingClipId: '',
+  lastPlayedRef: null, // { kind: 'drive', file } | { kind: 'clip', clip }
   wnState: null
 };
 
@@ -103,7 +103,7 @@ async function clearDriveAudioCaches() {
 }
 
 /* ==========================================================================
-   Drive Private Audio Library Actions
+   Drive Private Audio Library & Local Clip Playback Actions
    ========================================================================== */
 
 async function refreshDriveAudioList(silent = false) {
@@ -163,11 +163,65 @@ async function playDriveFile(file) {
       name: file.name,
       dataUrl
     });
-    ctx.toast('🔊 正在循環播放：' + file.name);
+    local.lastPlayedRef = { kind: 'drive', file };
+    ctx.toast('🔊 正在無縫循環播放：' + file.name);
   } catch (err) {
     ctx.toast(err && err.message ? err.message : '播放音檔失敗（手機瀏覽器可能不支援此音訊編碼）');
   }
   render();
+}
+
+async function playLocalClip(clip) {
+  if (!clip || !clip.id) return;
+  const wn = ctx.whitenoise.getEngineState();
+  if (wn.isPlaying && wn.sourceType === 'clip' && wn.activeId === clip.id) {
+    ctx.whitenoise.stopWhiteNoise();
+    return;
+  }
+  const dataUrl = await getClipAudioData(clip.id);
+  if (!dataUrl) {
+    ctx.toast('本機搵唔到音檔資料');
+    return;
+  }
+  try {
+    await ctx.whitenoise.playCustomAudioClip({ id: clip.id, name: clip.name, dataUrl });
+    local.lastPlayedRef = { kind: 'clip', clip };
+  } catch (err) {
+    ctx.toast(err && err.message ? err.message : '播放錄音失敗');
+  }
+  render();
+}
+
+async function handleHeroPlayToggle() {
+  const cur = ctx.whitenoise.getEngineState();
+  if (cur.isPlaying) {
+    ctx.whitenoise.stopWhiteNoise();
+    return;
+  }
+
+  // Resume last played track if still available
+  if (local.lastPlayedRef) {
+    if (local.lastPlayedRef.kind === 'drive' && local.driveFiles.some((f) => f.fileId === local.lastPlayedRef.file.fileId)) {
+      await playDriveFile(local.lastPlayedRef.file);
+      return;
+    }
+    if (local.lastPlayedRef.kind === 'clip' && local.clips.some((c) => c.id === local.lastPlayedRef.clip.id)) {
+      await playLocalClip(local.lastPlayedRef.clip);
+      return;
+    }
+  }
+
+  // Otherwise play first available Drive audio file or local clip
+  if (local.driveFiles.length > 0) {
+    await playDriveFile(local.driveFiles[0]);
+    return;
+  }
+  if (local.clips.length > 0) {
+    await playLocalClip(local.clips[0]);
+    return;
+  }
+
+  ctx.toast('請先於下方 Google Drive 私人音檔庫或本機錄音揀選想播嘅音檔');
 }
 
 async function uploadLocalClipToDrive(clip) {
@@ -245,7 +299,7 @@ async function handleToggleRecording() {
         local.clips.unshift(clip);
         await saveLocalClipsMeta();
         render();
-        ctx.toast('🎙️ 錄音完成（' + rec.durationSec + ' 秒）！可即播、下載或按「☁️ 同步上 Drive」分享畀另一半');
+        ctx.toast('🎙️ 錄音完成（' + rec.durationSec + ' 秒）！可即播、下載或按「☁️上Drive」分享畀另一半');
       },
       (err) => {
         ctx.toast(err && err.message ? err.message : '錄音失敗，請檢查咪高風權限');
@@ -340,6 +394,16 @@ function openRenameClipModal(clip) {
    Live Partial DOM Updates (Avoids Rebuilding Range Slider While Dragging)
    ========================================================================== */
 
+function getHeroDisplayTitle(wnState) {
+  if (wnState && wnState.sourceType === 'clip' && wnState.activeLabel) {
+    return wnState.activeLabel;
+  }
+  if (local.lastPlayedRef) {
+    return '🎵 ' + (local.lastPlayedRef.kind === 'drive' ? local.lastPlayedRef.file.name : local.lastPlayedRef.clip.name);
+  }
+  return '請揀選下方安撫音檔';
+}
+
 function updateLivePlaybackUI(wnState) {
   local.wnState = wnState;
   if (!rootEl) return;
@@ -355,7 +419,7 @@ function updateLivePlaybackUI(wnState) {
     statusBadge.className = 'state-badge' + (wnState.isPlaying ? ' wn-badge-playing' : '');
   }
   if (titleEl) {
-    titleEl.textContent = wnState.activeLabel || '🌧️ 粉紅噪音';
+    titleEl.textContent = getHeroDisplayTitle(wnState);
   }
   if (remEl) {
     if (!wnState.isPlaying) {
@@ -370,7 +434,7 @@ function updateLivePlaybackUI(wnState) {
     }
   }
   if (toggleBtn) {
-    toggleBtn.textContent = wnState.isPlaying ? '⏹ 停止播放' : '▶ 開始播放';
+    toggleBtn.textContent = wnState.isPlaying ? '⏹ 停止播放' : '▶ 播放音檔';
     toggleBtn.className = wnState.isPlaying
       ? 'btn-primary-save btn-theme-sleep-stop'
       : 'btn-primary-save btn-theme-sleep';
@@ -385,10 +449,15 @@ function updateLivePlaybackUI(wnState) {
     }
   }
 
-  rootEl.querySelectorAll('.wn-preset-btn').forEach((btn) => {
-    const pid = btn.getAttribute('data-preset-id');
-    const isThis = wnState.isPlaying && wnState.sourceType === 'preset' && wnState.activeId === pid;
-    btn.setAttribute('aria-pressed', String(isThis));
+  rootEl.querySelectorAll('.wn-clip-row[data-play-id]').forEach((row) => {
+    const pid = row.getAttribute('data-play-id');
+    const isActive = wnState.isPlaying && wnState.sourceType === 'clip' && wnState.activeId === pid;
+    row.classList.toggle('is-playing', isActive);
+    const playBtn = row.querySelector('[data-play-btn]');
+    if (playBtn && !playBtn.disabled) {
+      playBtn.textContent = isActive ? '⏹' : '▶';
+      playBtn.classList.toggle('btn-solid-accent', isActive);
+    }
   });
 }
 
@@ -416,7 +485,7 @@ function render() {
     }),
     el('div', { class: 'growth-top-title' }, [
       el('strong', { text: '🌊 白噪音安撫機' }),
-      el('span', { text: '0KB 離線合成・跨分頁不斷聲' })
+      el('span', { text: 'Google Drive 私人音檔庫・無縫循環播放' })
     ])
   ]));
 
@@ -461,26 +530,15 @@ function render() {
         onClick: () => ctx.openWhiteNoiseBlackout()
       })
     ]),
-    el('div', { id: 'wn-hero-title', class: 'wn-hero-title', text: wn.activeLabel || '🌧️ 粉紅噪音' }),
+    el('div', { id: 'wn-hero-title', class: 'wn-hero-title', text: getHeroDisplayTitle(wn) }),
     el('p', { id: 'wn-hero-rem', class: 'wn-hero-rem', text: '' }),
 
     el('button', {
       id: 'wn-hero-toggle',
       type: 'button',
       class: wn.isPlaying ? 'btn-primary-save btn-theme-sleep-stop' : 'btn-primary-save btn-theme-sleep',
-      text: wn.isPlaying ? '⏹ 停止播放' : '▶ 開始播放',
-      onClick: async () => {
-        const cur = ctx.whitenoise.getEngineState();
-        if (cur.isPlaying) {
-          ctx.whitenoise.stopWhiteNoise();
-        } else {
-          try {
-            await ctx.whitenoise.playPresetSound(cur.sourceType === 'preset' ? cur.activeId : 'pink');
-          } catch (err) {
-            ctx.toast(err && err.message ? err.message : '播放失敗');
-          }
-        }
-      }
+      text: wn.isPlaying ? '⏹ 停止播放' : '▶ 播放音檔',
+      onClick: handleHeroPlayToggle
     }),
 
     el('div', { class: 'wn-control-block' }, [
@@ -512,39 +570,110 @@ function render() {
     ])
   ]));
 
-  // 4. 5 Synthesized Offline Presets
-  panel.appendChild(el('div', { class: 'card-block' }, [
+  // 4. Google Drive Private Soothing Audio Library (Promoted to Primary Position)
+  const driveCard = el('div', { class: 'card-block' }, [
     el('div', { class: 'amount-header' }, [
-      el('span', { class: 'field-label', text: '🎵 離線即時合成安撫聲（0 KB・零接縫循環）' })
+      el('span', { class: 'field-label', text: '☁️ Google Drive 私人安撫音檔庫' }),
+      ctx.sync && ctx.sync.isConfigured() ? el('button', {
+        type: 'button',
+        class: 'btn-mini',
+        disabled: local.driveLoading,
+        text: local.driveLoading ? '讀取中…' : '🔄 整理清單',
+        onClick: () => refreshDriveAudioList(false)
+      }) : null
     ]),
-    el('div', { class: 'wn-preset-grid', role: 'group', 'aria-label': '選擇安撫聲音' },
-      ctx.utils.WHITENOISE_PRESETS.map((p) => {
-        const isActive = wn.isPlaying && wn.sourceType === 'preset' && wn.activeId === p.id;
-        return el('button', {
-          type: 'button',
-          class: 'wn-preset-btn',
-          'data-preset-id': p.id,
-          'aria-pressed': String(isActive),
-          onClick: async () => {
-            const cur = ctx.whitenoise.getEngineState();
-            if (cur.isPlaying && cur.sourceType === 'preset' && cur.activeId === p.id) {
-              ctx.whitenoise.stopWhiteNoise();
-              return;
+    el('p', {
+      class: 'helper-text',
+      text: '資料夾名稱：「BB成長記錄_安撫音檔」。喺電腦放入 45–60 秒 MP3／M4A（≤ 6 MB）或將下方錄音上傳，全家手機一撳即可離線無縫循環播放！'
+    })
+  ]);
+
+  if (!ctx.sync || !ctx.sync.isConfigured()) {
+    driveCard.appendChild(el('div', { class: 'empty-state' }, [
+      el('p', { text: '尚未連線 Google 雙雲端同步。連線後即可同家人共用私人安撫音檔庫（無須放上公開 GitHub）。' }),
+      el('button', { type: 'button', class: 'btn-primary', text: '前往連線設定', onClick: () => ctx.openCloudModal() })
+    ]));
+  } else if (local.driveError) {
+    driveCard.appendChild(el('p', { class: 'field-error', text: local.driveError }));
+  } else if (local.driveLoading && local.driveFiles.length === 0) {
+    driveCard.appendChild(el('p', { class: 'helper-text', text: '正在連線 Google Drive 讀取「BB成長記錄_安撫音檔」…' }));
+  } else if (local.driveFiles.length === 0) {
+    driveCard.appendChild(el('div', {
+      class: 'empty-state',
+      text: 'Google Drive「BB成長記錄_安撫音檔」暫時未有音檔。可於電腦放入短 MP3／M4A 後按「🔄 整理清單」，或將下方錄音按「☁️上Drive」。'
+    }));
+  } else {
+    const driveList = el('div', { class: 'wn-clips-list' });
+    local.driveFiles.forEach((file) => {
+      const playId = 'drive_' + file.fileId;
+      const isPlayingDrive = wn.isPlaying && wn.sourceType === 'clip' && wn.activeId === playId;
+      const isCached = local.driveCachedIds.has(file.fileId);
+      const isBusy = local.busyFileId === file.fileId;
+      const metaText = [formatSize(file.sizeBytes), isCached ? '💾 已離線快取' : '☁️ 雲端按需下載'].filter(Boolean).join(' · ');
+
+      driveList.appendChild(el('div', {
+        class: 'wn-clip-row' + (isPlayingDrive ? ' is-playing' : ''),
+        'data-play-id': playId
+      }, [
+        el('div', { class: 'wn-clip-info' }, [
+          el('strong', { class: 'wn-clip-name', text: file.name }),
+          el('span', { class: 'wn-clip-meta', text: metaText })
+        ]),
+        el('div', { class: 'wn-clip-actions' }, [
+          el('button', {
+            type: 'button',
+            class: 'btn-row-action' + (isPlayingDrive ? ' btn-solid-accent' : ''),
+            'data-play-btn': '1',
+            disabled: isBusy,
+            text: isBusy ? '載入…' : (isPlayingDrive ? '⏹' : '▶'),
+            'aria-label': (isPlayingDrive ? '停止播放：' : '播放雲端音檔：') + file.name,
+            onClick: () => playDriveFile(file)
+          }),
+          el('button', {
+            type: 'button',
+            class: 'btn-row-action btn-row-delete',
+            text: '刪除',
+            onClick: async () => {
+              const yes = await ctx.openConfirmModal({
+                title: '刪除 Google Drive 雲端音檔？',
+                desc: '確定將「' + file.name + '」移至 Google Drive 垃圾桶？家人手機將無法再讀取。',
+                okText: '刪除',
+                cancelText: '保留'
+              });
+              if (!yes) return;
+              if (isPlayingDrive) ctx.whitenoise.stopWhiteNoise();
+              const res = await ctx.sync.deleteDriveAudio(file.fileId);
+              if (res.ok) {
+                await ctx.db.setStateValue(DRIVE_CACHE_PREFIX + file.fileId, null);
+                local.driveCachedIds.delete(file.fileId);
+                await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, Array.from(local.driveCachedIds));
+                ctx.toast('已刪除雲端音檔');
+                await refreshDriveAudioList(true);
+              } else {
+                ctx.toast(res.error || '刪除雲端音檔失敗');
+              }
             }
-            try {
-              await ctx.whitenoise.playPresetSound(p.id);
-            } catch (err) {
-              ctx.toast(err && err.message ? err.message : '播放合成聲音失敗');
-            }
-          }
-        }, [
-          el('span', { class: 'wn-preset-emoji', 'aria-hidden': 'true', text: p.emoji }),
-          el('strong', { class: 'wn-preset-name', text: p.label }),
-          el('span', { class: 'wn-preset-desc', text: p.desc })
-        ]);
-      })
-    )
-  ]));
+          })
+        ])
+      ]));
+    });
+    driveCard.appendChild(driveList);
+  }
+
+  if (local.driveCachedIds.size > 0) {
+    driveCard.appendChild(el('button', {
+      type: 'button',
+      class: 'btn-secondary btn-full',
+      text: '🧹 清空本機雲端音檔快取 (' + local.driveCachedIds.size + ' 個，Drive 原檔保留)',
+      onClick: async () => {
+        const cleared = await clearDriveAudioCaches();
+        render();
+        ctx.toast('🧹 已清空 ' + cleared + ' 個本機雲端音檔快取（本機自錄音檔不受影響）');
+      }
+    }));
+  }
+
+  panel.appendChild(driveCard);
 
   // 5. 15-Second Parent Voice Recorder & Local Audio Import
   const importInput = el('input', {
@@ -575,7 +704,10 @@ function render() {
         clip.driveFileId ? '☁️ 已同步 Drive' : '📱 僅本機'
       ].filter(Boolean);
 
-      localClipsBox.appendChild(el('div', { class: 'wn-clip-row' + (isPlayingClip ? ' is-playing' : '') }, [
+      localClipsBox.appendChild(el('div', {
+        class: 'wn-clip-row' + (isPlayingClip ? ' is-playing' : ''),
+        'data-play-id': clip.id
+      }, [
         el('div', { class: 'wn-clip-info' }, [
           el('strong', { class: 'wn-clip-name', text: clip.name }),
           el('span', { class: 'wn-clip-meta', text: metaParts.join(' · ') })
@@ -584,24 +716,10 @@ function render() {
           el('button', {
             type: 'button',
             class: 'btn-row-action' + (isPlayingClip ? ' btn-solid-accent' : ''),
+            'data-play-btn': '1',
             text: isPlayingClip ? '⏹' : '▶',
             'aria-label': (isPlayingClip ? '停止播放：' : '播放：') + clip.name,
-            onClick: async () => {
-              if (isPlayingClip) {
-                ctx.whitenoise.stopWhiteNoise();
-                return;
-              }
-              const dataUrl = await getClipAudioData(clip.id);
-              if (!dataUrl) {
-                ctx.toast('本機搵唔到音檔資料');
-                return;
-              }
-              try {
-                await ctx.whitenoise.playCustomAudioClip({ id: clip.id, name: clip.name, dataUrl });
-              } catch (err) {
-                ctx.toast(err && err.message ? err.message : '播放錄音失敗');
-              }
-            }
+            onClick: () => playLocalClip(clip)
           }),
           el('button', {
             type: 'button',
@@ -676,103 +794,6 @@ function render() {
     localClipsBox
   ]));
 
-  // 6. Google Drive Private Soothing Audio Library (BB成長記錄_安撫音檔)
-  const driveCard = el('div', { class: 'card-block' }, [
-    el('div', { class: 'amount-header' }, [
-      el('span', { class: 'field-label', text: '☁️ Google Drive 私人安撫音檔庫' }),
-      ctx.sync && ctx.sync.isConfigured() ? el('button', {
-        type: 'button',
-        class: 'btn-mini',
-        disabled: local.driveLoading,
-        text: local.driveLoading ? '讀取中…' : '🔄 整理清單',
-        onClick: () => refreshDriveAudioList(false)
-      }) : null
-    ]),
-    el('p', {
-      class: 'helper-text',
-      text: '資料夾名稱：「BB成長記錄_安撫音檔」。你錄完上傳後，另一半部機一撳即拉落嚟離線播；你亦可直接喺電腦放短 MP3／M4A 入嗰個 Drive 資料夾畀全家播！'
-    })
-  ]);
-
-  if (!ctx.sync || !ctx.sync.isConfigured()) {
-    driveCard.appendChild(el('div', { class: 'empty-state' }, [
-      el('p', { text: '尚未連線 Google 雙雲端同步。連線後即可同家人共用私人安撫音檔庫（無須放上公開 GitHub）。' }),
-      el('button', { type: 'button', class: 'btn-primary', text: '前往連線設定', onClick: () => ctx.openCloudModal() })
-    ]));
-  } else if (local.driveError) {
-    driveCard.appendChild(el('p', { class: 'field-error', text: local.driveError }));
-  } else if (local.driveLoading && local.driveFiles.length === 0) {
-    driveCard.appendChild(el('p', { class: 'helper-text', text: '正在連線 Google Drive 讀取「BB成長記錄_安撫音檔」…' }));
-  } else if (local.driveFiles.length === 0) {
-    driveCard.appendChild(el('div', { class: 'empty-state', text: 'Google Drive「BB成長記錄_安撫音檔」暫時未有音檔。可將上方錄音按「☁️上Drive」，或於電腦放入 MP3／M4A 後按「🔄 整理清單」。' }));
-  } else {
-    const driveList = el('div', { class: 'wn-clips-list' });
-    local.driveFiles.forEach((file) => {
-      const playId = 'drive_' + file.fileId;
-      const isPlayingDrive = wn.isPlaying && wn.sourceType === 'clip' && wn.activeId === playId;
-      const isCached = local.driveCachedIds.has(file.fileId);
-      const isBusy = local.busyFileId === file.fileId;
-      const metaText = [formatSize(file.sizeBytes), isCached ? '💾 已離線快取' : '☁️ 雲端按需下載'].filter(Boolean).join(' · ');
-
-      driveList.appendChild(el('div', { class: 'wn-clip-row' + (isPlayingDrive ? ' is-playing' : '') }, [
-        el('div', { class: 'wn-clip-info' }, [
-          el('strong', { class: 'wn-clip-name', text: file.name }),
-          el('span', { class: 'wn-clip-meta', text: metaText })
-        ]),
-        el('div', { class: 'wn-clip-actions' }, [
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action' + (isPlayingDrive ? ' btn-solid-accent' : ''),
-            disabled: isBusy,
-            text: isBusy ? '載入…' : (isPlayingDrive ? '⏹' : '▶'),
-            'aria-label': (isPlayingDrive ? '停止播放：' : '播放雲端音檔：') + file.name,
-            onClick: () => playDriveFile(file)
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action btn-row-delete',
-            text: '刪除',
-            onClick: async () => {
-              const yes = await ctx.openConfirmModal({
-                title: '刪除 Google Drive 雲端音檔？',
-                desc: '確定將「' + file.name + '」移至 Google Drive 垃圾桶？家人手機將無法再讀取。',
-                okText: '刪除',
-                cancelText: '保留'
-              });
-              if (!yes) return;
-              if (isPlayingDrive) ctx.whitenoise.stopWhiteNoise();
-              const res = await ctx.sync.deleteDriveAudio(file.fileId);
-              if (res.ok) {
-                await ctx.db.setStateValue(DRIVE_CACHE_PREFIX + file.fileId, null);
-                local.driveCachedIds.delete(file.fileId);
-                await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, Array.from(local.driveCachedIds));
-                ctx.toast('已刪除雲端音檔');
-                await refreshDriveAudioList(true);
-              } else {
-                ctx.toast(res.error || '刪除雲端音檔失敗');
-              }
-            }
-          })
-        ])
-      ]));
-    });
-    driveCard.appendChild(driveList);
-  }
-
-  if (local.driveCachedIds.size > 0) {
-    driveCard.appendChild(el('button', {
-      type: 'button',
-      class: 'btn-secondary btn-full',
-      text: '🧹 清空本機雲端音檔快取 (' + local.driveCachedIds.size + ' 個，Drive 原檔保留)',
-      onClick: async () => {
-        const cleared = await clearDriveAudioCaches();
-        render();
-        ctx.toast('🧹 已清空 ' + cleared + ' 個本機雲端音檔快取（本機自錄音檔不受影響）');
-      }
-    }));
-  }
-
-  panel.appendChild(driveCard);
   rootEl.appendChild(panel);
   updateLivePlaybackUI(wn);
 }
