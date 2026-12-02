@@ -607,22 +607,59 @@ export async function playPresetSound(presetId) {
   emit();
 }
 
+/**
+ * 將自訂音檔首尾做等功率交疊融合（Equal-Power Crossfade），徹底消除循環接位「咔」聲與音量跌落：
+ * - ≥ 18 秒嘅環境音檔（如 45–60 秒落雨／風筒／白噪音）：自動交疊首尾 2.0 秒，實現真・無縫無限循環
+ * - 2–18 秒嘅短錄音（如 15 秒爸媽噓聲）：只做 0.15 秒輕柔接縫，除爆音但唔會令說話重疊
+ */
+function makeSeamlessAudioBuffer(ctx, audioBuf) {
+  if (!audioBuf || audioBuf.duration < 2) return audioBuf;
+  const sr = audioBuf.sampleRate;
+  const len = audioBuf.length;
+  const targetFadeSec = audioBuf.duration >= 18 ? 2.0 : 0.15;
+  const fadeSamples = Math.min(Math.floor(sr * targetFadeSec), Math.floor(len * 0.2));
+  if (fadeSamples < 64) return audioBuf;
+
+  const newLen = len - fadeSamples;
+  const outBuf = ctx.createBuffer(audioBuf.numberOfChannels, newLen, sr);
+
+  for (let ch = 0; ch < audioBuf.numberOfChannels; ch += 1) {
+    const src = audioBuf.getChannelData(ch);
+    const dst = outBuf.getChannelData(ch);
+
+    // 首段 fadeSamples：尾段由 1→0 淡出，同時首段由 0→1 淡入（sin²+cos²=1 等功率無縫銜接）
+    for (let i = 0; i < fadeSamples; i += 1) {
+      const ratio = i / fadeSamples;
+      const gainIn = Math.sin(ratio * Math.PI * 0.5);
+      const gainOut = Math.cos(ratio * Math.PI * 0.5);
+      dst[i] = src[i] * gainIn + src[newLen + i] * gainOut;
+    }
+
+    // 其餘中段直接拷貝，結尾 (newLen - 1) 剛好無縫接回 dst[0] (= src[newLen])
+    for (let i = fadeSamples; i < newLen; i += 1) {
+      dst[i] = src[i];
+    }
+  }
+  return outBuf;
+}
+
 export async function playCustomAudioClip({ id, name, dataUrl }) {
   if (!dataUrl) throw new Error('音檔尚未載入');
   clearActiveAudioNodes();
 
   const displayName = '🎙️ ' + (name || '自訂安撫音檔');
 
-  // Try Web Audio decodeAudioData first for 100% gapless seamless looping
+  // Try Web Audio decodeAudioData first for 100% gapless equal-power seamless looping
   let playedViaWebAudio = false;
   try {
     const ctx = await ensureAudioContext();
     const resp = await fetch(dataUrl);
     const arrayBuf = await resp.arrayBuffer();
-    const audioBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
+    const rawBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
+    const seamlessBuf = makeSeamlessAudioBuffer(ctx, rawBuf);
 
     const src = ctx.createBufferSource();
-    src.buffer = audioBuf;
+    src.buffer = seamlessBuf;
     src.loop = true;
     src.connect(masterGain);
     activeNodes.push(src);
