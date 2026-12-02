@@ -1,9 +1,9 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — core/utils.js（純邏輯計算・常數・安全 DOM 工具）
+   BB成長記錄表 v1.2 — core/utils.js（純邏輯計算・常數・安全 DOM 工具）
    零儲存依賴，供所有核心模組、分頁模組與自動化單元測試共用
    ========================================================================== */
 
-export const APP_VERSION = 'v1.1';
+export const APP_VERSION = 'v1.2';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -14,6 +14,18 @@ export const MAX_ML = 500;
 export const MAX_DURATION_MIN = 1440;
 export const MAX_NOTE_LEN = 120;
 export const SUBMIT_LOCK_MS = 1200;
+
+/* v1.2 白噪音安撫機預設與音檔防呆常數 */
+export const AUDIO_MAX_UPLOAD_BYTES = 6 * 1024 * 1024; // 6 MB
+export const AUDIO_MAX_RECORD_SEC = 15;
+export const WHITENOISE_TIMERS = Object.freeze([0, 15, 30, 60]);
+export const WHITENOISE_PRESETS = Object.freeze([
+  { id: 'pink', emoji: '🌧️', label: '粉紅噪音', desc: '柔和落雨聲・最護耳推薦' },
+  { id: 'brown', emoji: '💨', label: '啡噪音', desc: '低頻風筒／機艙平穩聲' },
+  { id: 'white', emoji: '📻', label: '白噪音', desc: '均勻柔和沙沙安撫聲' },
+  { id: 'womb', emoji: '💓', label: '子宮心跳', desc: '模擬胎內低頻規律心跳' },
+  { id: 'shush', emoji: '🤫', label: '節奏噓聲', desc: '自動輕柔「噓～噓～」安撫' }
+]);
 
 export const HANDOVER_PRESETS = Object.freeze([
   '已食維他命D',
@@ -71,7 +83,6 @@ export const POOP_COLORS = Object.freeze({
 export const SLEEP_TAGS = Object.freeze(['溢奶', '哭鬧']);
 export const CARE_TAGS = Object.freeze(['臍帶乾爽', '臍帶護理', '搽護臀膏', '剪指甲', '抹面/口腔']);
 
-/* 全部內置「更多」子類別（保留 vaccine / solid / milestone 以兼容歷史記錄與成長檔案連動顯示） */
 export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'care', label: '日常護理', emoji: '🩹' },
   { id: 'note_entry', label: '筆記', emoji: '📝' },
@@ -85,10 +96,8 @@ export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'doctor', label: '睇醫生', emoji: '🩺' }
 ]);
 
-/* 分頁一「更多」快記網格隱藏項目（已合併為單一入口跳入成長檔案，避免重複記錄） */
 export const RECORD_MORE_HIDDEN_IDS = Object.freeze(['vaccine', 'solid', 'milestone']);
 
-/* v0.9 還原：加固試食常用快捷食材、質地份量與致敏原標籤 */
 export const SOLID_FOOD_PRESETS = Object.freeze([
   '白米糊',
   '南瓜蓉',
@@ -151,7 +160,6 @@ export const HK_VACCINE_SCHEDULE = Object.freeze([
   { id: 'vac_p6_hpv_2', stage: '小六', title: '九價人類乳頭瘤病毒疫苗 (HPV) — 第二次', note: '女學童（學童免疫注射小組）', group: 'school' }
 ]);
 
-/* 常見自費／建議疫苗快捷鍵（新增自訂針劑時一撳填入） */
 export const HK_PRIVATE_VACCINE_PRESETS = Object.freeze([
   '季節性流感疫苗（6個月起每年）',
   '六合一混合疫苗 (DTaP-IPV-Hib-HepB)',
@@ -162,7 +170,6 @@ export const HK_PRIVATE_VACCINE_PRESETS = Object.freeze([
   '呼吸道合胞病毒 (RSV) 單株抗體'
 ]);
 
-/* 衞生署 0–3 歲發展里程碑預設清單 */
 export const HK_MILESTONES_PRESETS = Object.freeze([
   { id: 'ms_2m_1', stage: '2 個月', title: '俯臥時能短暫抬頭' },
   { id: 'ms_2m_2', stage: '2 個月', title: '目光跟隨移動物件及望著人臉' },
@@ -279,10 +286,6 @@ export function shiftDateKey(dateKey, deltaDays) {
 
 const WEEKDAYS_ZH = Object.freeze(['日', '一', '二', '三', '四', '五', '六']);
 
-/**
- * 統一全裝置中文日期格式：2026年12月2日 (三)
- * 解決手機與電腦瀏覽器原生 <input type="date"> 格式不一致問題
- */
 export function formatDateChineseWithWeekday(input) {
   let d = null;
   if (typeof input === 'string') {
@@ -296,10 +299,6 @@ export function formatDateChineseWithWeekday(input) {
   return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 (' + WEEKDAYS_ZH[d.getDay()] + ')';
 }
 
-/**
- * 跨裝置統一日期選擇器：
- * 表面永遠顯示「2026年12月2日 (三)」，點擊時觸發裝置原生月曆選擇器
- */
 export function createUnifiedDateInput({ id = '', value = '', ariaLabel = '選擇日期', required = false, onChange } = {}) {
   const initialVal = parseLocalDateKey(value) ? value : toLocalDateKey(Date.now());
   const textSpan = el('span', { class: 'unified-date-text', text: formatDateChineseWithWeekday(initialVal) });
@@ -360,6 +359,13 @@ export function formatTimerClock(elapsedMs, alwaysHours) {
   return pad2(mins) + ':' + pad2(secs);
 }
 
+export function formatCountdownMS(remainingMs) {
+  const sec = Math.max(0, Math.ceil((Number(remainingMs) || 0) / 1000));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return pad2(mins) + ':' + pad2(rem);
+}
+
 export function formatDurationLabel(durationSec) {
   if (!Number.isFinite(durationSec) || durationSec <= 0) return '';
   const totalSec = Math.round(durationSec);
@@ -400,6 +406,49 @@ export function sanitizeText(raw, maxLen) {
 
 export function sanitizeNote(raw) {
   return sanitizeText(raw, MAX_NOTE_LEN);
+}
+
+/* ==========================================================================
+   v1.2 White Noise Audio Validation & Clip Normalization
+   ========================================================================== */
+
+export function validateAudioFileMeta(fileName, sizeBytes, mimeType) {
+  const name = String(fileName || '').trim();
+  const mime = String(mimeType || '').toLowerCase();
+  const size = Number(sizeBytes) || 0;
+
+  if (!name) return { valid: false, error: '音檔名稱無效' };
+  const extOk = /\.(mp3|m4a|wav|ogg|webm|aac|mp4|caf)$/i.test(name);
+  const mimeOk = mime.startsWith('audio/') || mime === 'video/webm' || mime === 'video/mp4';
+  if (!extOk && !mimeOk) {
+    return { valid: false, error: '只支援常見音檔格式（MP3、M4A、WAV、OGG、WEBM、AAC）' };
+  }
+  if (size <= 0) return { valid: false, error: '音檔內容為空' };
+  if (size > AUDIO_MAX_UPLOAD_BYTES) {
+    return { valid: false, error: '音檔超過 6 MB 上限（建議用 15–60 秒循環段或 128kbps MP3）' };
+  }
+  return { valid: true, error: '' };
+}
+
+export function normalizeAudioClipMeta(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' && raw.id.trim()
+    ? raw.id.trim().slice(0, 80)
+    : generateId('clip');
+  const name = sanitizeText(raw.name || '爸媽安撫錄音', 60) || '爸媽安撫錄音';
+  return {
+    id,
+    name,
+    fileName: sanitizeText(raw.fileName || (name + '.webm'), 80),
+    mimeType: sanitizeText(raw.mimeType || 'audio/webm', 40) || 'audio/webm',
+    durationSec: Number.isFinite(Number(raw.durationSec)) && Number(raw.durationSec) > 0 ? Math.round(Number(raw.durationSec)) : 0,
+    sizeBytes: Number.isFinite(Number(raw.sizeBytes)) && Number(raw.sizeBytes) > 0 ? Math.round(Number(raw.sizeBytes)) : 0,
+    source: raw.source === 'drive' || raw.source === 'local' ? raw.source : 'recorded',
+    driveFileId: typeof raw.driveFileId === 'string' ? raw.driveFileId.trim().slice(0, 120) : '',
+    cachedLocally: Boolean(raw.cachedLocally),
+    createdAt: Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Number(raw.createdAt) : Date.now(),
+    updatedAt: Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : Date.now()
+  };
 }
 
 /* ==========================================================================
@@ -676,10 +725,6 @@ export function normalizeGrowthItem(raw) {
   };
 }
 
-/**
- * Bridge Growth items (vaccine / milestone / solid) -> Daily Records (24H Timeline & History List)
- * Deterministic ID `gr_rec_<growthId>` prevents duplicates on edits and syncs soft-deletes cleanly.
- */
 export function buildLinkedRecordFromGrowth(growthItem, existingRecord, nowMs) {
   const clean = normalizeGrowthItem(growthItem);
   if (!clean) return null;
@@ -1761,9 +1806,7 @@ export function encodeFamilyInvite(url, secret) {
 }
 
 export function decodeFamilyInvite(code) {
-  // 清除 WhatsApp / iOS 複製時可能夾帶嘅隱形零寬字元
   const cleaned = String(code || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  // 兼容大細楷 (bbsync1: / BBSYNC1:)、全形冒號，並可從整段 WhatsApp 訊息自動抽出邀請碼
   const match = cleaned.match(/bbsync1\s*[:：]\s*([A-Za-z0-9+/=_\-%]+)/i);
   if (!match || !match[1]) {
     return { valid: false, url: '', secret: '', error: '搵唔到有效邀請碼（須包含 BBSYNC1: 開頭）' };

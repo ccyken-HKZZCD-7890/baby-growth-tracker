@@ -1,10 +1,6 @@
 /* ==========================================================================
-   BB成長記錄表 v1.1 — core/sync.js（Google Sheets 即時同步＋Drive 冷封存引擎）
-   升級：
-   1. 計時／記錄 0 秒即推（immediate）＋日常背景同步瘦身（無改動時跳過 syncGrowth 快一倍）
-   2. 動態加速輪詢：計時進行中每 8 秒同步一次，平時閒置每 15 秒同步一次
-   3. 儲存前極速對數 syncFastCheck（3 秒逾時保護＋排隊共用進行中請求，收得差唔會卡死）
-   4. 固定計時 Session ID (sess_feed_* / sess_sleep_*) ＋防殭屍計時器自動歸零
+   BB成長記錄表 v1.2 — core/sync.js（Google Sheets 即時同步＋Drive 冷封存與音檔引擎）
+   保留 v1.1.3 全部防重覆加速同步能力，並新增 Google Drive「BB成長記錄_安撫音檔」讀寫 API
    ========================================================================== */
 
 import {
@@ -24,10 +20,6 @@ const POLL_MS_ACTIVE_TIMER = 8000;
 const POLL_MS_IDLE = 15000;
 const DEFAULT_FETCH_TIMEOUT_MS = 15000;
 
-/**
- * 產生計時器專屬嘅確定性記錄 ID，確保就算兩部手機斷網同時完成同一節計時，
- * 連網合併時仍會自動合併為 1 筆記錄，絕不產生重複食奶／瞓覺。
- */
 export function buildSessionRecordId(kind, startTime) {
   const safeKind = kind === 'sleep' ? 'sleep' : 'feed';
   const ts = Math.floor(Number(startTime));
@@ -35,9 +27,6 @@ export function buildSessionRecordId(kind, startTime) {
   return 'sess_' + safeKind + '_' + ts;
 }
 
-/**
- * 檢查記錄清單中是否已存在對應計時區段（同一固定 ID 或相同開始時間 ±2 秒）嘅有效記錄
- */
 export function findCompletedSessionRecord(records, kind, startTime) {
   const ts = Math.floor(Number(startTime));
   if (!Number.isFinite(ts) || ts <= 0) return null;
@@ -55,11 +44,6 @@ export function findCompletedSessionRecord(records, kind, startTime) {
   return null;
 }
 
-/**
- * 防殭屍計時器校正：
- * 若某計時器（running / stopped）對應嘅固定計時記錄已經存在於 records，
- * 代表另一部手機已經完成並儲存該節計時，立即將殘留計時器強制歸零。
- */
 export function reconcileTimersWithRecords(timers, records, nowMs) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const next = {
@@ -232,7 +216,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
 
     if (opts.immediate) {
-      // 計時開始／停止／儲存記錄：0 秒即推，縮短跨手機延遲
       syncNow({
         silent: true,
         includeGrowth: Boolean(opts.growth),
@@ -285,7 +268,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       const shouldSyncGrowth = Boolean(opts.includeGrowth || cachedConfig.growthDirty);
 
       try {
-        // 1. Upload pending diaper photos (skipped during fast pre-save check for speed)
         if (shouldUploadPhotos) {
           const pendingPhotos = await db.getPendingPhotoUploads();
           for (let i = 0; i < pendingPhotos.length; i += 1) {
@@ -310,7 +292,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           }
         }
 
-        // 2. Sync hot daily records & shared timers/state
         const snapshot = getState();
         const data = await postGas({
           deviceName: cachedConfig.deviceName || '未命名裝置',
@@ -340,7 +321,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const mergedCustom = mergeCustomTypes(latestLocal.customTypes, data.customTypes || []);
         const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
 
-        // 3. Lean sync: only hit syncGrowth when Growth tab changed or explicitly requested
         let mergedGrowth = latestLocal.growth || [];
         let growthSynced = false;
         if (shouldSyncGrowth) {
@@ -354,11 +334,10 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
               growthSynced = true;
             }
           } catch (_) {
-            // Non-fatal: keep growthDirty true to retry
+            // Non-fatal: retry next sync
           }
         }
 
-        // Persist merged state into Unified IndexedDB
         await db.replaceAllRecords(mergedRecs.records);
         if (growthSynced) {
           await db.replaceAllGrowth(mergedGrowth);
@@ -368,7 +347,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         await db.saveHandover(mergedHandover);
 
         cachedConfig.lastSyncAt = Date.now();
-        // If zombie timers were reconciled away, keep dirty=true once so server clears them too
         cachedConfig.dirty = reconciled.clearedKinds.length > 0;
         if (growthSynced) cachedConfig.growthDirty = false;
         await db.saveSyncConfig(cachedConfig);
@@ -411,9 +389,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     return activeSyncPromise;
   }
 
-  /**
-   * 儲存前極速對數（預設 3 秒逾時、跳過相片與成長分頁，只拉最新記錄與計時狀態）
-   */
   async function syncFastCheck(timeoutMs = 3000) {
     await loadConfigFromDb();
     if (!isConfigured(cachedConfig)) {
@@ -438,6 +413,86 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       return { ok: true, dataUrl: data.dataUrl || '', fileId: data.fileId || '' };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : '讀取雲端相片失敗' };
+    }
+  }
+
+  /* ---- v1.2 Google Drive Private Soothing Audio Library ---- */
+  async function listDriveAudio() {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, files: [], error: '尚未設定 Google 同步，未能讀取雲端音檔庫' };
+    }
+    try {
+      const res = await postGas({ action: 'listAudio' }, 18000);
+      return {
+        ok: true,
+        folderName: res.folderName || 'BB成長記錄_安撫音檔',
+        files: Array.isArray(res.files) ? res.files : []
+      };
+    } catch (err) {
+      return { ok: false, files: [], error: err && err.message ? err.message : '讀取雲端音檔清單失敗（請確認已更新 Code.gs 至 v1.2 並部署新版本）' };
+    }
+  }
+
+  async function uploadDriveAudio({ clipId, fileName, mimeType, base64, durationSec }) {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, error: '尚未設定 Google 同步，無法上傳至 Google Drive' };
+    }
+    try {
+      const res = await postGas({
+        action: 'uploadAudio',
+        clipId: clipId || '',
+        fileName,
+        mimeType,
+        base64,
+        durationSec: Number(durationSec) || 0,
+        deviceName: cachedConfig.deviceName || '未命名裝置'
+      }, 30000);
+      return {
+        ok: true,
+        folderName: res.folderName || 'BB成長記錄_安撫音檔',
+        fileId: res.fileId || '',
+        name: res.name || fileName,
+        mimeType: res.mimeType || mimeType,
+        sizeBytes: Number(res.sizeBytes) || 0,
+        updatedAt: Number(res.updatedAt) || Date.now()
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '上傳音檔至 Google Drive 失敗' };
+    }
+  }
+
+  async function fetchDriveAudio(fileId) {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, error: '尚未設定 Google 同步' };
+    }
+    try {
+      const res = await postGas({ action: 'getAudio', fileId }, 30000);
+      return {
+        ok: true,
+        fileId: res.fileId || fileId,
+        name: res.name || '',
+        mimeType: res.mimeType || 'audio/mpeg',
+        sizeBytes: Number(res.sizeBytes) || 0,
+        dataUrl: res.dataUrl || ''
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '從 Google Drive 下載音檔失敗' };
+    }
+  }
+
+  async function deleteDriveAudio(fileId) {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, error: '尚未設定 Google 同步' };
+    }
+    try {
+      await postGas({ action: 'deleteAudio', fileId }, 15000);
+      return { ok: true, fileId };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '刪除雲端音檔失敗' };
     }
   }
 
@@ -509,7 +564,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
   }
 
-  /* ---- Instant Full Cloud Snapshot to Drive (Zero Local Backup File) ---- */
+  /* ---- Instant Full Cloud Snapshot to Drive ---- */
   async function runCloudBackup() {
     await loadConfigFromDb();
     if (!isConfigured(cachedConfig)) {
@@ -634,6 +689,10 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     syncFastCheck,
     reschedulePolling: scheduleNextPoll,
     fetchPhoto,
+    listDriveAudio,
+    uploadDriveAudio,
+    fetchDriveAudio,
+    deleteDriveAudio,
     archiveToDriveAndPurge,
     runCloudBackup,
     listDriveArchives,

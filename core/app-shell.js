@@ -1,10 +1,10 @@
 /* ==========================================================================
-   BB成長記錄表 v1.1 — core/app-shell.js（單一輕量外殼總控）
+   BB成長記錄表 v1.2 — core/app-shell.js（單一輕量外殼總控）
    職責：
    1. 啟動統一 IndexedDB (baby-tracker-unified.v1) 並執行 v0.9 無損自動遷移
-   2. 動態 import() 懶加載全部分頁模組（含快記、時間線、過往清單、圖表、成長檔案、預留更多）
+   2. 動態 import() 懶加載全部分頁及工具大堂模組（含快記、時間線、過往清單、圖表、成長、更多、白噪音）
    3. 成長檔案 ↔ 時間線／過往清單雙向自動連動（打針、里程碑、加固試食全數同步落日常記錄）
-   4. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋0 秒即時推送＋儲存前對數接口＋多層彈窗堆疊
+   4. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋0 秒即時推送＋常駐白噪音控制條與純黑防誤觸模式
    ========================================================================== */
 
 import * as Utils from './utils.js';
@@ -16,6 +16,7 @@ import {
   findCompletedSessionRecord,
   reconcileTimersWithRecords
 } from './sync.js';
+import * as WhiteNoise from './whitenoise-engine.js';
 
 const MODULE_MAP = {
   record: '../modules/mod-record.js',
@@ -23,7 +24,8 @@ const MODULE_MAP = {
   history: '../modules/mod-history.js',
   charts: '../modules/mod-charts.js',
   growth: '../modules/mod-growth.js',
-  more: '../modules/mod-more.js'
+  more: '../modules/mod-more.js',
+  whitenoise: '../modules/mod-whitenoise.js'
 };
 
 const { el, clearEl } = Utils;
@@ -74,6 +76,7 @@ function initAppShell() {
 
   let toastTimer = null;
   let toastUndoAction = null;
+  let lastBlackoutTapMs = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -261,6 +264,60 @@ function initAppShell() {
     $('global-timer-sub').textContent = Utils.formatTimeHM(tObj.startTime) + ' 開始 · 跨分頁常駐';
   }
 
+  function renderGlobalWhiteNoiseStrip(wnState) {
+    const wn = wnState || WhiteNoise.getEngineState();
+    const strip = $('global-wn-strip');
+    const blackout = $('wn-blackout-overlay');
+
+    if (strip) {
+      if (!wn.isPlaying || state.activeTab === 'whitenoise') {
+        strip.hidden = true;
+      } else {
+        strip.hidden = false;
+        $('global-wn-label').textContent = wn.activeLabel || '白噪音';
+        $('global-wn-rem').textContent = wn.remainingMs > 0
+          ? Utils.formatCountdownMS(wn.remainingMs)
+          : '♾️';
+      }
+    }
+
+    if (blackout && !blackout.hidden) {
+      if (!wn.isPlaying) {
+        closeWhiteNoiseBlackout();
+        return;
+      }
+      const bInfo = $('wn-blackout-info');
+      if (bInfo) {
+        bInfo.textContent = wn.activeLabel + (wn.remainingMs > 0 ? (' · 餘 ' + Utils.formatCountdownMS(wn.remainingMs)) : ' · 無限循環');
+      }
+    }
+  }
+
+  async function openWhiteNoiseBlackout() {
+    const wn = WhiteNoise.getEngineState();
+    if (!wn.isPlaying) {
+      try {
+        await WhiteNoise.playPresetSound(wn.sourceType === 'preset' ? wn.activeId : 'pink');
+      } catch (err) {
+        toast(err && err.message ? err.message : '請先揀選安撫聲音播放');
+        return;
+      }
+    }
+    const blackout = $('wn-blackout-overlay');
+    if (!blackout) return;
+    blackout.hidden = false;
+    lastBlackoutTapMs = 0;
+    renderGlobalWhiteNoiseStrip(WhiteNoise.getEngineState());
+    await WhiteNoise.requestBlackoutWakeLock();
+    announce('已進入純黑省電防誤觸模式，快速點兩下畫面即可解鎖返回');
+  }
+
+  function closeWhiteNoiseBlackout() {
+    const blackout = $('wn-blackout-overlay');
+    if (blackout) blackout.hidden = true;
+    WhiteNoise.releaseBlackoutWakeLock();
+  }
+
   function notifyActiveModule(source) {
     renderHeaderSummary();
     renderHandoverBar();
@@ -443,6 +500,7 @@ function initAppShell() {
   const moduleCtx = {
     utils: Utils,
     db,
+    whitenoise: WhiteNoise,
     get sync() { return sync; },
     get photo() { return photo; },
     getState: () => ({
@@ -475,6 +533,8 @@ function initAppShell() {
     openDiaperGalleryModal: (dk) => openDiaperGalleryModal(dk),
     openConfirmModal,
     openCloudModal: () => openSyncModal(),
+    openWhiteNoiseBlackout,
+    closeWhiteNoiseBlackout,
     toast,
     announce
   };
@@ -484,8 +544,9 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
+    const navTabId = tabId === 'whitenoise' ? 'more' : tabId;
     document.querySelectorAll('.bottom-tab').forEach((btn) => {
-      const isSelected = btn.getAttribute('data-tab') === tabId;
+      const isSelected = btn.getAttribute('data-tab') === navTabId;
       btn.setAttribute('aria-selected', String(isSelected));
       btn.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
@@ -493,6 +554,7 @@ function initAppShell() {
     const recordHead = $('shell-record-head');
     if (recordHead) recordHead.hidden = tabId !== 'record';
     renderGlobalTimerStrip();
+    renderGlobalWhiteNoiseStrip();
 
     const stage = $('module-stage');
 
@@ -1287,6 +1349,40 @@ function initAppShell() {
       switchTab('record', { mode });
     });
 
+    const btnWnGoto = $('btn-global-wn-goto');
+    if (btnWnGoto) {
+      btnWnGoto.addEventListener('click', () => switchTab('whitenoise'));
+    }
+    const btnWnStop = $('btn-global-wn-stop');
+    if (btnWnStop) {
+      btnWnStop.addEventListener('click', () => {
+        WhiteNoise.stopWhiteNoise();
+        toast('⏹ 已停止白噪音播放');
+      });
+    }
+
+    const blackout = $('wn-blackout-overlay');
+    if (blackout) {
+      blackout.addEventListener('click', (e) => {
+        if (e.target && e.target.id === 'btn-blackout-stop') return;
+        const now = Date.now();
+        if (now - lastBlackoutTapMs <= 450) {
+          closeWhiteNoiseBlackout();
+        } else {
+          lastBlackoutTapMs = now;
+        }
+      });
+    }
+    const btnBlackoutStop = $('btn-blackout-stop');
+    if (btnBlackoutStop) {
+      btnBlackoutStop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        WhiteNoise.stopWhiteNoise();
+        closeWhiteNoiseBlackout();
+        toast('⏹ 已停止安撫聲並退出純黑模式');
+      });
+    }
+
     $('btn-open-handover').addEventListener('click', openHandoverModal);
     $('btn-edit-handover').addEventListener('click', openHandoverModal);
     $('btn-handover-done').addEventListener('click', async () => {
@@ -1560,9 +1656,16 @@ function initAppShell() {
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && modalStack.length > 0) {
-        const top = modalStack[modalStack.length - 1];
-        if (top && top.el) closeModal(top.el);
+      if (e.key === 'Escape') {
+        const blackout = $('wn-blackout-overlay');
+        if (blackout && !blackout.hidden) {
+          closeWhiteNoiseBlackout();
+          return;
+        }
+        if (modalStack.length > 0) {
+          const top = modalStack[modalStack.length - 1];
+          if (top && top.el) closeModal(top.el);
+        }
       }
     });
   }
@@ -1653,6 +1756,7 @@ function initAppShell() {
 
     renderHeaderSummary();
     renderHandoverBar();
+    WhiteNoise.subscribeWhiteNoise(renderGlobalWhiteNoiseStrip);
     await switchTab('record');
 
     if (migRes.migrated) {

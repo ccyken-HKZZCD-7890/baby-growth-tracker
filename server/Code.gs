@@ -1,36 +1,41 @@
 /**
- * BB成長記錄表 v1.0 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
+ * BB成長記錄表 v1.2 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
  *
  * 核心能力：
  * 1. 日常熱資料同步（Records 分頁）＋雙計時互斥＋交更便條（State 分頁）
  * 2. 成長檔案同步（Growth 分頁：香港疫苗・0–3 歲發展里程碑・加固試食）
  * 3. 換片相片自動存取 Google Drive（沿用 BB成長記錄_換片相片 資料夾）
- * 4. [v1.0 新增] 零本機備份：自動建立 Google Drive「BB成長記錄_雲端資料庫」資料夾
- *    - 封存舊記錄時自動按月份寫入／合併 archive-YYYY-MM.json，並先寫入全庫快照 backup-latest.json
- *    - 支援 App 內按需查詢封存月份清單 (listArchives) 及拉取單月冷資料 (getArchive)
- *    - 支援一鍵全庫雲端快照 (cloudBackup)
+ * 4. 零本機備份：Google Drive「BB成長記錄_雲端資料庫」月度冷封存與全庫快照
+ * 5. [v1.2 新增] Google Drive「BB成長記錄_安撫音檔」私人安撫音檔庫：
+ *    - listAudio：列出資料夾內所有音檔（支援 App 錄音及你自行喺電腦掟入去嘅 MP3/M4A）
+ *    - uploadAudio：將爸媽 15 秒錄音或自選音檔上傳至私人 Drive 同步給家人手機
+ *    - getAudio：按需讀取音檔供離線快取播放
+ *    - deleteAudio：將唔需要嘅音檔移至垃圾桶
  *
- * 無痛升級方法（沿用原試算表與 Drive 權限，無需重新授權、免改網址、家人手機免重連）：
+ * 無痛升級方法（沿用原試算表與 Drive 權限，免重新授權、免改網址、家人手機免重連）：
  * 1. 嚴格只使用原有服務：SpreadsheetApp / DriveApp / LockService / ContentService / Utilities / Session
  * 2. 貼上本檔覆蓋程式碼.gs，務必將下方 FAMILY_SECRET 改回你原本設定好嘅家庭密碼
  * 3. 儲存 →「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「新版本」→ 按「部署」
+ * ⚠️ 安全提醒：切勿將已填入真實 FAMILY_SECRET 密碼嘅本檔上傳至公開 GitHub 專案！
  */
 
-const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿將真實密碼公開放上 GitHub）
+const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿放上公開 GitHub）
 
-const APP_BACKEND_VERSION = 'v1.0';
+const APP_BACKEND_VERSION = 'v1.2';
 const SHEET_RECORDS = 'Records';
 const SHEET_STATE = 'State';
 const SHEET_GROWTH = 'Growth';
 const PHOTO_FOLDER_NAME = 'BB成長記錄_換片相片';
 const CLOUD_DB_FOLDER_NAME = 'BB成長記錄_雲端資料庫';
+const AUDIO_FOLDER_NAME = 'BB成長記錄_安撫音檔';
 const BACKUP_FILE_NAME = 'backup-latest.json';
+const MAX_AUDIO_BYTES = 7 * 1024 * 1024; // 7 MB 上限，確保 Apps Script 穩定讀寫
 
 function doGet(e) {
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,
-    message: 'BB成長記錄表 v1.0 雙雲端同步服務運作中 (請透過 App POST 同步)'
+    message: 'BB成長記錄表 v1.2 雙雲端同步服務運作中 (請透過 App POST 同步)'
   });
 }
 
@@ -48,7 +53,7 @@ function doPost(e) {
       return jsonOut({ ok: false, error: '家庭同步密碼錯誤' });
     }
 
-    // Route actions (100% backward compatible with v0.9 + v1.0 Drive Cold Archive actions)
+    // Route actions (100% backward compatible with v0.9 / v1.0 / v1.1 + v1.2 Drive Audio actions)
     if (body.action === 'uploadPhoto') return handleUploadPhoto_(body);
     if (body.action === 'getPhoto') return handleGetPhoto_(body);
     if (body.action === 'archivePurge') return handleArchivePurge_(body);
@@ -56,6 +61,10 @@ function doPost(e) {
     if (body.action === 'cloudBackup') return handleCloudBackup_(body);
     if (body.action === 'listArchives') return handleListArchives_();
     if (body.action === 'getArchive') return handleGetArchive_(body);
+    if (body.action === 'listAudio') return handleListAudio_();
+    if (body.action === 'uploadAudio') return handleUploadAudio_(body);
+    if (body.action === 'getAudio') return handleGetAudio_(body);
+    if (body.action === 'deleteAudio') return handleDeleteAudio_(body);
 
     // Default action: sync hot Records & State
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -128,7 +137,7 @@ function doPost(e) {
 }
 
 /* ==========================================================================
-   Cold Archive & Cloud Snapshot Backup (Google Drive: BB成長記錄_雲端資料庫)
+   Drive Folder Helpers
    ========================================================================== */
 
 function getOrCreateFolderByName_(folderName) {
@@ -158,6 +167,185 @@ function readJsonFileInFolder_(folder, fileName) {
     return null;
   }
 }
+
+/* ==========================================================================
+   v1.2 Private Soothing Audio Library (Google Drive: BB成長記錄_安撫音檔)
+   ========================================================================== */
+
+function guessAudioMimeType_(fileName, fallbackMime) {
+  var m = String(fallbackMime || '').toLowerCase();
+  if (m.indexOf('audio/') === 0) return m;
+  var lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.mp3')) return 'audio/mpeg';
+  if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) return 'audio/mp4';
+  if (lower.endsWith('.wav')) return 'audio/wav';
+  if (lower.endsWith('.ogg')) return 'audio/ogg';
+  if (lower.endsWith('.webm')) return 'audio/webm';
+  if (lower.endsWith('.aac')) return 'audio/aac';
+  return m || 'audio/mpeg';
+}
+
+function isSupportedAudioFile_(file) {
+  var name = String(file.getName() || '').toLowerCase();
+  var mime = String(file.getMimeType() || '').toLowerCase();
+  if (mime.indexOf('audio/') === 0) return true;
+  if (/\.(mp3|m4a|wav|ogg|webm|aac|mp4|caf)$/i.test(name)) return true;
+  return false;
+}
+
+function findAudioFileInFolder_(folder, fileId) {
+  var targetId = String(fileId || '').trim();
+  if (!targetId) return null;
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next();
+    if (f.getId() === targetId) return f;
+  }
+  return null;
+}
+
+function handleListAudio_() {
+  try {
+    var folder = getOrCreateFolderByName_(AUDIO_FOLDER_NAME);
+    var files = folder.getFiles();
+    var list = [];
+
+    while (files.hasNext()) {
+      var f = files.next();
+      if (!isSupportedAudioFile_(f)) continue;
+      var name = f.getName() || '未命名音檔';
+      list.push({
+        fileId: f.getId(),
+        name: name,
+        mimeType: guessAudioMimeType_(name, f.getMimeType()),
+        sizeBytes: f.getSize(),
+        updatedAt: f.getLastUpdated().getTime(),
+        description: f.getDescription() || ''
+      });
+    }
+
+    list.sort(function (a, b) {
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    return jsonOut({
+      ok: true,
+      version: APP_BACKEND_VERSION,
+      folderName: AUDIO_FOLDER_NAME,
+      files: list
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: '讀取 Google Drive 安撫音檔清單失敗：' + String(err && err.message ? err.message : err) });
+  }
+}
+
+function handleUploadAudio_(body) {
+  try {
+    var b64 = String(body.base64 || '');
+    if (!b64) return jsonOut({ ok: false, error: '音檔內容不完整' });
+    // Base64 length rough check before decoding
+    if (b64.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 1024) {
+      return jsonOut({ ok: false, error: '音檔體積超過 7 MB 上限，請縮短錄音或壓縮 MP3 後再上傳' });
+    }
+
+    var bytes = Utilities.base64Decode(b64);
+    if (bytes.length > MAX_AUDIO_BYTES) {
+      return jsonOut({ ok: false, error: '音檔超過 7 MB 上限，請壓縮後再上傳' });
+    }
+
+    var folder = getOrCreateFolderByName_(AUDIO_FOLDER_NAME);
+    var rawName = String(body.fileName || ('soothe_' + Date.now() + '.webm')).replace(/[\\/:*?"<>|]/g, '_').trim();
+    if (!rawName) rawName = 'soothe_' + Date.now() + '.webm';
+    var mimeType = guessAudioMimeType_(rawName, body.mimeType);
+
+    var existing = folder.getFilesByName(rawName);
+    var file;
+    var blob = Utilities.newBlob(bytes, mimeType, rawName);
+    if (existing.hasNext()) {
+      // Avoid overwriting a different recording with same name: replace cleanly if clipId matches, otherwise suffix
+      var prev = existing.next();
+      var clipId = String(body.clipId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      if (clipId && (prev.getDescription() || '').indexOf('clipId:' + clipId) !== -1) {
+        prev.setTrashed(true);
+        file = folder.createFile(blob);
+      } else {
+        var dotIdx = rawName.lastIndexOf('.');
+        var uniqueName = dotIdx > 0
+          ? rawName.slice(0, dotIdx) + '_' + String(Date.now()).slice(-4) + rawName.slice(dotIdx)
+          : rawName + '_' + String(Date.now()).slice(-4);
+        file = folder.createFile(Utilities.newBlob(bytes, mimeType, uniqueName));
+      }
+    } else {
+      file = folder.createFile(blob);
+    }
+
+    var metaDesc = [
+      body.clipId ? 'clipId:' + String(body.clipId).replace(/[^a-zA-Z0-9_-]/g, '') : '',
+      body.durationSec ? 'dur:' + Math.round(Number(body.durationSec) || 0) : '',
+      body.deviceName ? 'by:' + String(body.deviceName).slice(0, 20) : ''
+    ].filter(Boolean).join('|');
+    if (metaDesc) file.setDescription(metaDesc);
+
+    return jsonOut({
+      ok: true,
+      version: APP_BACKEND_VERSION,
+      folderName: AUDIO_FOLDER_NAME,
+      fileId: file.getId(),
+      name: file.getName(),
+      mimeType: guessAudioMimeType_(file.getName(), file.getMimeType()),
+      sizeBytes: file.getSize(),
+      updatedAt: file.getLastUpdated().getTime()
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: '上傳音檔至 Google Drive 失敗：' + String(err && err.message ? err.message : err) });
+  }
+}
+
+function handleGetAudio_(body) {
+  try {
+    var fileId = String(body.fileId || '').trim();
+    if (!fileId) return jsonOut({ ok: false, error: '缺少音檔編號' });
+    var folder = getOrCreateFolderByName_(AUDIO_FOLDER_NAME);
+    // Strict folder check so only files inside BB成長記錄_安撫音檔 can be retrieved
+    var file = findAudioFileInFolder_(folder, fileId);
+    if (!file) return jsonOut({ ok: false, error: '喺「' + AUDIO_FOLDER_NAME + '」搵唔到該音檔' });
+
+    if (file.getSize() > MAX_AUDIO_BYTES) {
+      return jsonOut({ ok: false, error: '該音檔超過 7 MB，無法經同步讀取，建議轉為 128kbps MP3 或 15–60 秒循環段' });
+    }
+
+    var mimeType = guessAudioMimeType_(file.getName(), file.getMimeType());
+    var base64 = Utilities.base64Encode(file.getBlob().getBytes());
+    return jsonOut({
+      ok: true,
+      fileId: file.getId(),
+      name: file.getName(),
+      mimeType: mimeType,
+      sizeBytes: file.getSize(),
+      dataUrl: 'data:' + mimeType + ';base64,' + base64
+    });
+  } catch (err) {
+    return jsonOut({ ok: false, error: '讀取雲端音檔失敗：' + String(err && err.message ? err.message : err) });
+  }
+}
+
+function handleDeleteAudio_(body) {
+  try {
+    var fileId = String(body.fileId || '').trim();
+    if (!fileId) return jsonOut({ ok: false, error: '缺少音檔編號' });
+    var folder = getOrCreateFolderByName_(AUDIO_FOLDER_NAME);
+    var file = findAudioFileInFolder_(folder, fileId);
+    if (!file) return jsonOut({ ok: false, error: '搵唔到該雲端音檔（可能已被刪除）' });
+    file.setTrashed(true);
+    return jsonOut({ ok: true, fileId: fileId });
+  } catch (err) {
+    return jsonOut({ ok: false, error: '刪除雲端音檔失敗：' + String(err && err.message ? err.message : err) });
+  }
+}
+
+/* ==========================================================================
+   Cold Archive & Cloud Snapshot Backup (Google Drive: BB成長記錄_雲端資料庫)
+   ========================================================================== */
 
 function saveCloudSnapshotInternal_(ss, deviceName) {
   var recSheet = ensureRecordsSheet_(ss);
@@ -257,7 +445,6 @@ function handleArchivePurge_(body) {
   var recSheet = ensureRecordsSheet_(ss);
   var stateSheet = ensureStateSheet_(ss);
 
-  // Merge any unsynced client records first so nothing is lost before archiving
   var serverMap = readRecordsMap_(recSheet);
   if (Array.isArray(body.records)) {
     for (var i = 0; i < body.records.length; i++) {
@@ -271,7 +458,6 @@ function handleArchivePurge_(body) {
     writeRecordsMap_(recSheet, serverMap);
   }
 
-  // Always write a full cloud backup snapshot to Drive before purging (unless explicitly disabled)
   var saveToDrive = body.saveToDrive !== false;
   var backupInfo = null;
   if (saveToDrive) {
@@ -303,7 +489,6 @@ function handleArchivePurge_(body) {
     keptMap[k] = rec;
   });
 
-  // Archive old records into monthly JSON files inside Google Drive
   var archivedMonths = [];
   if (saveToDrive && toArchiveOld.length > 0) {
     archivedMonths = mergeMonthlyArchivesToDrive_(toArchiveOld);

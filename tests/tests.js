@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.1 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   BB成長記錄表 v1.2 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
@@ -28,8 +28,8 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.1 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.1');
+test('01. 版本號必須正確為 v1.2 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.2');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -462,6 +462,43 @@ test('24. 防殭屍計時器校正：另一部手機已完成儲存後，殘留�
   assertEqual(reconciled.clearedKinds.length, 1);
   assertEqual(reconciled.clearedKinds[0].kind, 'feed');
   assertEqual(reconciled.timers.feed.status, 'idle', '已完成計時嘅殘留計時器必須自動重置為 idle');
+});
+
+/* ==================== 9. v1.2 Additions: White Noise & Drive Audio Validation ==================== */
+
+test('25. v1.2 白噪音安撫聲預設清單完整（5 種離線合成聲＋4 個定時選項＋15 秒錄音上限）', () => {
+  assertEqual(Utils.WHITENOISE_PRESETS.length, 5);
+  const ids = Utils.WHITENOISE_PRESETS.map((p) => p.id);
+  assert(ids.includes('pink') && ids.includes('brown') && ids.includes('white') && ids.includes('womb') && ids.includes('shush'));
+  assertEqual(Utils.WHITENOISE_TIMERS.join(','), '0,15,30,60');
+  assertEqual(Utils.AUDIO_MAX_RECORD_SEC, 15);
+});
+
+test('26. v1.2 音檔防呆驗證：接受常見音檔（≤6MB），拒絕超過上限或非音檔格式', () => {
+  assertEqual(Utils.validateAudioFileMeta('mama_shush.m4a', 240000, 'audio/mp4').valid, true);
+  assertEqual(Utils.validateAudioFileMeta('lullaby.mp3', 2 * 1024 * 1024, 'audio/mpeg').valid, true);
+  assertEqual(Utils.validateAudioFileMeta('too_big.mp3', 8 * 1024 * 1024, 'audio/mpeg').valid, false);
+  assertEqual(Utils.validateAudioFileMeta('report.pdf', 100000, 'application/pdf').valid, false);
+  assertEqual(Utils.validateAudioFileMeta('empty.webm', 0, 'audio/webm').valid, false);
+});
+
+test('27. v1.2 錄音中繼資料標準化與自動停機倒數格式化 (formatCountdownMS)', () => {
+  const clip = Utils.normalizeAudioClipMeta({
+    id: 'rec_01',
+    name: '媽媽噓聲',
+    fileName: 'mama.m4a',
+    mimeType: 'audio/mp4',
+    durationSec: 15,
+    sizeBytes: 185000,
+    driveFileId: 'drive_abc123',
+    cachedLocally: true
+  });
+  assertEqual(clip.id, 'rec_01');
+  assertEqual(clip.name, '媽媽噓聲');
+  assertEqual(clip.durationSec, 15);
+  assertEqual(clip.driveFileId, 'drive_abc123');
+  assertEqual(Utils.formatCountdownMS(95000), '01:35');
+  assertEqual(Utils.formatCountdownMS(0), '00:00');
 });
 
 /* ==================== Runner ==================== */

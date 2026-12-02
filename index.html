@@ -29,7 +29,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.1">v1.1</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.2">v1.2</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -55,6 +55,19 @@
         <span id="global-timer-sub" class="live-timer-sub">跨分頁常駐</span>
       </div>
       <button id="btn-global-timer-goto" type="button" class="btn-mini btn-timer-jump">返回操作</button>
+    </div>
+
+    <!-- 跨分頁常駐白噪音播放條 (v1.2) -->
+    <div id="global-wn-strip" class="live-wn-strip" role="status" hidden>
+      <div class="live-timer-info">
+        <span class="live-timer-badge">🌊 播放中</span>
+        <strong id="global-wn-label" class="live-timer-sub">粉紅噪音</strong>
+        <span id="global-wn-rem" class="live-timer-clock"></span>
+      </div>
+      <div class="live-wn-actions">
+        <button id="btn-global-wn-goto" type="button" class="btn-mini btn-timer-jump">控制</button>
+        <button id="btn-global-wn-stop" type="button" class="btn-mini btn-wn-stop">⏹ 停</button>
+      </div>
     </div>
 
     <!-- 主頁頂部摘要與交更便條（於「快記」分頁顯示） -->
@@ -450,6 +463,15 @@
           <button id="btn-confirm-ok" type="button" class="btn-danger">確認</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 純黑省電防誤觸模式覆蓋層（v1.2 白噪音專用・唔照醒 BB） -->
+  <div id="wn-blackout-overlay" class="wn-blackout-overlay" role="dialog" aria-modal="true" aria-label="白噪音純黑防誤觸模式" hidden>
+    <div class="wn-blackout-inner">
+      <p id="wn-blackout-info" class="wn-blackout-info">🌊 播放中</p>
+      <p class="wn-blackout-hint">快速輕點畫面兩下解鎖返回</p>
+      <button id="btn-blackout-stop" type="button" class="wn-blackout-stop-btn">⏹ 停止並解鎖</button>
     </div>
   </div>
 
