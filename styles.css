@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.3 — styles.css（單手一屏快記＋固定頂部獨立滾動完整樣式）
+   BB成長記錄表 v1.3 — styles.css（單手一屏快記＋固定頂部滾動＋WHO 百分位曲線樣式）
    iPhone / Android / 摺機 / 平板單手優化 ＋ 夜間低藍光高對比 ＋ 覆診列印
    ========================================================================== */
 
@@ -1965,7 +1965,7 @@ a:focus-visible {
   color: var(--diaper);
 }
 
-/* ==================== Growth Module ==================== */
+/* ==================== Growth Module & v1.3 Growth Percentile Chart ==================== */
 .growth-top-bar {
   display: flex;
   align-items: center;
@@ -2007,11 +2007,15 @@ a:focus-visible {
 .growth-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
   padding: 3px;
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1.5px solid var(--border);
+}
+
+.growth-tabs-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .growth-tab-btn {
@@ -2020,13 +2024,66 @@ a:focus-visible {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 800;
+  padding: 2px 3px;
+  white-space: nowrap;
 }
 
 .growth-tab-btn[aria-selected="true"] {
   background: var(--ok);
   color: var(--on-accent);
+}
+
+/* v1.3 Growth Percentile Module Layout */
+.gc-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.gc-dob-unset-row {
+  display: flex;
+  width: 100%;
+}
+
+.gc-window-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.gc-window-bar > button {
+  padding: 4px 4px;
+  font-size: 0.74rem;
+}
+
+.gc-point-detail-card {
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gc-detail-value {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.gc-zone-pill {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.38;
 }
 
 .solid-summary-grid {
@@ -2880,8 +2937,13 @@ a:focus-visible {
     min-height: 50px;
   }
 
-  .modal-grid-datetime {
+  .modal-grid-datetime,
+  .gc-profile-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .growth-tab-btn {
+    font-size: 0.84rem;
   }
 
   .panel-fixed-top .history-controls,
@@ -2955,6 +3017,10 @@ a:focus-visible {
     font-size: 0.68rem;
   }
 
+  .growth-tab-btn {
+    font-size: 0.72rem;
+  }
+
   .modal-grid-2,
   .archive-cutoff-3 {
     grid-template-columns: minmax(0, 1fr);
@@ -2991,6 +3057,7 @@ a:focus-visible {
   .record-card,
   .chart-card,
   .growth-stage-card,
+  .gc-point-detail-card,
   .mode-btn,
   .unified-date-wrap {
     border: 1px solid ButtonText;
@@ -3048,6 +3115,7 @@ a:focus-visible {
   .record-card,
   .chart-card,
   .growth-stage-card,
+  .gc-point-detail-card,
   .day-group {
     break-inside: avoid;
     box-shadow: none;

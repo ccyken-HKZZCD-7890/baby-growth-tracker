@@ -1,11 +1,11 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.2 — core/utils-views.js
+   BB成長記錄表 v1.3 — core/utils-views.js
    職責：
    1. 跨午夜分段與快取 (WeakMap) ＋ 單次 O(N) 按日建立索引加速 30 日圖表與時間線
    2. 24H 統一時間線重疊並排排版演算法 (layoutTimelineEvents)
    3. 過往清單篩選與分組、主頁即時摘要、防重覆提交鎖
-   4. 強化安全 CSV 匯出（抵禦首部空白＋公式注入與 Unicode 控制字元）
-   5. 家庭邀請碼編解碼（設 URL 與密碼長度安全上限防異常巨型輸入）
+   4. BB 精確月齡換算與 WHO / 母嬰健康院 0–36 個月百分位線（P3 / P50 / P97）插值計算
+   5. 強化安全 CSV 匯出（抵禦首部空白＋公式注入與 Unicode 控制字元）與邀請碼編解碼
    ========================================================================== */
 
 import {
@@ -15,7 +15,9 @@ import {
   MILK_TYPES,
   DIAPER_TYPES,
   URINE_COLORS,
-  POOP_COLORS
+  POOP_COLORS,
+  WHO_GROWTH_MONTHS,
+  WHO_GROWTH_STANDARDS
 } from './utils-constants.js';
 import {
   toLocalDateKey,
@@ -196,7 +198,6 @@ export function buildDailySummaryIndex(allRecords) {
     const b = getBucket(dk);
 
     if (r.category === 'feed') {
-      // Timed cross-midnight feed ml is strictly credited to the completion date (r.timestamp)
       b.feedCount += 1;
       b.totalMilkMl += r.amountMl || 0;
     } else if (r.category === 'diaper') {
@@ -420,7 +421,6 @@ export function filterRecords(allRecords, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const todayKey = toLocalDateKey(nowMs);
 
-  // Precompute range boundary keys once outside the loop
   const yKey = range === 'yesterday' ? shiftDateKey(todayKey, -1) : '';
   const min3 = range === '3d' ? shiftDateKey(todayKey, -2) : '';
   const min7 = range === '7d' ? shiftDateKey(todayKey, -6) : '';
@@ -485,6 +485,7 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
   let latestSleep = null;
   let latestWeight = null;
   let latestHeight = null;
+  let latestHead = null;
 
   for (let i = 0; i < active.length; i += 1) {
     const r = active[i];
@@ -505,6 +506,7 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     } else if (r.category === 'health') {
       if (!latestWeight && r.weightKg != null) latestWeight = r;
       if (!latestHeight && r.heightCm != null) latestHeight = r;
+      if (!latestHead && r.headCm != null) latestHead = r;
     }
   }
 
@@ -535,7 +537,8 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     latestBreast,
     latestRecord: active.length > 0 ? active[0] : null,
     latestWeight,
-    latestHeight
+    latestHeight,
+    latestHead
   };
 }
 
@@ -545,7 +548,6 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
   const todayKey = toLocalDateKey(now);
   const active = getActiveRecords(allRecords);
 
-  // Single-pass O(N) daily aggregation instead of O(days * N) repeated timeline scans
   const dailyIndex = buildDailySummaryIndex(active);
 
   const dateKeys = [];
@@ -589,7 +591,6 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     }
   }
 
-  // Single scan for health metrics (temp + weight/height/head)
   const minDateKey = dateKeys[0];
   const healthRecords = active
     .filter((r) => r.category === 'health')
@@ -631,7 +632,213 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
 }
 
 /* ==========================================================================
-   3. Submit Guard, Share Text, Hardened CSV & Family Invite Code
+   3. v1.3 Baby Age Calculation & WHO Growth Percentile Engine (0–36 Months)
+   ========================================================================== */
+
+export function normalizeBabyProfile(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { birthDate: '', sex: 'boy', updatedAt: 0 };
+  }
+  const birthDate = typeof raw.birthDate === 'string' && parseLocalDateKey(raw.birthDate)
+    ? raw.birthDate
+    : '';
+  const sex = raw.sex === 'girl' ? 'girl' : 'boy';
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
+  return { birthDate, sex, updatedAt };
+}
+
+/**
+ * 計算 BB 於指定時間點嘅精確年齡（月數、日數、週數及連續月齡）
+ */
+export function calculateBabyAge(birthDateKey, targetInput) {
+  const birthNoon = parseLocalDateKey(birthDateKey);
+  if (!birthNoon) {
+    return { valid: false, totalDays: 0, monthsInt: 0, remDays: 0, exactMonths: 0, weeks: 0, label: '未設定出生日期' };
+  }
+
+  const targetDateObj = targetInput instanceof Date
+    ? targetInput
+    : new Date(Number.isFinite(Number(targetInput)) ? Number(targetInput) : Date.now());
+  if (Number.isNaN(targetDateObj.getTime())) {
+    return { valid: false, totalDays: 0, monthsInt: 0, remDays: 0, exactMonths: 0, weeks: 0, label: '--' };
+  }
+
+  const targetNoon = new Date(
+    targetDateObj.getFullYear(),
+    targetDateObj.getMonth(),
+    targetDateObj.getDate(),
+    12, 0, 0, 0
+  );
+  const diffDays = Math.round((targetNoon.getTime() - birthNoon.getTime()) / 86400000);
+  if (diffDays < 0) {
+    return { valid: false, totalDays: diffDays, monthsInt: 0, remDays: 0, exactMonths: 0, weeks: 0, label: '早於出生日期' };
+  }
+
+  let monthsInt = (targetNoon.getFullYear() - birthNoon.getFullYear()) * 12 + (targetNoon.getMonth() - birthNoon.getMonth());
+  let anchor = new Date(birthNoon.getFullYear(), birthNoon.getMonth() + monthsInt, birthNoon.getDate(), 12, 0, 0, 0);
+  if (anchor.getTime() > targetNoon.getTime()) {
+    monthsInt -= 1;
+    anchor = new Date(birthNoon.getFullYear(), birthNoon.getMonth() + monthsInt, birthNoon.getDate(), 12, 0, 0, 0);
+  }
+  const remDays = Math.max(0, Math.round((targetNoon.getTime() - anchor.getTime()) / 86400000));
+  const exactMonths = Math.round((diffDays / 30.4375) * 100) / 100;
+  const weeks = Math.round((diffDays / 7) * 10) / 10;
+
+  let label = '';
+  if (monthsInt === 0) {
+    label = diffDays === 0 ? '初生當日 (0 日)' : diffDays + ' 日大（' + weeks + ' 週）';
+  } else if (remDays === 0) {
+    label = monthsInt + ' 個月正（' + weeks + ' 週）';
+  } else {
+    label = monthsInt + ' 個月 ' + remDays + ' 日（' + weeks + ' 週）';
+  }
+
+  return {
+    valid: true,
+    totalDays: diffDays,
+    monthsInt,
+    remDays,
+    exactMonths,
+    weeks,
+    label,
+    shortLabel: monthsInt === 0 ? (diffDays + '日') : (monthsInt + 'm' + (remDays > 0 ? remDays + 'd' : ''))
+  };
+}
+
+function interpolateSeriesAtMonth(monthsArr, valuesArr, m) {
+  const clamped = Math.max(0, Math.min(36, Number(m) || 0));
+  for (let i = 0; i < monthsArr.length - 1; i += 1) {
+    const m0 = monthsArr[i];
+    const m1 = monthsArr[i + 1];
+    if (clamped >= m0 && clamped <= m1) {
+      const ratio = m1 === m0 ? 0 : (clamped - m0) / (m1 - m0);
+      const v = valuesArr[i] + (valuesArr[i + 1] - valuesArr[i]) * ratio;
+      return Math.round(v * 100) / 100;
+    }
+  }
+  return valuesArr[valuesArr.length - 1];
+}
+
+/**
+ * 計算指定性別、指標與月齡對應嘅 WHO P3 / P50 / P97 參考數值及落點評估
+ */
+export function interpolateGrowthPercentile(sex, metric, exactMonths, measuredValue = null) {
+  const safeSex = sex === 'girl' ? 'girl' : 'boy';
+  const safeMetric = ['weightKg', 'heightCm', 'headCm'].includes(metric) ? metric : 'weightKg';
+  const std = WHO_GROWTH_STANDARDS[safeSex][safeMetric];
+
+  const p3 = interpolateSeriesAtMonth(WHO_GROWTH_MONTHS, std.p3, exactMonths);
+  const p50 = interpolateSeriesAtMonth(WHO_GROWTH_MONTHS, std.p50, exactMonths);
+  const p97 = interpolateSeriesAtMonth(WHO_GROWTH_MONTHS, std.p97, exactMonths);
+
+  if (measuredValue == null || !Number.isFinite(Number(measuredValue))) {
+    return { p3, p50, p97, zone: 'unknown', zoneLabel: '' };
+  }
+
+  const val = Number(measuredValue);
+  let zone = 'normal';
+  let zoneLabel = '';
+
+  if (val < p3) {
+    zone = 'below_p3';
+    zoneLabel = '低於 P3 參考線（建議覆診時請教母嬰健康院／醫生）';
+  } else if (val > p97) {
+    zone = 'above_p97';
+    zoneLabel = '高於 P97 參考線（偏高，建議結合生長走勢觀察）';
+  } else if (val < p50) {
+    zone = 'p3_p50';
+    zoneLabel = '位於 P3 – P50 之間（正常生長區間）';
+  } else {
+    zone = 'p50_p97';
+    zoneLabel = '位於 P50 – P97 之間（生長理想）';
+  }
+
+  return { p3, p50, p97, zone, zoneLabel };
+}
+
+/**
+ * 建構指定指標與月齡視窗 (0–6 / 0–12 / 0–24 / 0–36 個月) 嘅百分位圖表數據
+ */
+export function computeGrowthPercentileChart(allRecords, babyProfile, metric, maxMonths = 12) {
+  const profile = normalizeBabyProfile(babyProfile);
+  const safeMetric = ['weightKg', 'heightCm', 'headCm'].includes(metric) ? metric : 'weightKg';
+  const windowMax = [6, 12, 24, 36].includes(Number(maxMonths)) ? Number(maxMonths) : 12;
+  const std = WHO_GROWTH_STANDARDS[profile.sex][safeMetric];
+
+  // Build WHO reference curve points within [0, windowMax]
+  const refCurve = [];
+  for (let i = 0; i < WHO_GROWTH_MONTHS.length; i += 1) {
+    const m = WHO_GROWTH_MONTHS[i];
+    if (m <= windowMax) {
+      refCurve.push({
+        month: m,
+        p3: std.p3[i],
+        p50: std.p50[i],
+        p97: std.p97[i]
+      });
+    }
+  }
+
+  const active = getActiveRecords(allRecords)
+    .filter((r) => r.category === 'health' && r[safeMetric] != null)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const hasBirthDate = Boolean(profile.birthDate);
+  const points = [];
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    const dateKey = toLocalDateKey(r.timestamp);
+    const val = Number(r[safeMetric]);
+
+    if (hasBirthDate) {
+      const age = calculateBabyAge(profile.birthDate, r.timestamp);
+      if (!age.valid) continue;
+      if (age.exactMonths > windowMax) continue;
+      const band = interpolateGrowthPercentile(profile.sex, safeMetric, age.exactMonths, val);
+      points.push({
+        record: r,
+        dateKey,
+        value: val,
+        exactMonths: age.exactMonths,
+        ageLabel: age.label,
+        ageShort: age.shortLabel,
+        p3: band.p3,
+        p50: band.p50,
+        p97: band.p97,
+        zone: band.zone,
+        zoneLabel: band.zoneLabel
+      });
+    } else {
+      points.push({
+        record: r,
+        dateKey,
+        value: val,
+        exactMonths: i,
+        ageLabel: '未設出生日期',
+        ageShort: dateKey.slice(5),
+        p3: null,
+        p50: null,
+        p97: null,
+        zone: 'no_dob',
+        zoneLabel: '設定 BB 出生日期後即可對照百分位線'
+      });
+    }
+  }
+
+  return {
+    metric: safeMetric,
+    sex: profile.sex,
+    hasBirthDate,
+    windowMax,
+    refCurve,
+    points,
+    latestPoint: points.length > 0 ? points[points.length - 1] : null
+  };
+}
+
+/* ==========================================================================
+   4. Submit Guard, Share Text, Hardened CSV & Family Invite Code
    ========================================================================== */
 
 export function createSubmitGuard(lockMs) {
@@ -677,12 +884,8 @@ export function buildShareText(allRecords, rangeLabel) {
   return lines.join('\n');
 }
 
-/**
- * 強化版 CSV 轉義：移除危險 Unicode 控制／方向字元，防禦首部空白＋公式注入及換行破壞
- */
 function csvEscape(val) {
   let s = String(val == null ? '' : val);
-  // Strip non-whitespace ASCII & Unicode Bidi/control chars while preserving \r \n \t for quoting
   s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '');
   if (/^[\s\uFEFF]*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) {
     s = "'" + s;

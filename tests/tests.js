@@ -1,5 +1,7 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.2 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   BB成長記錄表 v1.3 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   共 41 組單元測試：涵蓋核心驗證、跨午夜拆段、雙機計時防重覆、統一 IndexedDB、
+   成長雙向連動、安全白名單、CSV/邀請碼防護及 v1.3 WHO 生長百分位與精確月齡換算
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
@@ -33,9 +35,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.2 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.2');
-  assertEqual(Utils.CORE_BUILD, 'v1.2.2');
+test('01. 版本號必須正確為 v1.3 (v1.3.0) 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.3');
+  assertEqual(Utils.CORE_BUILD, 'v1.3.0');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -604,7 +606,6 @@ test('31. v1.2.1 統一計時收斂管線：同時處理雙開衝突與已完成
     updatedAt: tFeed + 600000
   });
 
-  // Step 1: Dual running conflict -> earlier feed wins, sleep cleared
   const resolved = Utils.resolveDualRunningTimers({
     feed: Utils.startTimer(tFeed),
     sleep: Utils.startTimer(tSleep)
@@ -612,7 +613,6 @@ test('31. v1.2.1 統一計時收斂管線：同時處理雙開衝突與已完成
   assertEqual(resolved.feed.status, 'running');
   assertEqual(resolved.sleep.status, 'idle');
 
-  // Step 2: Reconcile against completed record -> feed also resets cleanly to idle
   const reconciled = reconcileTimersWithRecords({ feed: resolved.feed, sleep: resolved.sleep }, [doneFeed], tFeed + 610000);
   assertEqual(reconciled.timers.feed.status, 'idle');
   assertEqual(reconciled.timers.sleep.status, 'idle');
@@ -712,7 +712,6 @@ test('36. v1.2.2 強化 CSV 匯出安全：抵禦首部空白＋公式注入、�
     timestamp: new Date(2026, 11, 2, 10, 0, 0).getTime(),
     note: '  =SUM(A1:A2)\u202E危險'
   });
-  // Inject a raw whitespace+formula note to test csvEscape directly even if trimmed earlier
   const withRawNote = { ...tricky, note: '  =CMD("x")\n換行\u202E文字' };
   const csv = Utils.buildCsv([withRawNote]);
   assert(csv.includes('"\'  =CMD(""x"")'), '首部空白加公式必須前置單引號並雙引號包裹');
@@ -733,6 +732,90 @@ test('37. v1.2.2 家庭邀請碼安全長度上限攔截（阻擋超長 URL、�
     secret: hugeSecret
   }));
   assertEqual(Utils.decodeFamilyInvite('BBSYNC1:' + forgedPayload).valid, false);
+});
+
+/* ==================== 12. v1.3 Additions: Baby Age & WHO Growth Percentiles ==================== */
+
+test('38. v1.3 BB 精確月齡換算 (calculateBabyAge)：初生、跨月日數與無效／早於出生日攔截', () => {
+  const day0 = Utils.calculateBabyAge('2026-12-02', new Date(2026, 11, 2, 12, 0, 0).getTime());
+  assertEqual(day0.valid, true);
+  assertEqual(day0.totalDays, 0);
+  assertEqual(day0.monthsInt, 0);
+
+  const exact3m = Utils.calculateBabyAge('2026-09-02', new Date(2026, 11, 2, 12, 0, 0).getTime());
+  assertEqual(exact3m.valid, true);
+  assertEqual(exact3m.monthsInt, 3);
+  assertEqual(exact3m.remDays, 0);
+
+  const splitAge = Utils.calculateBabyAge('2026-09-15', new Date(2026, 11, 2, 12, 0, 0).getTime());
+  assertEqual(splitAge.valid, true);
+  assertEqual(splitAge.monthsInt, 2);
+  assertEqual(splitAge.remDays, 17);
+
+  const beforeBirth = Utils.calculateBabyAge('2026-12-10', new Date(2026, 11, 2, 12, 0, 0).getTime());
+  assertEqual(beforeBirth.valid, false);
+  assertEqual(Utils.calculateBabyAge('', Date.now()).valid, false);
+});
+
+test('39. v1.3 WHO / 香港母嬰健康院 0–36 個月標準表完整性（男女寶・3 大指標單調遞增且 P3 < P50 < P97）', () => {
+  const n = Utils.WHO_GROWTH_MONTHS.length;
+  assertEqual(n, 16);
+  assertEqual(Utils.WHO_GROWTH_MONTHS[0], 0);
+  assertEqual(Utils.WHO_GROWTH_MONTHS[n - 1], 36);
+
+  ['boy', 'girl'].forEach((sex) => {
+    ['weightKg', 'heightCm', 'headCm'].forEach((metric) => {
+      const std = Utils.WHO_GROWTH_STANDARDS[sex][metric];
+      assertEqual(std.p3.length, n);
+      assertEqual(std.p50.length, n);
+      assertEqual(std.p97.length, n);
+      for (let i = 0; i < n; i += 1) {
+        assert(std.p3[i] < std.p50[i] && std.p50[i] < std.p97[i], sex + ' ' + metric + ' 百分位序異常');
+        if (i > 0) {
+          assert(std.p3[i] > std.p3[i - 1], sex + ' ' + metric + ' P3 須隨月齡遞增');
+          assert(std.p50[i] > std.p50[i - 1], sex + ' ' + metric + ' P50 須隨月齡遞增');
+          assert(std.p97[i] > std.p97[i - 1], sex + ' ' + metric + ' P97 須隨月齡遞增');
+        }
+      }
+    });
+  });
+});
+
+test('40. v1.3 百分位非整數月齡線性插值與四大落點區間判讀 (interpolateGrowthPercentile)', () => {
+  // 男寶體重 2 個月 P50=5.6, 3 個月 P50=6.4 -> 2.5 個月應為 6.0
+  const mid = Utils.interpolateGrowthPercentile('boy', 'weightKg', 2.5, 6.2);
+  assertEqual(mid.p3, 4.75);
+  assertEqual(mid.p50, 6);
+  assertEqual(mid.p97, 7.45);
+  assertEqual(mid.zone, 'p50_p97');
+
+  assertEqual(Utils.interpolateGrowthPercentile('boy', 'weightKg', 2.5, 4.5).zone, 'below_p3');
+  assertEqual(Utils.interpolateGrowthPercentile('boy', 'weightKg', 2.5, 5.5).zone, 'p3_p50');
+  assertEqual(Utils.interpolateGrowthPercentile('boy', 'weightKg', 2.5, 8.0).zone, 'above_p97');
+});
+
+test('41. v1.3 獨立百分位圖表數據運算：月齡視窗過濾、綁定原始記錄與未設出生日安全降級', () => {
+  const recs = [
+    Utils.normalizeRecord({ id: 'gc_r1', category: 'health', weightKg: 4.5, timestamp: new Date(2026, 1, 1, 10, 0).getTime() }),
+    Utils.normalizeRecord({ id: 'gc_r2', category: 'health', weightKg: 7.0, timestamp: new Date(2026, 4, 1, 10, 0).getTime() }),
+    Utils.normalizeRecord({ id: 'gc_r3', category: 'health', weightKg: 9.2, timestamp: new Date(2026, 10, 1, 10, 0).getTime() })
+  ];
+  const profile = { birthDate: '2026-01-01', sex: 'boy' };
+
+  const chart6 = Utils.computeGrowthPercentileChart(recs, profile, 'weightKg', 6);
+  assertEqual(chart6.hasBirthDate, true);
+  assertEqual(chart6.points.length, 2, '0–6 個月視窗只應包含 1m 與 4m 兩筆量度');
+  assertEqual(chart6.refCurve[chart6.refCurve.length - 1].month, 6);
+
+  const chart12 = Utils.computeGrowthPercentileChart(recs, profile, 'weightKg', 12);
+  assertEqual(chart12.points.length, 3);
+  assertEqual(chart12.latestPoint.value, 9.2);
+  assertEqual(chart12.latestPoint.record.id, 'gc_r3', '圖表圓點必須綁定原記錄以便一鍵編輯');
+
+  const noDobChart = Utils.computeGrowthPercentileChart(recs, { birthDate: '', sex: 'girl' }, 'weightKg', 12);
+  assertEqual(noDobChart.hasBirthDate, false);
+  assertEqual(noDobChart.points.length, 3);
+  assertEqual(noDobChart.points[0].zone, 'no_dob');
 });
 
 /* ==================== Runner ==================== */

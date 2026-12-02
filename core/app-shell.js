@@ -1,11 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2.1 — core/app-shell.js（瘦身強化版單一輕量外殼總控）
-   精簡重構亮點：
-   1. 抽離 UI 參照、彈窗堆疊與 6 大彈窗至 core/shell-ui.js 及 core/shell-modals.js
-   2. 統一計時收斂 persistTimerState()，消除更新、儲存與同步合併重複邏輯
-   3. 分階段 bootstrap() ＋ syncReady 保護，徹底避免啟動競態與空指標
-   4. 模組生命週期安全包裝（防止卸載後殘留回呼）與可選生命週期鉤子
-   5. 1 秒定時器慳電優化：快取上次摘要字串，閒置時降低重算頻率減少耗電
+   BB成長記錄表 v1.3 — core/app-shell.js（單一輕量外殼總控）
    ========================================================================== */
 
 import * as Utils from './utils.js';
@@ -34,6 +28,7 @@ const MODULE_MAP = {
   history: '../modules/mod-history.js',
   charts: '../modules/mod-charts.js',
   growth: '../modules/mod-growth.js',
+  'growth-chart': '../modules/mod-growth-chart.js',
   more: '../modules/mod-more.js',
   whitenoise: '../modules/mod-whitenoise.js'
 };
@@ -80,7 +75,6 @@ function initAppShell() {
   let activeMountSeq = 0;
   let lastBlackoutTapMs = 0;
 
-  // Render caches for low-power 1s interval
   let lastSummaryKey = '';
   let lastSummaryCalcAt = 0;
   let lastTimerStripKey = '';
@@ -292,7 +286,6 @@ function initAppShell() {
       await persistTimerState(recCheck.timers, { schedule: false, notify: false });
     }
 
-    // Reverse sync: editing a Growth-linked record updates date/time/note back in Growth
     if (clean.growthId) {
       const gIdx = state.growth.findIndex((g) => g.id === clean.growthId);
       if (gIdx >= 0) {
@@ -463,7 +456,10 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    const navTabId = tabId === 'whitenoise' ? 'more' : tabId;
+    const navTabId = tabId === 'whitenoise'
+      ? 'more'
+      : (tabId === 'growth-chart' && opts && opts.from === 'charts' ? 'charts' : tabId);
+
     document.querySelectorAll('.bottom-tab').forEach((btn) => {
       const isSelected = btn.getAttribute('data-tab') === navTabId;
       btn.setAttribute('aria-selected', String(isSelected));
@@ -530,7 +526,7 @@ function initAppShell() {
       const elapsed = Date.now() - sync.getLastPullAt();
       if (tabId === 'record' && elapsed > SHELL_CONSTANTS.TAB_SYNC_RECORD_COOLDOWN_MS) {
         sync.syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
-      } else if (tabId === 'growth' && elapsed > SHELL_CONSTANTS.TAB_SYNC_GROWTH_COOLDOWN_MS) {
+      } else if ((tabId === 'growth' || tabId === 'growth-chart') && elapsed > SHELL_CONSTANTS.TAB_SYNC_GROWTH_COOLDOWN_MS) {
         sync.syncNow({ silent: true, includeGrowth: true, skipPhotos: true });
       }
     }

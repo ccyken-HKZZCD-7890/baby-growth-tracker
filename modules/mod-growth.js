@@ -1,19 +1,13 @@
 /* ==========================================================================
-   BB成長記錄表 v1.1 — modules/mod-growth.js（成長檔案獨立模組）
-   分頁順序（左至右）：🥣 加固 ｜ 🌟 發展 ｜ 💉 疫苗
-   亮點升級：
-   1. 針後 48 小時觀察提醒條常駐於分頁上方，預設停喺「加固」都絕唔會漏睇
-   2. 還原 v0.9 獨立「疫苗接種詳情」彈窗（可改針名、月齡、日期時間、地點、48H反應、備註）
-   3. 接種地點三合一：📍 自動定位填地址 ＋ 🗺️ 開 Google Maps ＋ 常用地點記憶標籤
-   4. 香港兒童免疫接種計劃完整核對（0–18 個月＋小學小一/小五/小六摺疊區＋自費針快捷鍵）
-   5. 所有疫苗、發展里程碑與加固試食均自動連動至 24H 時間線及過往清單
+   BB成長記錄表 v1.3 — modules/mod-growth.js（成長檔案獨立模組）
+   分頁順序（左至右）：🥣 加固 ｜ 🌟 發展 ｜ 💉 疫苗 ｜ 📈 曲線
    ========================================================================== */
 
 let ctx = null;
 let rootEl = null;
 
 const local = {
-  subTab: 'solid', // 預設停於「加固」：'solid' | 'milestone' | 'vaccine'
+  subTab: 'solid', // 'solid' | 'milestone' | 'vaccine'
   solidFilter: 'all', // 'all' | 'safe' | 'watch' | 'allergy'
   editingMilestoneId: '',
   schoolExpanded: false,
@@ -131,7 +125,6 @@ async function resolveCurrentLocationName() {
   const lng = Math.round(pos.coords.longitude * 1000000) / 1000000;
   const coords = { lat, lng };
 
-  // Reverse geocode via free no-key OpenStreetMap Nominatim (Hong Kong Traditional Chinese)
   try {
     const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + lat + '&lon=' + lng + '&zoom=18&accept-language=zh-HK';
     const resp = await fetch(url, { headers: { Accept: 'application/json' } });
@@ -147,15 +140,13 @@ async function resolveCurrentLocationName() {
         return { label: label.slice(0, 80), coords };
       }
     }
-  } catch (_) {
-    // Offline or reverse-geocode timeout: still return GPS coords gracefully
-  }
+  } catch (_) {}
 
   return { label: '', coords };
 }
 
 /* ==========================================================================
-   Restored v0.9 Vaccine Details Modal (with Rename + 3-in-1 Location + 48H Reaction)
+   Vaccine Details Modal
    ========================================================================== */
 
 function openVaccineDetailModal({ item = null, isNewCustom = false } = {}) {
@@ -890,7 +881,7 @@ function renderMilestoneTab(panel, growthMap) {
 }
 
 /* ==========================================================================
-   Sub-Tab 3: 香港兒童免疫接種計劃（0–18 個月＋小學摺疊區＋還原 v0.9 詳情彈窗）
+   Sub-Tab 3: 香港兒童免疫接種計劃
    ========================================================================== */
 
 function buildVaccineRow(it) {
@@ -1016,7 +1007,6 @@ function renderVaccineTab(panel, growthMap, allGrowth) {
     });
   }
 
-  // Top action bar: Add private/custom vaccine via the restored modal
   panel.appendChild(el('div', { class: 'card-block' }, [
     el('div', { class: 'amount-header' }, [
       el('span', { class: 'field-label', text: '💉 香港兒童免疫接種計劃（0–18 個月）' }),
@@ -1050,7 +1040,6 @@ function renderVaccineTab(panel, growthMap, allGrowth) {
     listWrap.appendChild(card);
   });
 
-  // Collapsible Primary School Vaccine Section (P1, P5, P6)
   if (schoolStageMap.size > 0) {
     const schoolDetails = el('details', { class: 'school-vaccine-details' });
     schoolDetails.open = local.schoolExpanded;
@@ -1100,7 +1089,6 @@ function render() {
   const growthMap = indexGrowthById(growth);
   const panel = el('section', { class: 'tab-panel' });
 
-  // Top Back Bar
   panel.appendChild(el('div', { class: 'growth-top-bar' }, [
     el('button', {
       type: 'button',
@@ -1114,7 +1102,6 @@ function render() {
     ])
   ]));
 
-  // 48-hour post-vaccine reminder banner placed ABOVE the 3 sub-tabs so it's never missed
   const alerts48h = ctx.utils.getRecentVaccine48hAlerts(growth, Date.now());
   if (alerts48h.length > 0) {
     const names = alerts48h.map((a) => a.title + '（尚餘約 ' + a.hoursLeft + ' 小時觀察期）').join('；');
@@ -1125,18 +1112,27 @@ function render() {
     }));
   }
 
-  // Sub-tabs ordered left-to-right: 加固 -> 發展 -> 疫苗
-  panel.appendChild(el('div', { class: 'growth-tabs', role: 'tablist', 'aria-label': '成長檔案分類' }, [
+  // 4 Sub-tabs: 加固 -> 發展 -> 疫苗 -> 曲線 (直入獨立百分位生長曲線)
+  panel.appendChild(el('div', { class: 'growth-tabs growth-tabs-4', role: 'tablist', 'aria-label': '成長檔案分類' }, [
     ['solid', '🥣 加固'],
     ['milestone', '🌟 發展'],
-    ['vaccine', '💉 疫苗']
+    ['vaccine', '💉 疫苗'],
+    ['curve', '📈 曲線']
   ].map(([k, lbl]) => el('button', {
     type: 'button',
     class: 'growth-tab-btn',
     role: 'tab',
     'aria-selected': String(local.subTab === k),
     text: lbl,
-    onClick: () => { local.subTab = k; local.editingMilestoneId = ''; render(); }
+    onClick: () => {
+      if (k === 'curve') {
+        ctx.switchTab('growth-chart', { from: 'growth' });
+        return;
+      }
+      local.subTab = k;
+      local.editingMilestoneId = '';
+      render();
+    }
   }))));
 
   if (local.subTab === 'solid') renderSolidTab(panel, growth);

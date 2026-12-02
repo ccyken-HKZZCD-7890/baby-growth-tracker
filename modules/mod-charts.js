@@ -1,8 +1,7 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
+   BB成長記錄表 v1.3 — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
    1. 頂部固定「最近 7 日／14 日／30 日」切換列，只有下方圖表卡片獨立滾動
-   2. 修正生長趨勢曲線切換「體重／身高／頭圍」彈返頂問題：改為原地局部更新 SVG，0 跳動
-   3. 切換統計天數或背景同步時亦自動保留當前滾動位置
+   2. 生長趨勢曲線已獨立抽出為「📈 BB 生長百分位曲線 (P3–P97)」模組，此處提供最新指標摘要與一鍵直達入口
    ========================================================================== */
 
 let ctx = null;
@@ -10,12 +9,10 @@ let rootEl = null;
 
 const local = {
   days: 7,
-  growthMetric: 'weightKg',
   savedScrollTop: 0
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const GROWTH_UNITS = Object.freeze({ weightKg: 'kg', heightCm: 'cm', headCm: 'cm' });
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -286,12 +283,13 @@ function render(preserveScroll = false) {
 
   clear(rootEl);
 
-  const { records } = ctx.getState();
+  const { records, timers } = ctx.getState();
   const series = ctx.utils.computeChartSeries(records, local.days, Date.now());
+  const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
 
   const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 
-  // Fixed Top: 7 / 14 / 30 Days Switcher (Pinned while charts scroll below)
+  // Fixed Top: 7 / 14 / 30 Days Switcher
   const rangeBar = el('div', { class: 'chart-range-bar', role: 'group', 'aria-label': '圖表統計天數' }, [
     [7, '最近 7 日'],
     [14, '最近 14 日'],
@@ -310,7 +308,6 @@ function render(preserveScroll = false) {
 
   panel.appendChild(el('div', { class: 'panel-fixed-top' }, [rangeBar]));
 
-  // Independently Scrollable Charts Stack
   const scrollBody = el('div', { class: 'panel-scroll-body' });
   const stack = el('div', { class: 'charts-stack' });
 
@@ -353,55 +350,28 @@ function render(preserveScroll = false) {
     }))
   ]));
 
-  // 4. Growth Curve (In-place metric switching -> ZERO scroll jump!)
-  const growthBadgeEl = el('span', { class: 'chart-badge badge-diaper', text: '未有記錄' });
-  const growthCanvasBoxEl = el('div', { class: 'chart-canvas-box' });
-  const growthMetricBtns = [];
-
-  function refreshGrowthCardInPlace() {
-    const gPts = series.growth[local.growthMetric] || [];
-    const latestG = gPts.length > 0 ? gPts[gPts.length - 1] : null;
-    growthBadgeEl.textContent = latestG ? ('最新：' + latestG.value + ' ' + GROWTH_UNITS[local.growthMetric]) : '未有記錄';
-    for (let i = 0; i < growthMetricBtns.length; i += 1) {
-      const item = growthMetricBtns[i];
-      item.btn.setAttribute('aria-pressed', String(local.growthMetric === item.key));
-    }
-    clear(growthCanvasBoxEl);
-    growthCanvasBoxEl.appendChild(buildLineChartSvg(gPts, {
-      color: 'var(--diaper)',
-      ariaLabel: '生長趨勢曲線圖'
-    }));
-  }
-
-  const growthSwitchEl = el('div', { class: 'growth-switch', role: 'group', 'aria-label': '切換生長指標' }, [
-    ['weightKg', '體重 (kg)'],
-    ['heightCm', '身高 (cm)'],
-    ['headCm', '頭圍 (cm)']
-  ].map(([mKey, lbl]) => {
-    const btn = el('button', {
-      type: 'button',
-      class: 'growth-metric-btn',
-      'aria-pressed': String(local.growthMetric === mKey),
-      text: lbl,
-      onClick: () => {
-        if (local.growthMetric === mKey) return;
-        local.growthMetric = mKey;
-        refreshGrowthCardInPlace();
-      }
-    });
-    growthMetricBtns.push({ key: mKey, btn });
-    return btn;
-  }));
-
-  refreshGrowthCardInPlace();
+  // 4. Dedicated Growth Percentile Curve Entry Card
+  const growthSummaryParts = [
+    dash.latestWeight ? ('體重 ' + dash.latestWeight.weightKg + ' kg') : '體重 --',
+    dash.latestHeight ? ('身高 ' + dash.latestHeight.heightCm + ' cm') : '身高 --',
+    dash.latestHead ? ('頭圍 ' + dash.latestHead.headCm + ' cm') : '頭圍 --'
+  ];
 
   stack.appendChild(el('div', { class: 'chart-card' }, [
     el('div', { class: 'chart-head' }, [
-      el('h2', { text: '生長趨勢曲線' }),
-      growthBadgeEl
+      el('h2', { text: '📈 生長百分位曲線 (0–36 個月)' }),
+      el('span', { class: 'chart-badge badge-diaper', text: 'WHO / 健康院標準' })
     ]),
-    growthSwitchEl,
-    growthCanvasBoxEl
+    el('p', {
+      class: 'helper-text',
+      text: '最新量度：' + growthSummaryParts.join(' · ')
+    }),
+    el('button', {
+      type: 'button',
+      class: 'btn-primary btn-full',
+      text: '📈 查看百分位生長曲線 (P3 / P50 / P97) ›',
+      onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
+    })
   ]));
 
   // 5. Diaper Stats

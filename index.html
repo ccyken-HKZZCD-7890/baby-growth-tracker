@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>BB成長記錄表</title>
-  <meta name="description" content="香港新手爸媽全模組化離線育兒記錄表：食奶、瞓覺、換片、體溫生長、24H時間線、圖表、成長檔案及多人Google雙雲端免費同步">
+  <meta name="description" content="香港新手爸媽全模組化離線育兒記錄表：食奶、瞓覺、換片、體溫生長、24H時間線、圖表、WHO生長百分位曲線、成長檔案、白噪音安撫機及多人Google雙雲端免費同步">
   <meta name="theme-color" content="#fff7f0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#161210" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" id="meta-theme-color" content="#fff7f0">
@@ -29,7 +29,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.2">v1.2</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.3">v1.3</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -57,7 +57,7 @@
       <button id="btn-global-timer-goto" type="button" class="btn-mini btn-timer-jump">返回操作</button>
     </div>
 
-    <!-- 跨分頁常駐白噪音播放條 (v1.2) -->
+    <!-- 跨分頁常駐白噪音播放條 -->
     <div id="global-wn-strip" class="live-wn-strip" role="status" hidden>
       <div class="live-timer-info">
         <span class="live-timer-badge">🌊 播放中</span>
@@ -108,7 +108,7 @@
       <div class="module-loading-state">正在啟動統一 IndexedDB 資料大腦…</div>
     </main>
 
-    <!-- 底部 5 大分頁常駐導覽列（第 5 格預留作「更多」日後擴充） -->
+    <!-- 底部 5 大分頁常駐導覽列 -->
     <nav class="bottom-nav" role="tablist" aria-label="主要功能分頁">
       <button
         id="tab-record"
@@ -466,7 +466,7 @@
     </div>
   </div>
 
-  <!-- 純黑省電防誤觸模式覆蓋層（v1.2 白噪音專用・唔照醒 BB） -->
+  <!-- 純黑省電防誤觸模式覆蓋層（白噪音專用・唔照醒 BB） -->
   <div id="wn-blackout-overlay" class="wn-blackout-overlay" role="dialog" aria-modal="true" aria-label="白噪音純黑防誤觸模式" hidden>
     <div class="wn-blackout-inner">
       <p id="wn-blackout-info" class="wn-blackout-info">🌊 播放中</p>
