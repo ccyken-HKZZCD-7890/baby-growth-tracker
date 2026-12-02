@@ -1,7 +1,9 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — modules/mod-timeline.js（分頁 2：24H 統一時間線）
-   單一全闊統一欄（每小時 44px 真實比例）：無重疊佔 100%，重疊自動左右並排；
-   跨午夜自動拆段且食奶 ml 只計完成日；內置 100% 離線 Canvas PNG 匯出
+   BB成長記錄表 v1.2 — modules/mod-timeline.js（分頁 2：24H 統一時間線）
+   方案 A 升級（零額外依賴）：
+   1. 全闊單項改採「內容行先」（如 🍼 食奶 120ml · 01:07），唔再淨係見到時間同省略號
+   2. 2 項重疊並排自動切換精簡高辨識標籤（如 🌡️36.7° 01:05 ｜ 🍼120ml 01:07）
+   3. 3 項或以上同時段擠迫自動合併為全闊摘要條，點擊即彈出清單逐項編輯（並同步套用於 PNG 匯出）
    ========================================================================== */
 
 let ctx = null;
@@ -18,6 +20,268 @@ function el(tag, attrs, children) {
 function clear(node) {
   ctx.utils.clearEl(node);
 }
+
+/* ==========================================================================
+   Readable Labels & Smart Crowded-Cluster Merging (Option A)
+   ========================================================================== */
+
+function getStartTimeShort(ev) {
+  if (!ev || !ev.timeLabel) return '';
+  return String(ev.timeLabel).split('–')[0];
+}
+
+function getEndTimeShort(ev) {
+  if (!ev || !ev.timeLabel) return '';
+  const parts = String(ev.timeLabel).split('–');
+  return parts.length > 1 ? parts[1] : parts[0];
+}
+
+function formatCompactTag(ev) {
+  const r = ev && ev.record;
+  if (!r) return '';
+
+  if (r.category === 'feed') {
+    if (r.feedMode === 'breast' || r.milkType === 'direct') {
+      const side = ctx.utils.BREAST_SIDES[r.breastSide] || '左邊';
+      return side === '兩邊' ? '🤱兩邊' : ('🤱親餵' + side.slice(0, 1));
+    }
+    return '🍼' + (r.amountMl || 0) + 'ml';
+  }
+
+  if (r.category === 'sleep') {
+    const icon = ev.sleepKind === 'night' ? '🌙' : '😴';
+    const mins = Math.max(1, Math.round((ev.durationSec || r.durationSec || 0) / 60));
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    const dur = h > 0 ? (h + 'h' + (m > 0 ? m + 'm' : '')) : (mins + '分');
+    return icon + dur;
+  }
+
+  if (r.category === 'diaper') {
+    const alert = (r.urineColor === 'dark_yellow' || r.poopColor === 'abnormal') ? '🚨' : '';
+    const cam = r.photoId ? '📷' : '';
+    if (r.diaperType === 'wet') return '💧尿' + alert + cam;
+    if (r.diaperType === 'dirty') return '💩便' + alert + cam;
+    return '💧💩尿便' + alert + cam;
+  }
+
+  if (r.category === 'health') {
+    if (r.tempC != null) return '🌡️' + r.tempC + '°';
+    if (r.weightKg != null) return '⚖️' + r.weightKg + 'kg';
+    if (r.heightCm != null) return '📏' + r.heightCm + 'cm';
+    if (r.headCm != null) return '📏頭' + r.headCm;
+    return '🌡️體溫';
+  }
+
+  const emoji = r.subEmoji || '⭐';
+  const rawLabel = (r.detailText && r.detailText.trim()) ? r.detailText.trim() : (r.subLabel || '更多');
+  const shortLbl = Array.from(rawLabel).slice(0, 6).join('');
+  return emoji + shortLbl;
+}
+
+function formatFullWidthTitle(ev) {
+  const r = ev && ev.record;
+  if (!r) return '';
+  let prefix = '';
+  if (r.category === 'feed') {
+    prefix = (r.feedMode === 'breast' || r.milkType === 'direct') ? '🤱 ' : '🍼 ';
+  } else if (r.category === 'sleep') {
+    prefix = ev.sleepKind === 'night' ? '🌙 ' : '😴 ';
+  } else if (r.category === 'diaper') {
+    prefix = '🧷 ';
+  } else if (r.category === 'health') {
+    prefix = '🌡️ ';
+  }
+  return prefix + ev.shortText + ' · ' + ev.timeLabel;
+}
+
+function formatTwoColTitle(ev) {
+  const tag = formatCompactTag(ev);
+  const startT = getStartTimeShort(ev);
+  return startT ? (tag + ' ' + startT) : tag;
+}
+
+function buildClusterSummaryItem(crowdedItems, hourPx) {
+  const totalH = 24 * hourPx;
+  const sorted = crowdedItems.slice().sort((a, b) => {
+    if (a.ev.startHour !== b.ev.startHour) return a.ev.startHour - b.ev.startHour;
+    return (a.ev.record.timestamp || 0) - (b.ev.record.timestamp || 0);
+  });
+
+  let minTop = sorted[0].topPx;
+  let maxBottom = sorted[0].bottomPx;
+  let minStartHour = sorted[0].ev.startHour;
+  let maxEndHour = sorted[0].ev.endHour;
+  let earliestLabel = getStartTimeShort(sorted[0].ev);
+  let latestLabel = getEndTimeShort(sorted[0].ev);
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const it = sorted[i];
+    if (it.topPx < minTop) minTop = it.topPx;
+    if (it.bottomPx > maxBottom) maxBottom = it.bottomPx;
+    if (it.ev.startHour < minStartHour) {
+      minStartHour = it.ev.startHour;
+      earliestLabel = getStartTimeShort(it.ev);
+    }
+    if (it.ev.endHour >= maxEndHour) {
+      maxEndHour = it.ev.endHour;
+      latestLabel = getEndTimeShort(it.ev);
+    }
+  }
+
+  const heightPx = Math.max(28, maxBottom - minTop);
+  const topPx = Math.max(0, Math.min(totalH - heightPx, minTop));
+  const timeRange = earliestLabel === latestLabel ? earliestLabel : (earliestLabel + '–' + latestLabel);
+  const tags = sorted.map((x) => formatCompactTag(x.ev));
+  const summaryText = '📦 ' + sorted.length + '項 (' + timeRange + ')：' + tags.join(' · ');
+
+  return {
+    isCluster: true,
+    items: sorted,
+    timeRange,
+    summaryText,
+    topPx,
+    heightPx,
+    bottomPx: topPx + heightPx,
+    colIndex: 0,
+    colCount: 1
+  };
+}
+
+function buildReadableTimelineItems(events, hourPx) {
+  const baseLaid = ctx.utils.layoutTimelineEvents(events, hourPx);
+  if (baseLaid.length === 0) return [];
+
+  // Re-group into connected vertical overlap clusters
+  const clusters = [];
+  let curCluster = [];
+  let curEnd = -1;
+
+  for (let i = 0; i < baseLaid.length; i += 1) {
+    const it = baseLaid[i];
+    if (curCluster.length === 0 || it.topPx < curEnd + 2) {
+      curCluster.push(it);
+      if (it.bottomPx > curEnd) curEnd = it.bottomPx;
+    } else {
+      clusters.push(curCluster);
+      curCluster = [it];
+      curEnd = it.bottomPx;
+    }
+  }
+  if (curCluster.length > 0) clusters.push(curCluster);
+
+  const output = [];
+
+  for (let c = 0; c < clusters.length; c += 1) {
+    const grp = clusters[c];
+    let maxCols = 1;
+    for (let i = 0; i < grp.length; i += 1) {
+      if (grp[i].colCount > maxCols) maxCols = grp[i].colCount;
+    }
+
+    // 1 or 2 columns: keep separate with readable content-first / compact tags
+    if (maxCols <= 2) {
+      for (let i = 0; i < grp.length; i += 1) {
+        output.push({ isCluster: false, ...grp[i] });
+      }
+      continue;
+    }
+
+    // 3+ overlapping columns: preserve long sleep bands separately if present, bundle crowded items
+    const longSleeps = grp.filter((it) => it.ev.isSleep && it.heightPx >= 48);
+    const crowded = grp.filter((it) => !(it.ev.isSleep && it.heightPx >= 48));
+
+    if (longSleeps.length === 0 || crowded.length < 2) {
+      output.push(buildClusterSummaryItem(grp, hourPx));
+    } else {
+      const bundle = buildClusterSummaryItem(crowded, hourPx);
+      const combined = longSleeps.map((it) => ({ isCluster: false, ...it })).concat([bundle]);
+      combined.sort((a, b) => (a.topPx !== b.topPx ? a.topPx - b.topPx : b.heightPx - a.heightPx));
+
+      const colEnds = [];
+      for (let i = 0; i < combined.length; i += 1) {
+        const it = combined[i];
+        let placed = -1;
+        for (let k = 0; k < colEnds.length; k += 1) {
+          if (it.topPx >= colEnds[k] + 2) {
+            placed = k;
+            colEnds[k] = it.bottomPx;
+            break;
+          }
+        }
+        if (placed === -1) {
+          placed = colEnds.length;
+          colEnds.push(it.bottomPx);
+        }
+        it.colIndex = placed;
+      }
+      const finalCols = Math.max(1, colEnds.length);
+      for (let i = 0; i < combined.length; i += 1) {
+        combined[i].colCount = finalCols;
+        output.push(combined[i]);
+      }
+    }
+  }
+
+  return output;
+}
+
+function openClusterModal(clusterItem) {
+  const listWrap = el('div', { class: 'history-list' });
+
+  clusterItem.items.forEach((it) => {
+    const ev = it.ev;
+    const r = ev.record;
+    const cardCls = 'record-card' + (r.category !== 'feed' ? (' cat-' + r.category) : '');
+
+    const card = el('article', {
+      class: cardCls,
+      style: 'cursor:pointer;',
+      onClick: async () => {
+        await ctx.closeDynamicModal();
+        ctx.openEditModal({ record: r });
+      }
+    }, [
+      el('div', { class: 'record-main' }, [
+        el('div', { class: 'record-top' }, [
+          el('span', { class: 'record-time', text: ev.timeLabel }),
+          el('span', { class: 'record-primary', text: ev.shortText })
+        ]),
+        r.note ? el('p', { class: 'record-note', text: r.note }) : null
+      ]),
+      el('div', { class: 'record-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'btn-row-action',
+          text: '編輯',
+          onClick: async (e) => {
+            e.stopPropagation();
+            await ctx.closeDynamicModal();
+            ctx.openEditModal({ record: r });
+          }
+        })
+      ])
+    ]);
+    listWrap.appendChild(card);
+  });
+
+  const content = el('div', { class: 'sub-block-stack' }, [
+    el('p', {
+      class: 'helper-text',
+      text: '此時間段共有 ' + clusterItem.items.length + ' 筆重疊活動，點擊任何一項即可直接修改或刪除：'
+    }),
+    listWrap
+  ]);
+
+  ctx.openDynamicModal({
+    title: '🕒 ' + clusterItem.timeRange + ' 活動清單 (' + clusterItem.items.length + ' 項)',
+    content
+  });
+}
+
+/* ==========================================================================
+   Offline PNG Export (Synchronized with Option A Readable Layout)
+   ========================================================================== */
 
 function generateTimelinePng(tlData, dateKey) {
   const hourH = 42;
@@ -82,25 +346,34 @@ function generateTimelinePng(tlData, dateKey) {
   const colors = {
     sleep_night: { bg: '#4a5d9e', border: '#24305c', text: '#ffffff' },
     sleep_nap: { bg: '#6780c7', border: '#32427a', text: '#ffffff' },
-    feed: { bg: '#fde8d8', border: '#c9622e', text: '#2a1f1a' },
-    diaper: { bg: '#e1f3f0', border: '#248277', text: '#2a1f1a' },
-    health: { bg: '#fceaf0', border: '#b34b6b', text: '#2a1f1a' },
-    more: { bg: '#f2eaf9', border: '#7d569e', text: '#2a1f1a' }
+    feed: { bg: '#fde8d8', border: '#b34d1c', text: '#2a1f1a' },
+    diaper: { bg: '#e1f3f0', border: '#1c7066', text: '#2a1f1a' },
+    health: { bg: '#fceaf0', border: '#a83c5d', text: '#2a1f1a' },
+    more: { bg: '#f2eaf9', border: '#6f498f', text: '#2a1f1a' },
+    cluster: { bg: '#fdf1e6', border: '#b34d1c', text: '#2a1f1a' }
   };
 
-  const laidOut = ctx.utils.layoutTimelineEvents(tlData.events, hourH);
+  const laidOut = buildReadableTimelineItems(tlData.events, hourH);
   for (let i = 0; i < laidOut.length; i += 1) {
     const item = laidOut[i];
-    const ev = item.ev;
     const colW = laneW / item.colCount;
     const x = leftMargin + 4 + item.colIndex * colW;
     const w = Math.max(40, colW - 8);
     const y = headerH + item.topPx;
     const h = item.heightPx;
 
-    const pal = ev.isSleep
-      ? (ev.sleepKind === 'night' ? colors.sleep_night : colors.sleep_nap)
-      : (colors[ev.record.category] || colors.more);
+    let pal;
+    let labelText;
+    if (item.isCluster) {
+      pal = colors.cluster;
+      labelText = item.summaryText;
+    } else {
+      const ev = item.ev;
+      pal = ev.isSleep
+        ? (ev.sleepKind === 'night' ? colors.sleep_night : colors.sleep_nap)
+        : (colors[ev.record.category] || colors.more);
+      labelText = item.colCount === 1 ? formatFullWidthTitle(ev) : formatTwoColTitle(ev);
+    }
 
     c.fillStyle = pal.bg;
     c.fillRect(x, y, w, h);
@@ -113,12 +386,16 @@ function generateTimelinePng(tlData, dateKey) {
     c.clip();
     c.fillStyle = pal.text;
     c.font = 'bold 12px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-    c.fillText(ev.timeLabel + '  ' + ev.shortText, x + 10, y + 16);
+    c.fillText(labelText, x + 10, y + 17);
     c.restore();
   }
 
   return canvas.toDataURL('image/png');
 }
+
+/* ==========================================================================
+   Main Timeline Render
+   ========================================================================== */
 
 function render() {
   if (!rootEl || !ctx) return;
@@ -257,7 +534,7 @@ function render() {
   const gridCard = el('div', { class: 'tl-grid-card' }, [
     el('div', { class: 'tl-col-head' }, [
       el('span', { text: '時間' }),
-      el('span', { text: '全日活動（點擊任何方塊可直接編輯・無重疊佔全闊）' })
+      el('span', { text: '全日活動（內容行先・3項重疊自動合併點開編輯）' })
     ])
   ]);
 
@@ -284,27 +561,50 @@ function render() {
   }
 
   const lane = el('div', { class: 'tl-unified-lane' });
-  const laidOut = ctx.utils.layoutTimelineEvents(tl.events, HOUR_PX);
+  const laidOut = buildReadableTimelineItems(tl.events, HOUR_PX);
 
   for (let i = 0; i < laidOut.length; i += 1) {
     const item = laidOut[i];
-    const ev = item.ev;
     const pctW = 100 / item.colCount;
     const pctLeft = item.colIndex * pctW;
+    const basePosStyle =
+      'top:' + item.topPx + 'px;' +
+      'height:' + item.heightPx + 'px;' +
+      'left:calc(' + pctLeft.toFixed(2) + '% + 2px);' +
+      'width:calc(' + pctW.toFixed(2) + '% - 4px);';
 
+    if (item.isCluster) {
+      const clusterPill = el('button', {
+        type: 'button',
+        class: 'tl-event-pill',
+        style: basePosStyle + 'background:var(--surface-alt);border-color:var(--milk);border-left-width:4px;z-index:3;',
+        'aria-label': '展開查看 ' + item.timeRange + ' 共 ' + item.items.length + ' 項活動',
+        onClick: () => openClusterModal(item)
+      }, [
+        el('span', { class: 'tl-ev-title', text: item.summaryText }),
+        item.heightPx >= 38
+          ? el('span', { class: 'tl-ev-sub', text: '點擊展開呢 ' + item.items.length + ' 筆記錄逐項編輯 ›' })
+          : null
+      ]);
+      lane.appendChild(clusterPill);
+      continue;
+    }
+
+    const ev = item.ev;
     let cls = 'tl-event-pill';
     if (ev.hasDuration) cls += ' has-duration';
     if (ev.isSleep) cls += ' cat-sleep' + (ev.sleepKind === 'night' ? ' sleep-night' : '');
     else if (ev.record.category !== 'feed') cls += ' cat-' + ev.record.category;
 
+    const titleText = item.colCount === 1 ? formatFullWidthTitle(ev) : formatTwoColTitle(ev);
     const pill = el('button', {
       type: 'button',
       class: cls,
-      style: 'top:' + item.topPx + 'px;height:' + item.heightPx + 'px;left:calc(' + pctLeft.toFixed(2) + '% + 2px);width:calc(' + pctW.toFixed(2) + '% - 4px);',
+      style: basePosStyle,
       'aria-label': '編輯 ' + ev.timeLabel + ' ' + ev.shortText,
       onClick: () => ctx.openEditModal({ record: ev.record })
     }, [
-      el('span', { class: 'tl-ev-title', text: ev.timeLabel + ' · ' + ev.shortText }),
+      el('span', { class: 'tl-ev-title', text: titleText }),
       item.heightPx >= 38 && ev.record.note ? el('span', { class: 'tl-ev-sub', text: ev.record.note }) : null
     ]);
     lane.appendChild(pill);
