@@ -1,19 +1,16 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — modules/mod-timeline.js（分頁 2：24H 時間線雙模式試用版）
-   提供頂部即時切換，只需上傳本檔即可喺手機親身比較兩個方案：
-   1. 方案 B（expand）：每小時自動垂直撐高，所有活動 100% 全闊逐行排開、0 省略號，左欄保留睡眠色帶
-   2. 方案 C（tall）  ：加長 24H 真實比例（每小時 108px＋半小時參考線），撞時間全闊自動向下順延唔切幼條
-   兩個模式均支援點擊直接編輯，並同步套用於離線 PNG 圖片匯出。
+   BB成長記錄表 v1.2 — modules/mod-timeline.js（分頁 2：24H 時間線・方案 B 定案版）
+   1. 定案採用方案 B：每小時自動垂直撐高、活動 100% 全闊逐行排開、0 省略號，左欄保留睡眠色帶
+   2. 頂部固定（日期切換列＋全日總計＋匯出圖片＋圖例），只有下方 24H 時間線列表獨立滾動
+   3. 編輯記錄或背景同步後自動保持原本滾動位置，唔會無故彈返上 00:00
+   4. 離線 PNG 圖片匯出完全同步方案 B 清晰排版
    ========================================================================== */
 
 let ctx = null;
 let rootEl = null;
 let selectedDateKey = '';
 let pngPreviewUrl = '';
-let viewMode = 'expand'; // 'expand' (方案B 自動撐高) | 'tall' (方案C 加長24H比例)
-
-const VIEW_MODE_STATE_KEY = 'timeline_view_mode_v1';
-const TALL_HOUR_PX = 108; // 24h * 108px = 2592px (~2.5x taller than 44px)
+let savedScrollTop = 0;
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -44,7 +41,6 @@ function getEventIcon(ev) {
 function formatReadableText(ev) {
   if (!ev || !ev.record) return '';
   const r = ev.record;
-  // Avoid duplicating emoji when `more` shortText already starts with subEmoji
   if (r.category === 'more') return ev.shortText;
   return getEventIcon(ev) + ' ' + ev.shortText;
 }
@@ -58,8 +54,7 @@ function getCategoryStyleTokens(ev) {
     return {
       bg: 'var(--sleep-soft)',
       border: ev.sleepKind === 'night' ? 'var(--sleep)' : 'var(--sleep-day)',
-      text: 'var(--text)',
-      solid: ev.sleepKind === 'night' ? 'var(--sleep)' : 'var(--sleep-day)'
+      text: 'var(--text)'
     };
   }
   if (r.category === 'feed') {
@@ -75,7 +70,7 @@ function getCategoryStyleTokens(ev) {
 }
 
 /* ==========================================================================
-   Option B Data Prep: Hourly Auto-Expanding Full-Width Rows
+   Hourly Buckets Data Prep (Option B: Auto-Expanding Full-Width Rows)
    ========================================================================== */
 
 function buildHourlyBuckets(tl) {
@@ -88,7 +83,6 @@ function buildHourlyBuckets(tl) {
     });
   }
 
-  // Mark which hours are covered by sleep segments (for left sleep ribbon + continuation hint)
   const sleepSegs = Array.isArray(tl.sleepSegments) ? tl.sleepSegments : [];
   for (let i = 0; i < sleepSegs.length; i += 1) {
     const seg = sleepSegs[i];
@@ -99,7 +93,6 @@ function buildHourlyBuckets(tl) {
     }
   }
 
-  // Place every event into its starting hour bucket
   const events = Array.isArray(tl.events) ? tl.events : [];
   for (let i = 0; i < events.length; i += 1) {
     const ev = events[i];
@@ -118,72 +111,6 @@ function buildHourlyBuckets(tl) {
 }
 
 /* ==========================================================================
-   Option C Data Prep: Tall 24H Proportional + Full-Width Anti-Collision Cascade
-   ========================================================================== */
-
-function buildTallProportionalLayout(events, hourPx) {
-  const sleepItems = [];
-  const activityItems = [];
-  const minCanvasH = 24 * hourPx;
-  let maxBottomPx = minCanvasH;
-
-  const list = Array.isArray(events) ? events : [];
-  for (let i = 0; i < list.length; i += 1) {
-    const ev = list[i];
-    if (ev.isSleep) {
-      const topPx = Math.round(ev.startHour * hourPx);
-      const heightPx = Math.max(30, Math.round((ev.endHour - ev.startHour) * hourPx));
-      sleepItems.push({
-        ev,
-        topPx,
-        heightPx,
-        bottomPx: topPx + heightPx
-      });
-      if (topPx + heightPx > maxBottomPx) maxBottomPx = topPx + heightPx;
-    } else {
-      const idealTop = Math.round(ev.startHour * hourPx);
-      const exactH = ev.hasDuration ? Math.round((ev.endHour - ev.startHour) * hourPx) : 0;
-      const baseH = ev.record && ev.record.note ? 44 : 30;
-      const heightPx = Math.max(baseH, exactH);
-      activityItems.push({
-        ev,
-        idealTop,
-        topPx: idealTop,
-        heightPx,
-        bottomPx: idealTop + heightPx,
-        wasNudged: false
-      });
-    }
-  }
-
-  // Cascade overlapping non-sleep activities cleanly downward at 100% full width (zero skinny columns)
-  activityItems.sort((a, b) => {
-    if (a.idealTop !== b.idealTop) return a.idealTop - b.idealTop;
-    return (a.ev.record.timestamp || 0) - (b.ev.record.timestamp || 0);
-  });
-
-  let cursorBottom = -10;
-  for (let i = 0; i < activityItems.length; i += 1) {
-    const it = activityItems[i];
-    if (it.idealTop < cursorBottom + 4) {
-      it.topPx = cursorBottom + 4;
-      it.wasNudged = true;
-    } else {
-      it.topPx = it.idealTop;
-    }
-    it.bottomPx = it.topPx + it.heightPx;
-    cursorBottom = it.bottomPx;
-    if (it.bottomPx + 8 > maxBottomPx) maxBottomPx = it.bottomPx + 8;
-  }
-
-  return {
-    sleepItems,
-    activityItems,
-    canvasHeightPx: maxBottomPx
-  };
-}
-
-/* ==========================================================================
    Option B Renderer: Auto-Expanding Hourly Full-Width Schedule
    ========================================================================== */
 
@@ -193,7 +120,6 @@ function renderOptionBExpand(tl, isToday) {
   const nowHour = now.getHours();
   const nowMinStr = ctx.utils.formatTimeHM(now.getTime());
 
-  // Build map from recordId -> record for clicking continuation sleep strips
   const sleepRecordById = new Map();
   (tl.events || []).forEach((ev) => {
     if (ev.isSleep && ev.record && ev.record.id) {
@@ -204,7 +130,7 @@ function renderOptionBExpand(tl, isToday) {
   const gridCard = el('div', { class: 'tl-grid-card' }, [
     el('div', { class: 'tl-col-head' }, [
       el('span', { text: '時間' }),
-      el('span', { text: '方案B：每小時自動撐高（全闊逐行・點任何項目直接編輯）' })
+      el('span', { text: '全日活動（點擊任何項目直接編輯）' })
     ])
   ]);
 
@@ -219,7 +145,6 @@ function renderOptionBExpand(tl, isToday) {
       ? 'none'
       : (h % 3 === 0 ? '1.5px solid var(--border)' : '1px solid var(--border)');
 
-    // Left time cell with continuous vertical sleep ribbon
     const ribbonColor = hasSleep
       ? (isNightSleep ? 'var(--sleep)' : 'var(--sleep-day)')
       : 'transparent';
@@ -243,7 +168,6 @@ function renderOptionBExpand(tl, isToday) {
       }) : null
     ]);
 
-    // Right auto-expanding events column
     const rightCell = el('div', {
       style:
         'flex:1;min-width:0;padding:' + (b.events.length > 0 ? '6px 8px' : '4px 8px') + ';' +
@@ -256,7 +180,7 @@ function renderOptionBExpand(tl, isToday) {
       if (hasSleep) {
         const seg = b.sleepBands[0];
         const linkedSleepRec = sleepRecordById.get(seg.recordId) || null;
-        const contBtn = el('button', {
+        rightCell.appendChild(el('button', {
           type: 'button',
           style:
             'width:100%;border:1px dashed ' + (isNightSleep ? 'var(--sleep)' : 'var(--sleep-day)') + ';' +
@@ -266,8 +190,7 @@ function renderOptionBExpand(tl, isToday) {
           onClick: () => {
             if (linkedSleepRec) ctx.openEditModal({ record: linkedSleepRec });
           }
-        });
-        rightCell.appendChild(contBtn);
+        }));
       } else if (isNowRow) {
         rightCell.appendChild(el('span', {
           style: 'font-size:0.72rem;font-weight:800;color:var(--danger);',
@@ -278,7 +201,7 @@ function renderOptionBExpand(tl, isToday) {
       for (let i = 0; i < b.events.length; i += 1) {
         const ev = b.events[i];
         const tok = getCategoryStyleTokens(ev);
-        const cardBtn = el('button', {
+        rightCell.appendChild(el('button', {
           type: 'button',
           'aria-label': '編輯 ' + ev.timeLabel + ' ' + ev.shortText,
           style:
@@ -303,8 +226,7 @@ function renderOptionBExpand(tl, isToday) {
             style: 'font-size:0.74rem;color:var(--text-muted);overflow-wrap:anywhere;',
             text: '備註：' + ev.record.note
           }) : null
-        ]);
-        rightCell.appendChild(cardBtn);
+        ]));
       }
     }
 
@@ -318,154 +240,7 @@ function renderOptionBExpand(tl, isToday) {
 }
 
 /* ==========================================================================
-   Option C Renderer: Tall 24H Proportional Canvas + Full-Width Cascade
-   ========================================================================== */
-
-function renderOptionCTall(tl, isToday) {
-  const layout = buildTallProportionalLayout(tl.events, TALL_HOUR_PX);
-
-  const gridCard = el('div', { class: 'tl-grid-card' }, [
-    el('div', { class: 'tl-col-head' }, [
-      el('span', { text: '時間' }),
-      el('span', { text: '方案C：加長 24H 比例（每小時拉長 2.5 倍・撞時間全闊順延）' })
-    ])
-  ]);
-
-  const canvas = el('div', {
-    class: 'tl-canvas',
-    style: 'height:' + layout.canvasHeightPx + 'px;'
-  });
-
-  // Hour & Half-Hour Grid Lines
-  for (let h = 0; h < 24; h += 1) {
-    const top = h * TALL_HOUR_PX;
-    canvas.appendChild(el('div', {
-      class: 'tl-hour-row major',
-      style: 'top:' + top + 'px;'
-    }));
-    canvas.appendChild(el('span', {
-      class: 'tl-hour-label',
-      style: 'top:' + (top + 8) + 'px;',
-      text: ctx.utils.pad2(h) + ':00'
-    }));
-
-    // Subtle :30 half-hour guide line
-    const halfTop = top + Math.round(TALL_HOUR_PX / 2);
-    canvas.appendChild(el('div', {
-      class: 'tl-hour-row',
-      style: 'top:' + halfTop + 'px;border-top:1px dashed var(--border);background:transparent;opacity:0.65;'
-    }));
-    canvas.appendChild(el('span', {
-      class: 'tl-hour-label',
-      style: 'top:' + (halfTop + 6) + 'px;font-size:0.62rem;opacity:0.65;',
-      text: ctx.utils.pad2(h) + ':30'
-    }));
-  }
-
-  // Now line if viewing today
-  if (isToday) {
-    const now = new Date();
-    const nowTop = Math.round((now.getHours() + now.getMinutes() / 60) * TALL_HOUR_PX);
-    canvas.appendChild(el('div', {
-      class: 'tl-now-line',
-      style: 'top:' + nowTop + 'px;z-index:5;',
-      'aria-hidden': 'true'
-    }));
-  }
-
-  const lane = el('div', { class: 'tl-unified-lane' });
-
-  // Layer 1: Proportional Sleep Bands (full width, calm tinted background)
-  for (let i = 0; i < layout.sleepItems.length; i += 1) {
-    const item = layout.sleepItems[i];
-    const ev = item.ev;
-    const tok = getCategoryStyleTokens(ev);
-    const pill = el('button', {
-      type: 'button',
-      class: 'tl-event-pill',
-      'aria-label': '編輯 ' + ev.timeLabel + ' ' + ev.shortText,
-      style:
-        'top:' + item.topPx + 'px;height:' + item.heightPx + 'px;' +
-        'left:2px;width:calc(100% - 4px);z-index:1;' +
-        'justify-content:flex-start;padding:5px 8px;' +
-        'background:' + tok.bg + ';border:1.5px solid ' + tok.border + ';border-left:6px solid ' + tok.border + ';' +
-        'color:' + tok.text + ';',
-      onClick: () => ctx.openEditModal({ record: ev.record })
-    }, [
-      el('span', {
-        style: 'font-size:0.8rem;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
-        text: formatReadableText(ev) + ' · ' + ev.timeLabel
-      }),
-      item.heightPx >= 48 && ev.record && ev.record.note ? el('span', {
-        class: 'tl-ev-sub',
-        text: ev.record.note
-      }) : null
-    ]);
-    lane.appendChild(pill);
-  }
-
-  // Layer 2: Non-Sleep Activities (100% full width, auto-cascaded downward on collision)
-  for (let i = 0; i < layout.activityItems.length; i += 1) {
-    const item = layout.activityItems[i];
-    const ev = item.ev;
-    const tok = getCategoryStyleTokens(ev);
-
-    // Check if this activity sits visually over a sleep band -> inset left slightly so sleep band remains visible
-    const overlapsSleep = layout.sleepItems.some((sl) => item.topPx < sl.bottomPx && item.bottomPx > sl.topPx);
-    const leftOffset = overlapsSleep ? '12px' : '4px';
-    const widthCalc = overlapsSleep ? 'calc(100% - 16px)' : 'calc(100% - 8px)';
-
-    // Draw small anchor dot on left border if nudged slightly downward from exact time
-    if (item.wasNudged) {
-      lane.appendChild(el('span', {
-        'aria-hidden': 'true',
-        style:
-          'position:absolute;left:-4px;top:' + Math.max(0, item.idealTop - 3) + 'px;' +
-          'width:7px;height:7px;border-radius:50%;background:' + tok.border + ';z-index:3;pointer-events:none;'
-      }));
-    }
-
-    const pill = el('button', {
-      type: 'button',
-      class: 'tl-event-pill',
-      'aria-label': '編輯 ' + ev.timeLabel + ' ' + ev.shortText,
-      style:
-        'top:' + item.topPx + 'px;min-height:' + item.heightPx + 'px;height:' + item.heightPx + 'px;' +
-        'left:' + leftOffset + ';width:' + widthCalc + ';z-index:3;' +
-        'padding:4px 9px;background:' + tok.bg + ';' +
-        'border:1.5px solid ' + tok.border + ';border-left:5px solid ' + tok.border + ';' +
-        'color:' + tok.text + ';box-shadow:var(--shadow-sm);',
-      onClick: () => ctx.openEditModal({ record: ev.record })
-    }, [
-      el('div', {
-        style: 'display:flex;align-items:baseline;gap:6px;min-width:0;'
-      }, [
-        el('span', {
-          style: 'font-family:var(--font-mono);font-size:0.74rem;font-weight:900;color:var(--text-muted);flex-shrink:0;',
-          text: ev.timeLabel
-        }),
-        el('span', {
-          class: 'tl-ev-title',
-          style: 'font-size:0.8rem;font-weight:800;',
-          text: formatReadableText(ev)
-        })
-      ]),
-      ev.record && ev.record.note ? el('span', {
-        class: 'tl-ev-sub',
-        style: 'font-size:0.7rem;color:var(--text-muted);',
-        text: ev.record.note
-      }) : null
-    ]);
-    lane.appendChild(pill);
-  }
-
-  canvas.appendChild(lane);
-  gridCard.appendChild(canvas);
-  return gridCard;
-}
-
-/* ==========================================================================
-   Offline PNG Export (Matches Active View Mode: Option B or Option C)
+   Offline PNG Export (Option B Layout)
    ========================================================================== */
 
 function getCanvasPalette(ev) {
@@ -481,39 +256,27 @@ function getCanvasPalette(ev) {
   return { bg: '#f2eaf9', border: '#6f498f', text: '#2a1f1a' };
 }
 
-function generateTimelinePng(tlData, dateKey, mode) {
+function generateTimelinePng(tlData, dateKey) {
   const headerH = 94;
   const leftMargin = 66;
   const rightMargin = 20;
   const width = 760;
   const laneW = width - leftMargin - rightMargin;
 
+  const buckets = buildHourlyBuckets(tlData);
+  const hourlyRows = [];
+  let yCursor = headerH;
+  for (let h = 0; h < 24; h += 1) {
+    const b = buckets[h];
+    const count = b.events.length;
+    const rowH = count === 0 ? 30 : (14 + count * 34);
+    hourlyRows.push({ bucket: b, y: yCursor, h: rowH });
+    yCursor += rowH;
+  }
+  const totalHeight = yCursor + 28;
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
-  let totalHeight = 1200;
-
-  // Measure height according to active mode
-  let hourlyRows = null;
-  let tallLayout = null;
-  const pngTallHourH = 74;
-
-  if (mode === 'expand') {
-    const buckets = buildHourlyBuckets(tlData);
-    hourlyRows = [];
-    let yCursor = headerH;
-    for (let h = 0; h < 24; h += 1) {
-      const b = buckets[h];
-      const count = b.events.length;
-      const rowH = count === 0 ? 30 : (14 + count * 34);
-      hourlyRows.push({ bucket: b, y: yCursor, h: rowH });
-      yCursor += rowH;
-    }
-    totalHeight = yCursor + 28;
-  } else {
-    tallLayout = buildTallProportionalLayout(tlData.events, pngTallHourH);
-    totalHeight = headerH + tallLayout.canvasHeightPx + 32;
-  }
-
   canvas.height = totalHeight;
   const c = canvas.getContext('2d');
 
@@ -536,129 +299,82 @@ function generateTimelinePng(tlData, dateKey, mode) {
     64
   );
 
-  if (mode === 'expand' && hourlyRows) {
-    for (let h = 0; h < hourlyRows.length; h += 1) {
-      const row = hourlyRows[h];
-      const b = row.bucket;
-      const hasSleep = b.sleepBands.length > 0;
-      const isNight = hasSleep && b.sleepBands.some((seg) => seg.sleepKind === 'night');
+  for (let h = 0; h < hourlyRows.length; h += 1) {
+    const row = hourlyRows[h];
+    const b = row.bucket;
+    const hasSleep = b.sleepBands.length > 0;
+    const isNight = hasSleep && b.sleepBands.some((seg) => seg.sleepKind === 'night');
 
-      // Row divider
-      c.strokeStyle = h % 3 === 0 ? '#d8c3b2' : '#efe3d8';
-      c.lineWidth = h % 3 === 0 ? 1.5 : 1;
-      c.beginPath();
-      c.moveTo(16, row.y);
-      c.lineTo(width - rightMargin, row.y);
-      c.stroke();
-
-      // Left sleep ribbon
-      if (hasSleep) {
-        c.fillStyle = '#eaeefb';
-        c.fillRect(16, row.y, leftMargin - 20, row.h);
-        c.fillStyle = isNight ? '#445694' : '#5d76bf';
-        c.fillRect(leftMargin - 8, row.y, 4, row.h);
-      }
-
-      // Hour label
-      c.fillStyle = '#5c493f';
-      c.font = 'bold 12px ui-monospace, Menlo, monospace';
-      c.textAlign = 'right';
-      c.fillText(ctx.utils.pad2(h) + ':00', leftMargin - 12, row.y + 19);
-      c.textAlign = 'left';
-
-      if (b.events.length === 0 && hasSleep) {
-        const seg = b.sleepBands[0];
-        c.fillStyle = '#5c493f';
-        c.font = '12px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-        c.fillText((isNight ? '🌙' : '😴') + ' 續瞓中（' + seg.startLabel + '–' + seg.endLabel + '）', leftMargin + 8, row.y + 19);
-      } else {
-        for (let i = 0; i < b.events.length; i += 1) {
-          const ev = b.events[i];
-          const pal = getCanvasPalette(ev);
-          const x = leftMargin + 6;
-          const y = row.y + 7 + i * 34;
-          const w = laneW - 10;
-          const hBox = 28;
-
-          c.fillStyle = pal.bg;
-          c.fillRect(x, y, w, hBox);
-          c.fillStyle = pal.border;
-          c.fillRect(x, y, 5, hBox);
-
-          c.save();
-          c.beginPath();
-          c.rect(x + 8, y + 2, w - 12, hBox - 4);
-          c.clip();
-          c.fillStyle = pal.text;
-          c.font = 'bold 12.5px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-          const noteSuffix = ev.record && ev.record.note ? (' — ' + ev.record.note) : '';
-          c.fillText(ev.timeLabel + '  ' + formatReadableText(ev) + noteSuffix, x + 10, y + 18);
-          c.restore();
-        }
-      }
-    }
-  } else if (tallLayout) {
-    for (let h = 0; h <= 24; h += 1) {
-      const y = headerH + h * pngTallHourH;
-      c.strokeStyle = h % 3 === 0 ? '#d8c3b2' : '#efe3d8';
-      c.lineWidth = h % 3 === 0 ? 1.5 : 1;
-      c.beginPath();
-      c.moveTo(leftMargin, y);
-      c.lineTo(width - rightMargin, y);
-      c.stroke();
-
-      if (h < 24) {
-        c.fillStyle = '#5c493f';
-        c.font = 'bold 12px ui-monospace, Menlo, monospace';
-        c.textAlign = 'right';
-        c.fillText(ctx.utils.pad2(h) + ':00', leftMargin - 8, y + 12);
-        c.textAlign = 'left';
-      }
-    }
-
-    c.strokeStyle = '#c8ad98';
-    c.lineWidth = 2;
+    c.strokeStyle = h % 3 === 0 ? '#d8c3b2' : '#efe3d8';
+    c.lineWidth = h % 3 === 0 ? 1.5 : 1;
     c.beginPath();
-    c.moveTo(leftMargin, headerH);
-    c.lineTo(leftMargin, headerH + tallLayout.canvasHeightPx);
+    c.moveTo(16, row.y);
+    c.lineTo(width - rightMargin, row.y);
     c.stroke();
 
-    const drawBox = (item, insetLeft) => {
-      const ev = item.ev;
-      const pal = getCanvasPalette(ev);
-      const x = leftMargin + insetLeft;
-      const w = laneW - insetLeft - 6;
-      const y = headerH + item.topPx;
-      const hBox = item.heightPx;
+    if (hasSleep) {
+      c.fillStyle = '#eaeefb';
+      c.fillRect(16, row.y, leftMargin - 20, row.h);
+      c.fillStyle = isNight ? '#445694' : '#5d76bf';
+      c.fillRect(leftMargin - 8, row.y, 4, row.h);
+    }
 
-      c.fillStyle = pal.bg;
-      c.fillRect(x, y, w, hBox);
-      c.fillStyle = pal.border;
-      c.fillRect(x, y, 5, hBox);
+    c.fillStyle = '#5c493f';
+    c.font = 'bold 12px ui-monospace, Menlo, monospace';
+    c.textAlign = 'right';
+    c.fillText(ctx.utils.pad2(h) + ':00', leftMargin - 12, row.y + 19);
+    c.textAlign = 'left';
 
-      c.save();
-      c.beginPath();
-      c.rect(x + 8, y + 2, w - 12, hBox - 4);
-      c.clip();
-      c.fillStyle = pal.text;
-      c.font = 'bold 12px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-      c.fillText(ev.timeLabel + '  ' + formatReadableText(ev), x + 10, y + 19);
-      c.restore();
-    };
+    if (b.events.length === 0 && hasSleep) {
+      const seg = b.sleepBands[0];
+      c.fillStyle = '#5c493f';
+      c.font = '12px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+      c.fillText((isNight ? '🌙' : '😴') + ' 續瞓中（' + seg.startLabel + '–' + seg.endLabel + '）', leftMargin + 8, row.y + 19);
+    } else {
+      for (let i = 0; i < b.events.length; i += 1) {
+        const ev = b.events[i];
+        const pal = getCanvasPalette(ev);
+        const x = leftMargin + 6;
+        const y = row.y + 7 + i * 34;
+        const w = laneW - 10;
+        const hBox = 28;
 
-    tallLayout.sleepItems.forEach((it) => drawBox(it, 4));
-    tallLayout.activityItems.forEach((it) => drawBox(it, 10));
+        c.fillStyle = pal.bg;
+        c.fillRect(x, y, w, hBox);
+        c.fillStyle = pal.border;
+        c.fillRect(x, y, 5, hBox);
+
+        c.save();
+        c.beginPath();
+        c.rect(x + 8, y + 2, w - 12, hBox - 4);
+        c.clip();
+        c.fillStyle = pal.text;
+        c.font = 'bold 12.5px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+        const noteSuffix = ev.record && ev.record.note ? (' — ' + ev.record.note) : '';
+        c.fillText(ev.timeLabel + '  ' + formatReadableText(ev) + noteSuffix, x + 10, y + 18);
+        c.restore();
+      }
+    }
   }
 
   return canvas.toDataURL('image/png');
 }
 
 /* ==========================================================================
-   Main Timeline Render
+   Main Timeline Render (Fixed Top Controls + Independently Scrollable List)
    ========================================================================== */
 
-function render() {
+function captureScrollPos() {
+  if (!rootEl) return;
+  const scroller = rootEl.querySelector('.panel-scroll-body');
+  if (scroller) savedScrollTop = scroller.scrollTop;
+}
+
+function render(preserveScroll = false) {
   if (!rootEl || !ctx) return;
+  if (preserveScroll) captureScrollPos();
+  else savedScrollTop = 0;
+
   clear(rootEl);
 
   const { records } = ctx.getState();
@@ -671,9 +387,9 @@ function render() {
   const nightH = Math.round((s.nightSleepSec / 3600) * 10) / 10;
   const dayH = Math.round((s.daySleepSec / 3600) * 10) / 10;
 
-  const panel = el('section', { class: 'tab-panel' });
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 
-  // Unified Date Picker
+  // Fixed Top: Date Nav + Summary + Legend (Always pinned so user can switch days anytime)
   const datePicker = ctx.utils.createUnifiedDateInput({
     id: 'input-tl-date',
     value: selectedDateKey,
@@ -683,13 +399,12 @@ function render() {
         selectedDateKey = nextVal;
         ctx.setSelectedDateKey(selectedDateKey);
         pngPreviewUrl = '';
-        render();
+        render(false);
       }
     }
   });
 
-  // Date nav
-  panel.appendChild(el('div', { class: 'date-nav-card' }, [
+  const dateNavCard = el('div', { class: 'date-nav-card' }, [
     el('button', {
       type: 'button',
       class: 'btn-mini',
@@ -699,7 +414,7 @@ function render() {
         selectedDateKey = ctx.utils.shiftDateKey(selectedDateKey, -1);
         ctx.setSelectedDateKey(selectedDateKey);
         pngPreviewUrl = '';
-        render();
+        render(false);
       }
     }),
     el('div', { class: 'date-picker-wrap' }, [
@@ -714,7 +429,7 @@ function render() {
         selectedDateKey = todayKey;
         ctx.setSelectedDateKey(selectedDateKey);
         pngPreviewUrl = '';
-        render();
+        render(false);
       }
     }),
     el('button', {
@@ -726,17 +441,16 @@ function render() {
         selectedDateKey = ctx.utils.shiftDateKey(selectedDateKey, 1);
         ctx.setSelectedDateKey(selectedDateKey);
         pngPreviewUrl = '';
-        render();
+        render(false);
       }
     })
-  ]));
+  ]);
 
-  // Summary card + PNG Export
   const line2Parts = ['換片 ' + s.wetCount + '尿 ' + s.dirtyCount + '屎'];
   if (s.latestTempC != null) line2Parts.push('體溫 ' + s.latestTempC + '°C');
   if (s.latestWeightKg != null) line2Parts.push('體重 ' + s.latestWeightKg + 'kg');
 
-  panel.appendChild(el('div', { class: 'tl-summary-card' }, [
+  const summaryCard = el('div', { class: 'tl-summary-card' }, [
     el('div', { class: 'tl-summary-text' }, [
       el('strong', { text: '全日總計：奶 ' + s.totalMilkMl + 'ml (' + s.feedCount + '次) · 瞓 ' + totalSleepH + 'h (夜' + nightH + '/日' + dayH + ')' }),
       el('span', { text: line2Parts.join(' · ') })
@@ -746,53 +460,42 @@ function render() {
       class: 'btn-mini btn-solid-accent',
       text: '🖼️ 匯出圖片',
       onClick: () => {
-        pngPreviewUrl = generateTimelinePng(tl, selectedDateKey, viewMode);
-        render();
+        pngPreviewUrl = generateTimelinePng(tl, selectedDateKey);
+        render(false);
         ctx.toast('🖼️ 已離線生成當日 24H 時間表圖片');
       }
     })
+  ]);
+
+  const legendEl = el('div', { class: 'tl-legend', 'aria-label': '時間線圖例' }, [
+    ['dot-sleep', '瞓覺色帶'],
+    ['dot-milk', '食奶'],
+    ['dot-diaper', '換片'],
+    ['dot-health', '體溫/生長'],
+    ['dot-more', '更多']
+  ].map(([dotCls, lbl]) => el('span', { class: 'legend-item' }, [
+    el('span', { class: 'legend-dot ' + dotCls, 'aria-hidden': 'true' }),
+    lbl
+  ])));
+
+  panel.appendChild(el('div', { class: 'panel-fixed-top' }, [
+    dateNavCard,
+    summaryCard,
+    legendEl
   ]));
 
-  // Instant Mode Switcher: Option B (Auto-Expand) vs Option C (Tall 24H Proportional)
-  panel.appendChild(el('div', { class: 'source-switch-bar', role: 'group', 'aria-label': '切換時間線排版模式' }, [
-    el('button', {
-      type: 'button',
-      class: 'source-switch-btn',
-      'aria-pressed': String(viewMode === 'expand'),
-      text: '📋 方案B：自動撐高',
-      onClick: () => {
-        if (viewMode === 'expand') return;
-        viewMode = 'expand';
-        pngPreviewUrl = '';
-        ctx.db.setStateValue(VIEW_MODE_STATE_KEY, viewMode).catch(() => {});
-        render();
-      }
-    }),
-    el('button', {
-      type: 'button',
-      class: 'source-switch-btn',
-      'aria-pressed': String(viewMode === 'tall'),
-      text: '📏 方案C：加長24H比例',
-      onClick: () => {
-        if (viewMode === 'tall') return;
-        viewMode = 'tall';
-        pngPreviewUrl = '';
-        ctx.db.setStateValue(VIEW_MODE_STATE_KEY, viewMode).catch(() => {});
-        render();
-      }
-    })
-  ]));
+  // Independently Scrollable Body: PNG Preview (if generated) + 24H Schedule
+  const scrollBody = el('div', { class: 'panel-scroll-body' });
 
-  // PNG preview wrap (if generated)
   if (pngPreviewUrl) {
-    panel.appendChild(el('div', { class: 'png-preview-wrap' }, [
+    scrollBody.appendChild(el('div', { class: 'png-preview-wrap' }, [
       el('div', { class: 'png-actions' }, [
         el('strong', { text: '當日 24H 時間表圖片（離線生成）' }),
         el('button', {
           type: 'button',
           class: 'btn-mini',
           text: '✕ 關閉',
-          onClick: () => { pngPreviewUrl = ''; render(); }
+          onClick: () => { pngPreviewUrl = ''; render(true); }
         })
       ]),
       el('img', { src: pngPreviewUrl, alt: selectedDateKey + ' 24小時育兒時間表圖片' }),
@@ -808,49 +511,29 @@ function render() {
     ]));
   }
 
-  // Legend
-  panel.appendChild(el('div', { class: 'tl-legend', 'aria-label': '時間線圖例' }, [
-    ['dot-sleep', '瞓覺色帶'],
-    ['dot-milk', '食奶'],
-    ['dot-diaper', '換片'],
-    ['dot-health', '體溫/生長'],
-    ['dot-more', '更多']
-  ].map(([dotCls, lbl]) => el('span', { class: 'legend-item' }, [
-    el('span', { class: 'legend-dot ' + dotCls, 'aria-hidden': 'true' }),
-    lbl
-  ]))));
-
-  // Render active timeline layout mode
-  const isToday = selectedDateKey === todayKey;
-  if (viewMode === 'expand') {
-    panel.appendChild(renderOptionBExpand(tl, isToday));
-  } else {
-    panel.appendChild(renderOptionCTall(tl, isToday));
-  }
-
+  scrollBody.appendChild(renderOptionBExpand(tl, selectedDateKey === todayKey));
+  panel.appendChild(scrollBody);
   rootEl.appendChild(panel);
+
+  if (preserveScroll && savedScrollTop > 0) {
+    scrollBody.scrollTop = savedScrollTop;
+  }
 }
 
 export default {
-  async init(sharedCtx) {
+  init(sharedCtx) {
     ctx = sharedCtx;
     selectedDateKey = ctx.getState().selectedDateKey || ctx.utils.toLocalDateKey(Date.now());
-    try {
-      const savedMode = await ctx.db.getStateValue(VIEW_MODE_STATE_KEY, 'expand');
-      if (savedMode === 'expand' || savedMode === 'tall') {
-        viewMode = savedMode;
-      }
-    } catch (_) {}
   },
   mount(container) {
     rootEl = container;
     selectedDateKey = ctx.getState().selectedDateKey || selectedDateKey || ctx.utils.toLocalDateKey(Date.now());
-    render();
+    render(false);
   },
   unmount() {
     rootEl = null;
   },
   onDataChange() {
-    render();
+    render(true);
   }
 };

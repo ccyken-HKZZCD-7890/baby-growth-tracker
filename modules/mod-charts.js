@@ -1,6 +1,8 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
-   零外部套件，全部以原生 SVG DOM 安全繪製（奶量、夜/日睡眠、體溫、生長、換片）
+   BB成長記錄表 v1.2 — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
+   1. 頂部固定「最近 7 日／14 日／30 日」切換列，只有下方圖表卡片獨立滾動
+   2. 修正生長趨勢曲線切換「體重／身高／頭圍」彈返頂問題：改為原地局部更新 SVG，0 跳動
+   3. 切換統計天數或背景同步時亦自動保留當前滾動位置
    ========================================================================== */
 
 let ctx = null;
@@ -8,10 +10,12 @@ let rootEl = null;
 
 const local = {
   days: 7,
-  growthMetric: 'weightKg'
+  growthMetric: 'weightKg',
+  savedScrollTop: 0
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const GROWTH_UNITS = Object.freeze({ weightKg: 'kg', heightCm: 'cm', headCm: 'cm' });
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -30,6 +34,12 @@ function svgEl(tag, attrs, text) {
   return node;
 }
 
+function captureScrollPos() {
+  if (!rootEl) return;
+  const scroller = rootEl.querySelector('.panel-scroll-body');
+  if (scroller) local.savedScrollTop = scroller.scrollTop;
+}
+
 function buildMilkBarSvg(points) {
   const W = 360;
   const H = 156;
@@ -44,7 +54,6 @@ function buildMilkBarSvg(points) {
   const maxVal = Math.max(300, ...points.map((p) => p.value));
   const yMax = Math.ceil(maxVal / 100) * 100;
 
-  // Horizontal reference lines
   [0, 0.5, 1].forEach((ratio) => {
     const y = padT + plotH * (1 - ratio);
     svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
@@ -270,17 +279,20 @@ function buildLineChartSvg(points, opts) {
   return svg;
 }
 
-function render() {
+function render(preserveScroll = false) {
   if (!rootEl || !ctx) return;
+  if (preserveScroll) captureScrollPos();
+  else local.savedScrollTop = 0;
+
   clear(rootEl);
 
   const { records } = ctx.getState();
   const series = ctx.utils.computeChartSeries(records, local.days, Date.now());
 
-  const panel = el('section', { class: 'tab-panel' });
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 
-  // Range Switch
-  panel.appendChild(el('div', { class: 'chart-range-bar', role: 'group', 'aria-label': '圖表統計天數' }, [
+  // Fixed Top: 7 / 14 / 30 Days Switcher (Pinned while charts scroll below)
+  const rangeBar = el('div', { class: 'chart-range-bar', role: 'group', 'aria-label': '圖表統計天數' }, [
     [7, '最近 7 日'],
     [14, '最近 14 日'],
     [30, '最近 30 日']
@@ -289,9 +301,17 @@ function render() {
     class: 'chart-range-pill',
     'aria-pressed': String(local.days === d),
     text: lbl,
-    onClick: () => { local.days = d; render(); }
-  }))));
+    onClick: () => {
+      if (local.days === d) return;
+      local.days = d;
+      render(true);
+    }
+  })));
 
+  panel.appendChild(el('div', { class: 'panel-fixed-top' }, [rangeBar]));
+
+  // Independently Scrollable Charts Stack
+  const scrollBody = el('div', { class: 'panel-scroll-body' });
   const stack = el('div', { class: 'charts-stack' });
 
   // 1. Daily Milk
@@ -333,33 +353,55 @@ function render() {
     }))
   ]));
 
-  // 4. Growth Curve
-  const gPts = series.growth[local.growthMetric] || [];
-  const latestG = gPts.length > 0 ? gPts[gPts.length - 1] : null;
-  const gUnits = { weightKg: 'kg', heightCm: 'cm', headCm: 'cm' };
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '生長趨勢曲線' }),
-      el('span', {
-        class: 'chart-badge badge-diaper',
-        text: latestG ? ('最新：' + latestG.value + ' ' + gUnits[local.growthMetric]) : '未有記錄'
-      })
-    ]),
-    el('div', { class: 'growth-switch', role: 'group', 'aria-label': '切換生長指標' }, [
-      ['weightKg', '體重 (kg)'],
-      ['heightCm', '身高 (cm)'],
-      ['headCm', '頭圍 (cm)']
-    ].map(([mKey, lbl]) => el('button', {
+  // 4. Growth Curve (In-place metric switching -> ZERO scroll jump!)
+  const growthBadgeEl = el('span', { class: 'chart-badge badge-diaper', text: '未有記錄' });
+  const growthCanvasBoxEl = el('div', { class: 'chart-canvas-box' });
+  const growthMetricBtns = [];
+
+  function refreshGrowthCardInPlace() {
+    const gPts = series.growth[local.growthMetric] || [];
+    const latestG = gPts.length > 0 ? gPts[gPts.length - 1] : null;
+    growthBadgeEl.textContent = latestG ? ('最新：' + latestG.value + ' ' + GROWTH_UNITS[local.growthMetric]) : '未有記錄';
+    for (let i = 0; i < growthMetricBtns.length; i += 1) {
+      const item = growthMetricBtns[i];
+      item.btn.setAttribute('aria-pressed', String(local.growthMetric === item.key));
+    }
+    clear(growthCanvasBoxEl);
+    growthCanvasBoxEl.appendChild(buildLineChartSvg(gPts, {
+      color: 'var(--diaper)',
+      ariaLabel: '生長趨勢曲線圖'
+    }));
+  }
+
+  const growthSwitchEl = el('div', { class: 'growth-switch', role: 'group', 'aria-label': '切換生長指標' }, [
+    ['weightKg', '體重 (kg)'],
+    ['heightCm', '身高 (cm)'],
+    ['headCm', '頭圍 (cm)']
+  ].map(([mKey, lbl]) => {
+    const btn = el('button', {
       type: 'button',
       class: 'growth-metric-btn',
       'aria-pressed': String(local.growthMetric === mKey),
       text: lbl,
-      onClick: () => { local.growthMetric = mKey; render(); }
-    }))),
-    el('div', { class: 'chart-canvas-box' }, buildLineChartSvg(gPts, {
-      color: 'var(--diaper)',
-      ariaLabel: '生長趨勢曲線圖'
-    }))
+      onClick: () => {
+        if (local.growthMetric === mKey) return;
+        local.growthMetric = mKey;
+        refreshGrowthCardInPlace();
+      }
+    });
+    growthMetricBtns.push({ key: mKey, btn });
+    return btn;
+  }));
+
+  refreshGrowthCardInPlace();
+
+  stack.appendChild(el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '生長趨勢曲線' }),
+      growthBadgeEl
+    ]),
+    growthSwitchEl,
+    growthCanvasBoxEl
   ]));
 
   // 5. Diaper Stats
@@ -376,8 +418,13 @@ function render() {
     })
   ]));
 
-  panel.appendChild(stack);
+  scrollBody.appendChild(stack);
+  panel.appendChild(scrollBody);
   rootEl.appendChild(panel);
+
+  if (preserveScroll && local.savedScrollTop > 0) {
+    scrollBody.scrollTop = local.savedScrollTop;
+  }
 }
 
 export default {
@@ -386,12 +433,12 @@ export default {
   },
   mount(container) {
     rootEl = container;
-    render();
+    render(false);
   },
   unmount() {
     rootEl = null;
   },
   onDataChange() {
-    render();
+    render(true);
   }
 };
