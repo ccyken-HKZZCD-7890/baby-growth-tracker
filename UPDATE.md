@@ -8,24 +8,35 @@
 
 ---
 
-## v1.0（2026-12-02）— 正式版：全模組化動態懶加載、統一 IndexedDB 資料大腦與 Google Drive 熱冷分離
-- **精簡兩層模組化架構（零框架、零打包、GitHub Pages 原生支援）**：
-  - 轉為單一輕量外殼（`index.html` ＋ `core/app-shell.js`）配搭原生 ES Modules 動態 `import()` 懶加載；5 大分頁（`modules/mod-record.js`、`mod-timeline.js`、`mod-history.js`、`mod-charts.js`、`mod-growth.js`）完全隔離，撳分頁先載入、二次切換零閃屏秒開，跨分頁常駐計時條絕不中斷。
-  - 原 `v0.9` 獨立嘅 `growth.html` 正式無縫融入為底部第 5 分頁「🌱 成長」。
-  - `sw.js` 升至 `baby-tracker-shell-v1.0`，安裝時預快取全部 `core/` 與 `modules/` 檔案，確保飛機模式首次點入未開過嘅分頁一樣順利載入。
-- **全面統一 `IndexedDB` 資料大腦（`core/db.js`，資料庫 `baby-tracker-unified.v1`）**：
-  - 徹底告別 5MB `localStorage` 容量限制與容量預警，將日常熱記錄、成長檔案、共用狀態、離線佇列、相片快取及歷史月度快取全面收歸單一 IndexedDB。
-  - 內置由 `v0.9`（`localStorage` ＋ 舊版 `growth.v1` ＋ 舊版 `photos.v1`）**自動無損過戶機制**，升級免手動匯入。
-- **零本機備份檔＋Google Drive 雙雲端熱冷分離（免重授權・免改網址・家人手機免重連）**：
-  - `server/Code.gs` 嚴格沿用現有 `SpreadsheetApp` 與 `DriveApp` 權限，新增自動建立 Google Drive **`BB成長記錄_雲端資料庫`** 資料夾，支援：
+## v1.0（2026-12-02）— 正式版：全模組化動態懶加載、統一 IndexedDB 資料大腦、成長雙向連動與 Google Drive 熱冷分離
+
+* **精簡兩層模組化架構（零框架、零打包、GitHub Pages 原生支援）**：
+  * 升級為單一輕量外殼（`index.html` ＋ `core/app-shell.js`）配搭原生 ES Modules 動態 `import()` 懶加載；各分頁與成長檔案獨立成模組（`modules/mod-record.js`、`mod-timeline.js`、`mod-history.js`、`mod-charts.js`、`mod-growth.js`、`mod-more.js`），撳到先載入、二次切換零閃屏秒開，跨分頁常駐計時條絕不中斷。
+  * 底部第 5 分頁定為預留擴充區 **`⋯ 更多`**（`modules/mod-more.js`），目前保持純淨預留、無任何連結，方便日後加裝全新獨立模組。
+  * `sw.js` 升至 `baby-tracker-shell-v1.0-r2`，安裝時預快取全部 `core/` 與 `modules/` 檔案，確保飛機模式首次點入未開過嘅分頁一樣順利載入。
+
+* **合併重複入口、完整還原加固試食並打通成長↔時間線雙向連動**：
+  * 快記「更多」移除獨立「前往成長檔案」橫幅，將原本「打針」與「加固」合併為單一綠色高亮按鈕 **`🌱 打針／加固`**，一撳直達成長檔案零重複。
+  * `modules/mod-growth.js` 完整還原 `v0.9` 加固試食全部功能：12 種快捷食材（自動提示常見致敏原）、6 種質地份量組合標籤、7 大常見致敏原、試食第 N 日（3 日敏感測試＋一撳 `+1日`）、4 格進度統計卡、4 向狀態篩選，以及日期與時間欄位。
+  * 新增確定性連動橋接（`buildLinkedRecordFromGrowth`）：成長檔案內所有 **香港疫苗**、**發展里程碑** 及 **加固試食** 於新增、修改、取消或刪除時，會自動同步寫入或更新對應日常記錄（`gr_rec_<growthId>`），即時顯示於 **24H 時間線** 與 **過往清單**；由時間線／過往清單修改日期時間或備註亦會反向同步回成長檔案。
+
+* **全面統一 `IndexedDB` 資料大腦（`core/db.js`，資料庫 `baby-tracker-unified.v1`）**：
+  * 徹底告別 5MB `localStorage` 容量限制與容量預警，將日常熱記錄、成長檔案、共用狀態、離線佇列、相片快取及歷史月度快取全面收歸單一 IndexedDB。
+  * 內置由 `v0.9`（`localStorage` ＋ 舊版 `growth.v1` ＋ 舊版 `photos.v1`）**自動無損過戶機制**，升級免手動匯入。
+
+* **零本機備份檔＋Google Drive 雙雲端熱冷分離（免重授權・免改網址・家人手機免重連）**：
+  * `server/Code.gs` 嚴格沿用現有 `SpreadsheetApp` 與 `DriveApp` 權限，新增自動建立 Google Drive **`BB成長記錄_雲端資料庫`** 資料夾，支援：
     1. **月度冷封存（60 / 180 / 365 日可選）**：自動將舊記錄按月寫入 `archive-YYYY-MM.json` 並更新全庫快照 `backup-latest.json`，同時清理本機與試算表並寫入 `purgeMeta` 防復活。
     2. **一鍵雲端全庫備份**：直上 Google Drive，唔再佔用手機下載位，亦方便隨時於電腦複製保存。
     3. **歷史月份翻查**：於「過往清單 → ☁️ Drive 月度封存」按需拉取舊月份記錄及原圖相片。
-- **換片相片空間保養強化**：
-  - 本機 `photoCache` 採 **30 張已上傳相片 LRU 滾動快取**（未上傳雲端者絕不自動清除），並於「☁️ 雲端同步」提供 **「🧹 清空本機相片快取」**，高清睇相視窗亦新增 **「📤 存落相簿／分享」**。
-- **自動化測試升級**：新增原生 ES Module 測試套件 `tests.html` ＋ `tests/tests.js`（共 **16 組**，涵蓋統一 IndexedDB、30 張相片 LRU 保護、跨午夜拆段、互斥計時及封存防復活）。
+
+* **換片相片空間保養強化**：
+  * 本機 `photoCache` 採 **30 張已上傳相片 LRU 滾動快取**（未上傳雲端者絕不自動清除），並於「☁️ 雲端同步」提供 **「🧹 清空本機相片快取」**，高清睇相視窗亦新增 **「📤 存落相簿／分享」**。
+
+* **自動化測試升級**：原生 ES Module 測試套件 `tests.html` ＋ `tests/tests.js` 擴充至 **19 組**（涵蓋統一 IndexedDB、30 張相片 LRU 保護、跨午夜拆段、互斥計時、封存防復活、加固試食完整欄位，以及成長↔時間線／清單雙向連動驗證）。
 
 ---
 
 ## v0.9（2026-12-01）— 一鍵封存防復活、獨立 IndexedDB 成長檔案模組、交更便條與容量預警
-- 新增「一鍵封存舊資料」、獨立 `growth.html` 成長檔案模組、頂部「📌 交更便條」與 3,500 筆容量預警。
+
+* 新增「一鍵封存舊資料」、獨立 `growth.html` 成長檔案模組、頂部「📌 交更便條」與 3,500 筆容量預警。

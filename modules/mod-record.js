@@ -1,6 +1,7 @@
 /* ==========================================================================
    BB成長記錄表 v1.0 — modules/mod-record.js（分頁 1：日常快記獨立模組）
    預設停於「食奶」；支援瓶餵/親餵、雙計時互斥、換片尿屎警報+影相、體溫生長、更多
+   「更多」內已將打針與加固合併為單一入口直達成長檔案（自動連動時間線及過往清單）
    ========================================================================== */
 
 let ctx = null;
@@ -38,7 +39,6 @@ function updateLiveTimersUI(nowMs) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const { timers } = ctx.getState();
 
-  // Feed timer UI
   const feedCard = rootEl.querySelector('#feed-timer-card');
   if (feedCard) {
     const ft = timers.feed;
@@ -77,7 +77,6 @@ function updateLiveTimersUI(nowMs) {
     if (btnCancel) btnCancel.hidden = ft.status === 'idle';
   }
 
-  // Sleep timer UI
   const sleepCard = rootEl.querySelector('#sleep-timer-card');
   if (sleepCard) {
     const st = timers.sleep;
@@ -182,7 +181,7 @@ function renderFeedPanel() {
     ? '上次親餵：' + (ctx.utils.BREAST_SIDES[dash.latestBreast.breastSide] || '左邊') + ' (' + ctx.utils.formatTimeHM(dash.latestBreast.timestamp) + ')'
     : '上次親餵：--';
 
-  const form = el('form', {
+  return el('form', {
     class: 'record-form',
     novalidate: 'novalidate',
     onSubmit: async (e) => {
@@ -248,7 +247,6 @@ function renderFeedPanel() {
       }
     }
   }, [
-    // Conflict banner when sleeping
     el('div', { id: 'feed-conflict-bar', class: 'conflict-banner', role: 'status', hidden: true }, [
       el('span', { text: '🌙 BB 目前瞓緊覺，請先結束瞓覺先開始餵奶計時' }),
       el('button', {
@@ -259,7 +257,6 @@ function renderFeedPanel() {
       })
     ]),
 
-    // Feed timer bar
     el('div', { id: 'feed-timer-card', class: 'timer-bar', 'data-state': 'idle' }, [
       el('div', { class: 'timer-info' }, [
         el('div', { class: 'timer-top-row' }, [
@@ -312,7 +309,6 @@ function renderFeedPanel() {
       ])
     ]),
 
-    // Feed volume or breast side block
     el('div', { class: 'card-block' }, [
       el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '餵奶方式' }, [
         el('button', {
@@ -394,7 +390,6 @@ function renderFeedPanel() {
       errEl
     ]),
 
-    // Milk type + Note
     el('div', { class: 'card-block' }, [
       local.feedMode === 'bottle'
         ? el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類選擇' }, [
@@ -421,8 +416,6 @@ function renderFeedPanel() {
       hintEl
     ])
   ]);
-
-  return form;
 }
 
 function renderSleepPanel() {
@@ -892,24 +885,42 @@ function renderHealthPanel() {
 
 function renderMorePanel() {
   const { customTypes } = ctx.getState();
+  const hiddenSet = new Set(ctx.utils.RECORD_MORE_HIDDEN_IDS || ['vaccine', 'solid', 'milestone']);
+  const visibleBuiltin = ctx.utils.BUILTIN_MORE_TYPES.filter((t) => !hiddenSet.has(t.id));
   const activeCustom = customTypes.filter((c) => !c.deletedAt);
-  const allTypes = ctx.utils.BUILTIN_MORE_TYPES.concat(activeCustom);
+  const allTypes = visibleBuiltin.concat(activeCustom);
   const selectedItem = allTypes.find((t) => t.id === local.activeMoreId) || null;
 
-  const grid = el('div', { class: 'more-grid', role: 'group', 'aria-label': '更多記錄項目清單' },
-    allTypes.map((item) => el('button', {
-      type: 'button',
-      class: 'more-item-btn',
-      'aria-pressed': String(local.activeMoreId === item.id),
-      onClick: () => {
-        local.activeMoreId = local.activeMoreId === item.id ? '' : item.id;
-        render();
-      }
-    }, [
-      el('span', { class: 'more-item-emoji', 'aria-hidden': 'true', text: item.emoji || '⭐' }),
-      el('span', { class: 'more-item-name', text: item.label })
-    ]))
-  );
+  // Build grid: regular daily more items + ONE merged Growth entry (打針・加固・里程碑 -> opens Growth module)
+  const gridChildren = allTypes.map((item) => el('button', {
+    type: 'button',
+    class: 'more-item-btn',
+    'aria-pressed': String(local.activeMoreId === item.id),
+    onClick: () => {
+      local.activeMoreId = local.activeMoreId === item.id ? '' : item.id;
+      render();
+    }
+  }, [
+    el('span', { class: 'more-item-emoji', 'aria-hidden': 'true', text: item.emoji || '⭐' }),
+    el('span', { class: 'more-item-name', text: item.label })
+  ]));
+
+  // Merged 打針 + 加固 (+ 里程碑) single button -> jumps straight to Growth module (zero duplication!)
+  gridChildren.push(el('button', {
+    type: 'button',
+    class: 'more-item-btn is-growth-entry',
+    'aria-label': '開啟成長檔案：打針疫苗、加固試食及發展里程碑',
+    onClick: () => {
+      local.activeMoreId = '';
+      ctx.switchTab('growth', { subTab: 'vaccine' });
+    }
+  }, [
+    el('span', { class: 'more-item-emoji', 'aria-hidden': 'true', text: '🌱' }),
+    el('span', { class: 'more-item-name', text: '打針／加固' }),
+    el('span', { class: 'more-item-subtag', text: '成長檔案 ›' })
+  ]));
+
+  const grid = el('div', { class: 'more-grid', role: 'group', 'aria-label': '更多記錄項目清單' }, gridChildren);
 
   let entryCard = null;
   if (selectedItem) {
@@ -986,8 +997,6 @@ function renderMorePanel() {
       const placeholders = {
         med: '例：維他命 D3 1 滴、退燒藥 2.5ml…',
         bath: '例：暖水沖涼＋搽潤膚膏',
-        vaccine: '例：2 個月五合一＋肺炎球菌（左大腿）',
-        solid: '例：白米糊 2 匙、南瓜蓉',
         tooth: '例：下排左門牙冒白點',
         doctor: '例：母嬰健康院覆診／兒科診所'
       };
@@ -1098,20 +1107,10 @@ function renderMorePanel() {
         })
       ]),
       grid,
-      el('button', {
-        type: 'button',
-        class: 'growth-module-link',
-        onClick: () => ctx.switchTab('growth')
-      }, [
-        el('span', { class: 'growth-link-left' }, [
-          el('span', { class: 'growth-link-emoji', 'aria-hidden': 'true', text: '🌱' }),
-          el('span', { class: 'growth-link-text' }, [
-            el('strong', { text: '前往分頁五：成長檔案模組' }),
-            el('small', { text: '香港疫苗時間表 · 0–3 歲發展里程碑 · 加固試食敏感測試' })
-          ])
-        ]),
-        el('span', { class: 'growth-link-arrow', 'aria-hidden': 'true', text: '›' })
-      ])
+      el('p', {
+        class: 'helper-text',
+        text: '提示：按「🌱 打針／加固」可直接管理疫苗、里程碑及加固試食，所有記錄會自動同步至 24H 時間線及過往清單。'
+      })
     ]),
     entryCard
   ]);
@@ -1126,7 +1125,6 @@ function render() {
 
   const panel = el('section', { class: 'tab-panel' });
 
-  // 5-Mode Switcher
   const modes = [
     ['feed', '食奶'],
     ['sleep', '瞓覺'],
@@ -1156,7 +1154,6 @@ function render() {
   else modeBody.appendChild(renderMorePanel());
   panel.appendChild(modeBody);
 
-  // Latest record preview bar -> jump to history
   const latest = dash.latestRecord;
   const previewText = latest
     ? '最新：' + ctx.utils.formatTimeHM(latest.timestamp) + ' · ' + ctx.utils.formatRecordShortSummary(latest)

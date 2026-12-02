@@ -1,10 +1,9 @@
 /* ==========================================================================
    BB成長記錄表 v1.0 — sw.js（離線優先 Service Worker）
-   必須置於專案根目錄，安裝時預先快取全站 core/ 與 modules/ 檔案，
-   確保飛機模式或訊號不良下首次點擊未開啟過嘅動態分頁一樣流暢載入
+   安裝時預先快取全站 core/ 與 modules/ 檔案，確保飛機模式首次切換分頁一樣秒開
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.0';
+const CACHE_NAME = 'baby-tracker-shell-v1.0-r2';
 
 const PRECACHE_ASSETS = [
   './',
@@ -23,7 +22,8 @@ const PRECACHE_ASSETS = [
   './modules/mod-timeline.js',
   './modules/mod-history.js',
   './modules/mod-charts.js',
-  './modules/mod-growth.js'
+  './modules/mod-growth.js',
+  './modules/mod-more.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -48,12 +48,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  // Never intercept non-GET or cross-origin requests (e.g. Google Apps Script POST)
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first with immediate cache fallback for GitHub Pages fast updates + 100% offline safety
   event.respondWith(
     fetch(req)
       .then((networkResp) => {

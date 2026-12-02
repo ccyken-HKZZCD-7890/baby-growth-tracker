@@ -2,9 +2,9 @@
    BB成長記錄表 v1.0 — core/app-shell.js（單一輕量外殼總控）
    職責：
    1. 啟動統一 IndexedDB (baby-tracker-unified.v1) 並執行 v0.9 無損自動遷移
-   2. 底部 5 大分頁動態 import() 懶加載＋記憶體快取秒切（零閃白屏）
-   3. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋頂部即時摘要＋交更便條
-   4. 多層彈窗堆疊 (modalStack)：編輯補錄、雙雲端封存保養、分享、交更、自定義、換片相簿、高清睇相、確認
+   2. 動態 import() 懶加載全部分頁模組（含快記、時間線、過往清單、圖表、成長檔案、預留更多）
+   3. 成長檔案 ↔ 時間線／過往清單雙向自動連動（打針、里程碑、加固試食全數同步落日常記錄）
+   4. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋頂部即時摘要＋交更便條＋多層彈窗堆疊
    ========================================================================== */
 
 import * as Utils from './utils.js';
@@ -17,7 +17,8 @@ const MODULE_MAP = {
   timeline: '../modules/mod-timeline.js',
   history: '../modules/mod-history.js',
   charts: '../modules/mod-charts.js',
-  growth: '../modules/mod-growth.js'
+  growth: '../modules/mod-growth.js',
+  more: '../modules/mod-more.js'
 };
 
 const { el, clearEl } = Utils;
@@ -27,7 +28,6 @@ function initAppShell() {
   let sync = null;
   let photo = null;
 
-  // Shared reactive app state
   const state = {
     records: [],
     growth: [],
@@ -41,7 +41,6 @@ function initAppShell() {
     archiveDays: 60
   };
 
-  // Dynamic ES Module registry
   const loadedModules = new Map();
   let currentModule = null;
   let tabSwitchSeq = 0;
@@ -53,7 +52,6 @@ function initAppShell() {
   let galleryDateKey = Utils.toLocalDateKey(Date.now());
   let galleryLoadSeq = 0;
 
-  // Edit modal ephemeral state (preserves existing photoId cleanly)
   const editState = {
     id: '',
     existingPhotoId: null,
@@ -223,7 +221,6 @@ function initAppShell() {
 
     if (liveDot) liveDot.hidden = !anyRunning;
 
-    // Show global persistent banner across non-record tabs (or when running)
     if (!anyRunning || state.activeTab === 'record') {
       strip.hidden = true;
       return;
@@ -254,19 +251,43 @@ function initAppShell() {
   }
 
   /* ========================================================================
-     3. State Mutation APIs (Exposed to All 5 Lazy-Loaded Modules via ctx)
+     3. State Mutation APIs + Growth <-> Daily Records Auto-Link Bridge
      ======================================================================== */
 
-  async function saveRecord(rawRecord, toastMsg) {
+  async function upsertRecordInState(rawRecord) {
     const clean = await db.putRecord(rawRecord);
-    if (!clean) {
-      toast('記錄資料格式無效，未能儲存');
-      return null;
-    }
+    if (!clean) return null;
     const idx = state.records.findIndex((r) => r.id === clean.id);
     if (idx >= 0) state.records[idx] = clean;
     else state.records.unshift(clean);
     state.records = Utils.sortRecordsDesc(state.records);
+    return clean;
+  }
+
+  async function saveRecord(rawRecord, toastMsg) {
+    const clean = await upsertRecordInState(rawRecord);
+    if (!clean) {
+      toast('記錄資料格式無效，未能儲存');
+      return null;
+    }
+
+    // If editing a record that was auto-linked from Growth, sync date/time/note back to Growth
+    if (clean.growthId) {
+      const gIdx = state.growth.findIndex((g) => g.id === clean.growthId);
+      if (gIdx >= 0) {
+        const updatedG = await db.putGrowthItem({
+          ...state.growth[gIdx],
+          date: Utils.toLocalDateKey(clean.timestamp),
+          time: Utils.formatTimeHM(clean.timestamp),
+          note: clean.note || '',
+          updatedAt: clean.updatedAt
+        });
+        if (updatedG) {
+          state.growth[gIdx] = updatedG;
+          sync.markDirtyAndSchedule({ growth: true });
+        }
+      }
+    }
 
     notifyActiveModule('record_saved');
     if (toastMsg) toast(toastMsg);
@@ -296,6 +317,10 @@ function initAppShell() {
     return true;
   }
 
+  /**
+   * Save Growth item AND automatically sync a linked record into daily `records`
+   * so vaccines, milestones, and solid foods ALL appear on 24H Timeline & History List.
+   */
   async function saveGrowthItem(rawItem, toastMsg) {
     const clean = await db.putGrowthItem(rawItem);
     if (!clean) return null;
@@ -303,10 +328,46 @@ function initAppShell() {
     if (idx >= 0) state.growth[idx] = clean;
     else state.growth.push(clean);
 
+    // Bridge -> Daily Records (Timeline & History List)
+    const linkedId = 'gr_rec_' + clean.id;
+    const existingLinked = state.records.find((r) => r.id === linkedId) || null;
+    const linkedRec = Utils.buildLinkedRecordFromGrowth(clean, existingLinked, Date.now());
+    let recordChanged = false;
+    if (linkedRec) {
+      await upsertRecordInState(linkedRec);
+      recordChanged = true;
+    }
+
     notifyActiveModule('growth_saved');
     if (toastMsg) toast(toastMsg);
-    sync.markDirtyAndSchedule({ growth: true });
+    await sync.markDirtyAndSchedule({ growth: true });
+    if (recordChanged) {
+      await sync.markDirtyAndSchedule();
+    }
     return clean;
+  }
+
+  /**
+   * One-time idempotent check on startup: ensure any active v0.9/migrated Growth items
+   * that don't yet have a linked daily record (not even a soft-deleted one) appear on Timeline/History.
+   */
+  async function ensureGrowthLinkedRecords() {
+    let added = 0;
+    for (let i = 0; i < state.growth.length; i += 1) {
+      const g = state.growth[i];
+      if (!g || g.deletedAt) continue;
+      if ((g.kind === 'vaccine' || g.kind === 'milestone') && !g.done) continue;
+      const linkedId = 'gr_rec_' + g.id;
+      const exists = state.records.some((r) => r.id === linkedId);
+      if (!exists) {
+        const linkedRec = Utils.buildLinkedRecordFromGrowth(g, null, g.updatedAt || Date.now());
+        if (linkedRec) {
+          await upsertRecordInState(linkedRec);
+          added += 1;
+        }
+      }
+    }
+    return added;
   }
 
   async function updateTimers(nextTimers) {
@@ -336,7 +397,7 @@ function initAppShell() {
   }
 
   /* ========================================================================
-     4. Dynamic ES Module Lazy Loader (Zero-Flicker 5-Tab Navigation)
+     4. Dynamic ES Module Lazy Loader (Zero-Flicker Navigation)
      ======================================================================== */
 
   const moduleCtx = {
@@ -378,21 +439,19 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    // Update bottom nav ARIA & visual state immediately
+    // Update bottom 5 tabs ARIA & active highlight (Growth is a sub-page entered from Record -> More)
     document.querySelectorAll('.bottom-tab').forEach((btn) => {
       const isSelected = btn.getAttribute('data-tab') === tabId;
       btn.setAttribute('aria-selected', String(isSelected));
       btn.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
 
-    // Show top summary & handover bar on Record tab; keep other tabs spacious
     const recordHead = $('shell-record-head');
     if (recordHead) recordHead.hidden = tabId !== 'record';
     renderGlobalTimerStrip();
 
     const stage = $('module-stage');
 
-    // Unmount previous module cleanly
     if (currentModule && typeof currentModule.unmount === 'function') {
       try { currentModule.unmount(); } catch (_) {}
     }
@@ -403,7 +462,7 @@ function initAppShell() {
       stage.appendChild(el('div', { class: 'module-loading-state', text: '正在載入模組…' }));
       try {
         const imported = await import(MODULE_MAP[tabId]);
-        if (seq !== tabSwitchSeq) return; // Superseded by a newer tap
+        if (seq !== tabSwitchSeq) return;
         mod = imported.default || imported;
         if (typeof mod.init === 'function') {
           await mod.init(moduleCtx);
@@ -525,7 +584,6 @@ function initAppShell() {
       placeholders.push({ r, card, statusBox });
     }
 
-    // Sequential load to avoid Google Apps Script LockService contention
     for (let i = 0; i < placeholders.length; i += 1) {
       if (seq !== galleryLoadSeq || $('modal-photo-gallery').hidden) return;
       const { r, card, statusBox } = placeholders[i];
@@ -561,7 +619,7 @@ function initAppShell() {
   }
 
   /* ========================================================================
-     6. Shared Modal B: Edit / Backfill Record Modal (Time First, Hidden Diaper Thumb)
+     6. Shared Modal B: Edit / Backfill Record Modal
      ======================================================================== */
 
   function renderEditDynamicFields(category, record) {
@@ -579,7 +637,7 @@ function initAppShell() {
     }
 
     if (category === 'feed') {
-      const modeToggle = el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '餵奶方式' }, [
+      box.appendChild(el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '餵奶方式' }, [
         el('button', {
           type: 'button',
           class: 'feed-mode-btn',
@@ -594,8 +652,7 @@ function initAppShell() {
           text: '🤱 親餵',
           onClick: () => { editState.feedMode = 'breast'; renderEditDynamicFields('feed', record); }
         })
-      ]);
-      box.appendChild(modeToggle);
+      ]));
 
       if (editState.feedMode === 'bottle') {
         box.appendChild(el('div', { class: 'modal-grid-2' }, [
@@ -620,7 +677,7 @@ function initAppShell() {
           ])
         ]));
 
-        const milkRow = el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' }, [
+        box.appendChild(el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' }, [
           ['formula', '配方奶'],
           ['breast_bottle', '母乳瓶餵'],
           ['mixed', '混合']
@@ -630,10 +687,9 @@ function initAppShell() {
           'aria-pressed': String(editState.milkType === k),
           text: lbl,
           onClick: () => { editState.milkType = k; renderEditDynamicFields('feed', record); }
-        })));
-        box.appendChild(milkRow);
+        }))));
       } else {
-        const sidesRow = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '親餵邊' }, [
+        box.appendChild(el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '親餵邊' }, [
           ['left', '左邊'],
           ['right', '右邊'],
           ['both', '兩邊']
@@ -643,8 +699,7 @@ function initAppShell() {
           'aria-pressed': String(editState.breastSide === k),
           text: lbl,
           onClick: () => { editState.breastSide = k; renderEditDynamicFields('feed', record); }
-        })));
-        box.appendChild(sidesRow);
+        }))));
         box.appendChild(el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-feed-dur', text: '親餵時長（分鐘，選填）' }),
           el('input', {
@@ -741,7 +796,6 @@ function initAppShell() {
         }
       }
 
-      // Photo controls: NEVER auto-display thumbnail! Provide Replace | View | Remove
       const hasPhoto = Boolean(editState.pendingNewPhotoDataUrl || (editState.existingPhotoId && !editState.photoRemoved));
       const fileInput = el('input', {
         id: 'edit-diaper-photo-input',
@@ -844,6 +898,18 @@ function initAppShell() {
         el('label', { for: 'edit-more-detail', text: '補充內容（例：藥名／食物／奶量 ml）' }),
         el('input', { id: 'edit-more-detail', type: 'text', maxlength: '80', value: record && record.detailText ? record.detailText : '' })
       ]));
+      if (record && record.growthId) {
+        box.appendChild(el('button', {
+          type: 'button',
+          class: 'btn-secondary btn-full',
+          text: '🌱 開啟成長檔案修改完整項目',
+          onClick: () => {
+            closeModal($('modal-edit'));
+            const subTab = record.subType === 'vaccine' ? 'vaccine' : (record.subType === 'milestone' ? 'milestone' : 'solid');
+            switchTab('growth', { subTab });
+          }
+        }));
+      }
     }
   }
 
@@ -878,7 +944,6 @@ function initAppShell() {
     $('edit-error').hidden = true;
 
     renderEditDynamicFields(cat, record);
-    // Focus TIME input first to prevent iOS calendar popup covering screen
     pushModal($('modal-edit'), $('edit-time'));
   }
 
@@ -913,6 +978,9 @@ function initAppShell() {
       updatedAt: now,
       deletedAt: null
     };
+    if (existingRec && existingRec.growthId) {
+      payload.growthId = existingRec.growthId;
+    }
 
     if (cat === 'feed') {
       payload.feedMode = editState.feedMode;
@@ -964,7 +1032,6 @@ function initAppShell() {
           return showErr(err.message || '儲存換片相片失敗');
         }
       } else if (!editState.photoRemoved && editState.existingPhotoId) {
-        // 100% preserve original photoId when editing other fields
         payload.photoId = editState.existingPhotoId;
       }
     } else if (cat === 'health') {
@@ -985,9 +1052,7 @@ function initAppShell() {
       payload.headCm = hdChk.value;
     } else if (cat === 'more') {
       const subId = $('edit-more-sub')?.value || 'care';
-      const allMore = Utils.BUILTIN_MORE_TYPES.concat(
-        state.customTypes.filter((c) => !c.deletedAt)
-      );
+      const allMore = Utils.BUILTIN_MORE_TYPES.concat(state.customTypes.filter((c) => !c.deletedAt));
       const found = allMore.find((m) => m.id === subId);
       payload.subType = subId;
       payload.subLabel = found ? found.label : '自定義';
@@ -1142,12 +1207,10 @@ function initAppShell() {
      ======================================================================== */
 
   function bindShellEvents() {
-    // Bottom 5 tabs
     document.querySelectorAll('.bottom-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
     });
 
-    // Header actions
     $('btn-open-sync').addEventListener('click', openSyncModal);
     $('btn-open-share').addEventListener('click', () => {
       updateShareModalInfo();
@@ -1160,13 +1223,11 @@ function initAppShell() {
       toast(next === 'dark' ? '已切換夜間低藍光模式' : '已切換日間模式');
     });
 
-    // Persistent live timer strip jump button
     $('btn-global-timer-goto').addEventListener('click', () => {
       const mode = state.timers.sleep.status === 'running' ? 'sleep' : 'feed';
       switchTab('record', { mode });
     });
 
-    // Handover bar
     $('btn-open-handover').addEventListener('click', openHandoverModal);
     $('btn-edit-handover').addEventListener('click', openHandoverModal);
     $('btn-handover-done').addEventListener('click', async () => {
@@ -1206,7 +1267,6 @@ function initAppShell() {
       closeModal($('modal-handover'));
     });
 
-    // Edit modal
     $('edit-category').addEventListener('change', (e) => {
       renderEditDynamicFields(e.target.value, null);
     });
@@ -1214,7 +1274,6 @@ function initAppShell() {
     $('btn-close-edit').addEventListener('click', () => closeModal($('modal-edit')));
     $('btn-cancel-edit').addEventListener('click', () => closeModal($('modal-edit')));
 
-    // Sync & Cloud Archive modal
     $('btn-close-sync').addEventListener('click', () => closeModal($('modal-sync')));
     $('btn-save-sync-cfg').addEventListener('click', async () => {
       const url = $('input-sync-url').value.trim();
@@ -1320,7 +1379,6 @@ function initAppShell() {
       }
     });
 
-    // Share modal
     $('btn-close-share').addEventListener('click', () => closeModal($('modal-share')));
     document.querySelectorAll('.share-range-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1371,7 +1429,6 @@ function initAppShell() {
       openSyncModal();
     });
 
-    // Handover & Custom modals close
     $('btn-close-handover').addEventListener('click', () => closeModal($('modal-handover')));
     $('btn-close-custom').addEventListener('click', () => closeModal($('modal-custom')));
     $('custom-add-form').addEventListener('submit', async (e) => {
@@ -1393,7 +1450,6 @@ function initAppShell() {
       toast('已新增自定義項目：' + name);
     });
 
-    // Gallery modal
     $('btn-close-gallery').addEventListener('click', () => closeModal($('modal-photo-gallery')));
     $('btn-gallery-done').addEventListener('click', () => closeModal($('modal-photo-gallery')));
     $('btn-gal-prev').addEventListener('click', () => renderDiaperGalleryDate(Utils.shiftDateKey(galleryDateKey, -1)));
@@ -1401,7 +1457,6 @@ function initAppShell() {
     $('btn-gal-today').addEventListener('click', () => renderDiaperGalleryDate(Utils.toLocalDateKey(Date.now())));
     $('input-gal-date').addEventListener('change', (e) => renderDiaperGalleryDate(e.target.value));
 
-    // Photo viewer modal (Layer 2)
     $('btn-close-photo').addEventListener('click', () => closeModal($('modal-photo')));
     $('btn-photo-done').addEventListener('click', () => closeModal($('modal-photo')));
     $('btn-photo-share').addEventListener('click', async () => {
@@ -1410,7 +1465,6 @@ function initAppShell() {
       else if (!res.cancelled) toast(res.error || '未能儲存相片');
     });
 
-    // Confirm modal (Layer 3)
     const resolveConfirm = (val) => {
       const r = confirmResolver;
       confirmResolver = null;
@@ -1421,7 +1475,6 @@ function initAppShell() {
     $('btn-confirm-cancel').addEventListener('click', () => resolveConfirm(false));
     $('btn-close-confirm').addEventListener('click', () => resolveConfirm(false));
 
-    // Toast undo button
     $('toast-undo').addEventListener('click', () => {
       const fn = toastUndoAction;
       toastUndoAction = null;
@@ -1429,7 +1482,6 @@ function initAppShell() {
       if (fn) fn();
     });
 
-    // Backdrop click & Escape key respect top-most modal in modalStack
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop && modalStack.length > 0 && modalStack[modalStack.length - 1].el === backdrop) {
@@ -1455,12 +1507,10 @@ function initAppShell() {
 
     bindShellEvents();
 
-    // Register Service Worker for 100% offline ES Module pre-caching
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    // 1. Open Unified IndexedDB & run lossless v0.9 auto-migration
     await db.openDb();
     if (!db.isIdbAvailable()) {
       const warn = $('storage-warning');
@@ -1470,7 +1520,6 @@ function initAppShell() {
 
     const migRes = await db.migrateFromV09IfNeeded();
 
-    // 2. Load unified state into memory
     const [records, growth, timers, customTypes, handover, savedTheme] = await Promise.all([
       db.getAllRecords(),
       db.getAllGrowth(),
@@ -1486,10 +1535,12 @@ function initAppShell() {
     state.customTypes = customTypes;
     state.handover = handover;
 
+    // Ensure migrated/existing Growth items appear on Timeline & History List
+    await ensureGrowthLinkedRecords();
+
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
     applyTheme(savedTheme || (prefersDark ? 'dark' : 'light'));
 
-    // 3. Init Photo & Sync engines
     photo = createPhotoManager({ db, getSync: () => sync });
     sync = createSyncEngine({
       db,
@@ -1500,12 +1551,13 @@ function initAppShell() {
         customTypes: state.customTypes,
         handover: state.handover
       }),
-      onMerged: (merged) => {
+      onMerged: async (merged) => {
         state.records = merged.records;
         state.growth = merged.growth;
         state.timers = merged.timers;
         state.customTypes = merged.customTypes;
         state.handover = merged.handover;
+        await ensureGrowthLinkedRecords();
         notifyActiveModule('sync_merged');
         if (merged.conflictWarning) {
           toast('⚠️ ' + merged.conflictWarning);
@@ -1521,7 +1573,6 @@ function initAppShell() {
       }
     });
 
-    // 4. Render shared shell header & mount default tab (mod-record.js)
     renderHeaderSummary();
     renderHandoverBar();
     await switchTab('record');
@@ -1531,7 +1582,6 @@ function initAppShell() {
       toast('🎉 已從 v0.9 無損過戶 ' + m.migratedRecords + ' 筆記錄至統一 IndexedDB！');
     }
 
-    // 5. Start persistent 1-second timer tick & background sync
     window.setInterval(() => {
       renderGlobalTimerStrip();
       renderHeaderSummary();

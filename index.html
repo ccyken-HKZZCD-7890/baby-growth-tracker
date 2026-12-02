@@ -47,7 +47,7 @@
       </div>
     </header>
 
-    <!-- 跨分頁常駐計時條（切去時間線／清單／圖表／成長都依然見到、絕不中斷） -->
+    <!-- 跨分頁常駐計時條 -->
     <div id="global-timer-strip" class="live-timer-strip" role="status" hidden>
       <div class="live-timer-info">
         <span id="global-timer-badge" class="live-timer-badge">計時中</span>
@@ -57,7 +57,7 @@
       <button id="btn-global-timer-goto" type="button" class="btn-mini btn-timer-jump">返回操作</button>
     </div>
 
-    <!-- 主頁頂部摘要與交更便條（於「快記」分頁顯示，由外殼即時維護） -->
+    <!-- 主頁頂部摘要與交更便條（於「快記」分頁顯示） -->
     <div id="shell-record-head" class="shell-record-head">
       <section class="stats-bar" aria-label="今日育兒即時摘要">
         <div class="stat-item">
@@ -90,12 +90,12 @@
       </section>
     </div>
 
-    <!-- 動態模組單一掛載主區（撳分頁即時 import() 載入對應模組） -->
+    <!-- 動態模組單一掛載主區 -->
     <main id="module-stage" class="main-content" role="tabpanel" aria-live="polite">
       <div class="module-loading-state">正在啟動統一 IndexedDB 資料大腦…</div>
     </main>
 
-    <!-- 底部 5 大分頁常駐導覽列 -->
+    <!-- 底部 5 大分頁常駐導覽列（第 5 格預留作「更多」日後擴充） -->
     <nav class="bottom-nav" role="tablist" aria-label="主要功能分頁">
       <button
         id="tab-record"
@@ -146,16 +146,16 @@
         <span class="tab-text">圖表</span>
       </button>
       <button
-        id="tab-growth"
+        id="tab-more"
         type="button"
         class="bottom-tab"
         role="tab"
-        data-tab="growth"
+        data-tab="more"
         aria-selected="false"
         tabindex="-1"
       >
-        <span class="tab-icon" aria-hidden="true">🌱</span>
-        <span class="tab-text">成長</span>
+        <span class="tab-icon" aria-hidden="true">⋯</span>
+        <span class="tab-text">更多</span>
       </button>
     </nav>
   </div>
@@ -221,7 +221,6 @@
           目前為純離線單機模式（全部資料安全儲存於統一 IndexedDB）。
         </div>
 
-        <!-- 1. Google Sheets & Drive 連線設定 -->
         <div class="share-section">
           <span class="section-subtitle">1. Google 雙雲端連線（沿用原網址與權限）</span>
           <div class="form-field">
@@ -248,7 +247,6 @@
           </div>
         </div>
 
-        <!-- 2. 其他家人一鍵連線 -->
         <div class="share-section">
           <span class="section-subtitle">2. 其他家人一鍵連線</span>
           <div class="form-field">
@@ -260,7 +258,6 @@
           </div>
         </div>
 
-        <!-- 3. 統一 IndexedDB 與相片快取空間管理 -->
         <div class="share-section">
           <span class="section-subtitle">3. 本機 IndexedDB 與相片快取保養</span>
           <div id="storage-report-box" class="cloud-stat-card">正在計算統一 IndexedDB 容量…</div>
@@ -271,7 +268,6 @@
           <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100% 保留；雲端備份會直接寫入 Google Drive「BB成長記錄_雲端資料庫/backup-latest.json」，無須佔用手機本機下載位。</p>
         </div>
 
-        <!-- 4. Google Drive 月度冷封存與清理 -->
         <div class="share-section">
           <span class="section-subtitle">4. 熱冷分離：自動封存舊記錄至 Google Drive</span>
           <div class="archive-cutoff-pills archive-cutoff-3" role="group" aria-label="選擇封存清理範圍">
@@ -288,7 +284,7 @@
     </div>
   </div>
 
-  <!-- ==================== 分享與匯出彈窗（純分享／CSV，無本機備份雜檔） ==================== -->
+  <!-- ==================== 分享與匯出彈窗 ==================== -->
   <div id="modal-share" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-share-title" hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
@@ -375,7 +371,7 @@
     </div>
   </div>
 
-  <!-- ==================== 當日全部換片相簿彈窗（覆診／健康院專用・Layer 1） ==================== -->
+  <!-- ==================== 當日全部換片相簿彈窗（Layer 1） ==================== -->
   <div id="modal-photo-gallery" class="modal-backdrop modal-layer-gallery" role="dialog" aria-modal="true" aria-labelledby="modal-gallery-title" hidden>
     <div class="modal-card modal-gallery-card">
       <div class="modal-header">
@@ -401,7 +397,7 @@
     </div>
   </div>
 
-  <!-- ==================== 全尺寸高清睇相彈窗（Layer 2・支援存落相簿） ==================== -->
+  <!-- ==================== 全尺寸高清睇相彈窗（Layer 2） ==================== -->
   <div id="modal-photo" class="modal-backdrop modal-layer-photo" role="dialog" aria-modal="true" aria-labelledby="modal-photo-title" hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
@@ -444,7 +440,7 @@
     <button id="toast-undo" type="button" class="toast-undo-btn" hidden>復原</button>
   </div>
 
-  <!-- 原生 ES Module 單一入口（零框架、零打包；撳分頁自動懶加載 modules/mod-*.js） -->
+  <!-- 原生 ES Module 單一入口 -->
   <script type="module" src="./core/app-shell.js"></script>
 </body>
 </html>

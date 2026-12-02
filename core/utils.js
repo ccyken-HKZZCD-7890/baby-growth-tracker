@@ -1,6 +1,6 @@
 /* ==========================================================================
    BB成長記錄表 v1.0 — core/utils.js（純邏輯計算・常數・安全 DOM 工具）
-   零儲存依賴，供所有核心模組、5 大分頁模組與自動化單元測試共用
+   零儲存依賴，供所有核心模組、分頁模組與自動化單元測試共用
    ========================================================================== */
 
 export const APP_VERSION = 'v1.0';
@@ -71,6 +71,7 @@ export const POOP_COLORS = Object.freeze({
 export const SLEEP_TAGS = Object.freeze(['溢奶', '哭鬧']);
 export const CARE_TAGS = Object.freeze(['臍帶乾爽', '臍帶護理', '搽護臀膏', '剪指甲', '抹面/口腔']);
 
+/* 全部內置「更多」子類別（保留 vaccine / solid / milestone 以兼容歷史記錄與成長檔案連動顯示） */
 export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'care', label: '日常護理', emoji: '🩹' },
   { id: 'note_entry', label: '筆記', emoji: '📝' },
@@ -79,9 +80,54 @@ export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'bath', label: '沖涼', emoji: '🛁' },
   { id: 'vaccine', label: '打針', emoji: '💉' },
   { id: 'solid', label: '加固/副食品', emoji: '🥣' },
+  { id: 'milestone', label: '發展里程碑', emoji: '🌟' },
   { id: 'tooth', label: '出牙', emoji: '🦷' },
   { id: 'doctor', label: '睇醫生', emoji: '🩺' }
 ]);
+
+/* 分頁一「更多」快記網格隱藏項目（已合併為單一入口跳入成長檔案，避免重複記錄） */
+export const RECORD_MORE_HIDDEN_IDS = Object.freeze(['vaccine', 'solid', 'milestone']);
+
+/* v0.9 還原：加固試食常用快捷食材、質地份量與致敏原標籤 */
+export const SOLID_FOOD_PRESETS = Object.freeze([
+  '白米糊',
+  '南瓜蓉',
+  '紅蘿蔔蓉',
+  '番薯蓉',
+  '蘋果蓉',
+  '香蕉蓉',
+  '蛋黃',
+  '蛋白',
+  '三文魚',
+  '豆腐',
+  '牛肉',
+  '蝦'
+]);
+
+export const SOLID_TEXTURES = Object.freeze([
+  '糊狀/蓉狀',
+  '軟粒/碎菜',
+  '手指食物',
+  '1–2 匙',
+  '半碗',
+  '1 碗'
+]);
+
+export const SOLID_ALLERGENS = Object.freeze([
+  '雞蛋',
+  '牛奶',
+  '魚類',
+  '甲殼類/蝦蟹',
+  '花生/堅果',
+  '大豆',
+  '小麥/麩質'
+]);
+
+export const SOLID_REACTIONS = Object.freeze({
+  safe: '安全無敏',
+  watch: '觀察中',
+  allergy: '敏感異常 🚨'
+});
 
 /* 香港兒童免疫接種計劃預設清單（衞生署母嬰健康院標準） */
 export const HK_VACCINE_SCHEDULE = Object.freeze([
@@ -123,12 +169,6 @@ export const HK_MILESTONES_PRESETS = Object.freeze([
   { id: 'ms_24m_1', stage: '24 個月', title: '能跑、踢波及說出 2–3 字詞組' },
   { id: 'ms_36m_1', stage: '36 個月', title: '能雙腳離地跳、講簡單完整句子及與人互動' }
 ]);
-
-export const SOLID_REACTIONS = Object.freeze({
-  safe: '安全無敏',
-  watch: '觀察中',
-  allergy: '敏感異常 🚨'
-});
 
 /* ==========================================================================
    Safe DOM Helpers (Zero innerHTML Policy)
@@ -341,7 +381,7 @@ export function classifySleepKind(startMs) {
 }
 
 /* ==========================================================================
-   Record & Growth Normalization (100% v0.9 Compatible)
+   Record & Growth Normalization + Growth -> Timeline/History Bridge
    ========================================================================== */
 
 export function normalizeRecord(raw) {
@@ -488,6 +528,9 @@ export function normalizeRecord(raw) {
   base.subLabel = sanitizeText(raw.subLabel || (builtin ? builtin.label : '自定義'), 24) || '更多';
   base.subEmoji = sanitizeText(raw.subEmoji || (builtin ? builtin.emoji : '⭐'), 6) || '⭐';
   base.detailText = sanitizeText(raw.detailText || '', 80);
+  if (typeof raw.growthId === 'string' && raw.growthId.trim()) {
+    base.growthId = sanitizeText(raw.growthId, 80);
+  }
   if (raw.amountMl != null && Number.isFinite(Number(raw.amountMl)) && Number(raw.amountMl) >= 0) {
     base.amountMl = Math.min(1000, Math.round(Number(raw.amountMl)));
   }
@@ -521,9 +564,13 @@ export function normalizeGrowthItem(raw) {
     stage: sanitizeText(raw.stage || '', 24),
     title: sanitizeText(raw.title || raw.foodName || '', 80),
     foodName: kind === 'solid' ? sanitizeText(raw.foodName || raw.title || '', 40) : '',
+    texture: kind === 'solid' ? sanitizeText(raw.texture || '', 30) : '',
+    allergen: kind === 'solid' ? sanitizeText(raw.allergen || '', 30) : '',
+    trialDays: kind === 'solid' && Number.isFinite(Number(raw.trialDays)) ? Math.max(1, Math.min(14, Math.round(Number(raw.trialDays)))) : 1,
     status: sanitizeText(raw.status || '', 24),
     reaction: kind === 'solid' ? (hasKey(SOLID_REACTIONS, raw.reaction) ? raw.reaction : 'safe') : '',
     date: typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : '',
+    time: typeof raw.time === 'string' && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : '',
     vaccinatedAt: Number.isFinite(Number(raw.vaccinatedAt)) && Number(raw.vaccinatedAt) > 0 ? Number(raw.vaccinatedAt) : null,
     done: Boolean(raw.done || raw.status === 'done'),
     isCustom: Boolean(raw.isCustom),
@@ -531,6 +578,86 @@ export function normalizeGrowthItem(raw) {
     updatedAt,
     deletedAt
   };
+}
+
+/**
+ * Bridge Growth items (vaccine / milestone / solid) -> Daily Records (24H Timeline & History List)
+ * Deterministic ID `gr_rec_<growthId>` prevents duplicates on edits and syncs soft-deletes cleanly.
+ */
+export function buildLinkedRecordFromGrowth(growthItem, existingRecord, nowMs) {
+  const clean = normalizeGrowthItem(growthItem);
+  if (!clean) return null;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const linkedId = 'gr_rec_' + clean.id;
+
+  const isRemoved = Boolean(clean.deletedAt) || ((clean.kind === 'vaccine' || clean.kind === 'milestone') && !clean.done);
+  if (isRemoved) {
+    if (!existingRecord || existingRecord.deletedAt) return null;
+    return normalizeRecord({
+      ...existingRecord,
+      id: linkedId,
+      growthId: clean.id,
+      deletedAt: now,
+      updatedAt: now
+    });
+  }
+
+  const targetDate = clean.date || toLocalDateKey(now);
+  let ts = now;
+  if (clean.date && clean.time) {
+    const dp = clean.date.split('-').map(Number);
+    const tp = clean.time.split(':').map(Number);
+    const combined = new Date(dp[0], dp[1] - 1, dp[2], tp[0], tp[1], 0, 0).getTime();
+    if (Number.isFinite(combined)) ts = combined;
+  } else if (existingRecord && Number.isFinite(existingRecord.timestamp) && toLocalDateKey(existingRecord.timestamp) === targetDate) {
+    ts = existingRecord.timestamp;
+  } else if (clean.kind === 'vaccine' && clean.vaccinatedAt && toLocalDateKey(clean.vaccinatedAt) === targetDate) {
+    ts = clean.vaccinatedAt;
+  } else if (targetDate === toLocalDateKey(now)) {
+    ts = now;
+  } else {
+    const parsedDay = parseLocalDateKey(targetDate);
+    ts = parsedDay ? parsedDay.getTime() : now;
+  }
+
+  let subType = 'solid';
+  let subLabel = '加固/副食品';
+  let subEmoji = '🥣';
+  let detailText = '';
+
+  if (clean.kind === 'vaccine') {
+    subType = 'vaccine';
+    subLabel = '打針';
+    subEmoji = '💉';
+    detailText = clean.title || '疫苗接種';
+  } else if (clean.kind === 'milestone') {
+    subType = 'milestone';
+    subLabel = '發展里程碑';
+    subEmoji = '🌟';
+    detailText = (clean.stage ? clean.stage + ' · ' : '') + (clean.title || '發展里程碑');
+  } else {
+    subType = 'solid';
+    subLabel = '加固/副食品';
+    subEmoji = '🥣';
+    const rLabel = SOLID_REACTIONS[clean.reaction] || '安全無敏';
+    const extras = [clean.texture, clean.allergen ? '致敏原:' + clean.allergen : '', clean.trialDays > 1 ? ('第' + clean.trialDays + '日') : ''].filter(Boolean);
+    detailText = (clean.foodName || clean.title || '試食') + '（' + rLabel + '）' + (extras.length ? ' · ' + extras.join(' / ') : '');
+  }
+
+  return normalizeRecord({
+    id: linkedId,
+    growthId: clean.id,
+    category: 'more',
+    subType,
+    subLabel,
+    subEmoji,
+    detailText: sanitizeText(detailText, 80),
+    note: clean.note || '',
+    timestamp: ts,
+    createdAt: existingRecord ? existingRecord.createdAt : now,
+    updatedAt: now,
+    deletedAt: null
+  });
 }
 
 export function getRecentVaccine48hAlerts(growthItems, nowMs) {
@@ -583,7 +710,7 @@ export function sortRecordsAsc(records) {
 }
 
 /* ==========================================================================
-   Midnight Interval Splitting & 24H Timeline Layout
+   Midnight Interval Splitting & 24H Proportional Timeline Layout
    ========================================================================== */
 
 export function splitIntervalByLocalDay(startTime, endTime) {
@@ -818,7 +945,14 @@ export function layoutTimelineEvents(events, hourPx) {
       heightPx = MIN_PILL_H;
       topPx = Math.max(0, Math.min(totalH - heightPx, Math.round(ev.startHour * pxPerHour) - Math.round(heightPx / 2)));
     }
-    return { ev, topPx, heightPx, bottomPx: topPx + heightPx, colIndex: 0, colCount: 1 };
+    return {
+      ev,
+      topPx,
+      heightPx,
+      bottomPx: topPx + heightPx,
+      colIndex: 0,
+      colCount: 1
+    };
   });
 
   items.sort((a, b) => (a.topPx !== b.topPx ? a.topPx - b.topPx : b.heightPx - a.heightPx));
@@ -846,7 +980,9 @@ export function layoutTimelineEvents(events, hourPx) {
       it.colIndex = placed;
     }
     const maxCols = colEnds.length;
-    for (let i = 0; i < cluster.length; i += 1) cluster[i].colCount = maxCols;
+    for (let i = 0; i < cluster.length; i += 1) {
+      cluster[i].colCount = maxCols;
+    }
     cluster = [];
     clusterEnd = -1;
   }
@@ -863,11 +999,12 @@ export function layoutTimelineEvents(events, hourPx) {
     }
   }
   flushCluster();
+
   return items;
 }
 
 /* ==========================================================================
-   Merge, Soft-Delete & Archive/Purge Logic
+   Soft-Delete, Merge, Envelope Validation, Archive & Purge
    ========================================================================== */
 
 export function validateStoreEnvelope(parsed) {
@@ -924,9 +1061,9 @@ export function softDeleteRecord(records, recordId, nowMs) {
 
 export function restoreSoftDeletedRecord(records, recordId, nowMs) {
   const t = Number.isFinite(nowMs) ? nowMs : Date.now();
-  return (Array.isArray(records) ? records : []).map((r) =>
+  return (Array.isArray(records) ? records : []).map((r) => (
     r.id === recordId ? { ...r, deletedAt: null, updatedAt: t } : r
-  );
+  ));
 }
 
 export function mergeRecordsById(existing, incoming) {
@@ -1078,7 +1215,8 @@ export function stopTimer(state, nowMs) {
 }
 
 export function resetTimer(nowMs) {
-  return createIdleTimer(Number.isFinite(nowMs) ? nowMs : Date.now());
+  const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+  return createIdleTimer(t);
 }
 
 export function getTimerElapsedMs(state, nowMs) {
@@ -1129,7 +1267,12 @@ export function resolveDualRunningTimers(bundle, nowMs) {
       conflictMessage: '偵測到同時餵奶及瞓覺衝突：已保留較早開始嘅瞓覺計時，自動取消餵奶計時'
     };
   }
-  return { feed: clean.feed, sleep: clean.sleep, conflictResolved: false, conflictMessage: '' };
+  return {
+    feed: clean.feed,
+    sleep: clean.sleep,
+    conflictResolved: false,
+    conflictMessage: ''
+  };
 }
 
 export function mergeTimers(localTimers, remoteTimers) {
@@ -1146,9 +1289,7 @@ export function normalizeCustomType(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const label = sanitizeText(raw.label, 16);
   if (!label) return null;
-  const id = typeof raw.id === 'string' && raw.id.trim()
-    ? raw.id.trim().slice(0, 40)
-    : 'custom_' + generateId('ct').slice(0, 8);
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 40) : 'custom_' + generateId('c').slice(0, 8);
   return {
     id,
     label,
@@ -1165,7 +1306,9 @@ export function mergeCustomTypes(localList, remoteList) {
     const item = normalizeCustomType(all[i]);
     if (!item) continue;
     const prev = map.get(item.id);
-    if (!prev || item.updatedAt > prev.updatedAt) map.set(item.id, item);
+    if (!prev || item.updatedAt > prev.updatedAt) {
+      map.set(item.id, item);
+    }
   }
   return Array.from(map.values());
 }
@@ -1196,16 +1339,15 @@ export function mergeHandover(localH, remoteH) {
 }
 
 /* ==========================================================================
-   Filtering, History Grouping, Dashboard & Charts Series
+   Filtering, History Grouping, Dashboard, Charts, Share & Invite Code
    ========================================================================== */
 
-export function filterRecords(allRecords, options) {
-  const opts = options || {};
+export function filterRecords(allRecords, options = {}) {
   const active = getActiveRecords(allRecords);
-  const category = opts.category || 'all';
-  const range = opts.range || 'today';
-  const selectedDateKey = opts.selectedDateKey || '';
-  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const category = options.category || 'all';
+  const range = options.range || 'today';
+  const selectedDateKey = options.selectedDateKey || '';
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const todayKey = toLocalDateKey(nowMs);
 
   return active.filter((r) => {
@@ -1238,9 +1380,9 @@ export function filterRecords(allRecords, options) {
 export function getDiaperPhotosForDate(allRecords, dateKey) {
   const active = getActiveRecords(allRecords);
   const target = parseLocalDateKey(dateKey) ? dateKey : toLocalDateKey(Date.now());
-  return sortRecordsAsc(active.filter((r) =>
+  return sortRecordsAsc(active.filter((r) => (
     r.category === 'diaper' && Boolean(r.photoId) && toLocalDateKey(r.timestamp) === target
-  ));
+  )));
 }
 
 export function groupHistoryByDay(filteredRecords) {
@@ -1255,6 +1397,7 @@ export function groupHistoryByDay(filteredRecords) {
   }
 
   const sortedDayKeys = Array.from(map.keys()).sort((a, b) => (a < b ? 1 : (a > b ? -1 : 0)));
+
   return sortedDayKeys.map((dayKey) => ({
     dateKey: dayKey,
     records: sortRecordsAsc(map.get(dayKey))
@@ -1411,10 +1554,6 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
   };
 }
 
-/* ==========================================================================
-   Submit Guard, Sharing, CSV & Family Invite Code
-   ========================================================================== */
-
 export function createSubmitGuard(lockMs) {
   const duration = Number.isFinite(lockMs) ? lockMs : SUBMIT_LOCK_MS;
   let lockedUntil = 0;
@@ -1488,21 +1627,28 @@ export function buildCsv(allRecords) {
       r.note || ''
     ].map(csvEscape).join(','));
   }
+
   return '\uFEFF' + rows.join('\r\n');
 }
 
 function base64EncodeUtf8(str) {
-  const bytes = new TextEncoder().encode(str);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
+  if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  return str;
 }
 
 function base64DecodeUtf8(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+  if (typeof atob === 'function' && typeof TextDecoder !== 'undefined') {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  return b64;
 }
 
 export function encodeFamilyInvite(url, secret) {

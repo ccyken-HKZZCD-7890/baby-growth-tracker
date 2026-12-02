@@ -269,6 +269,94 @@ test('16. 統一 IndexedDB：讀寫日常記錄、成長檔案、相片 30 張 L
   }
 });
 
+/* ==================== 6. Growth Module, Rich Solid Food & Timeline/History Bridge ==================== */
+
+test('17. 分頁一「更多」合併去重：隱藏獨立打針／加固／里程碑，避免與成長檔案重複', () => {
+  assert(Array.isArray(Utils.RECORD_MORE_HIDDEN_IDS));
+  assert(Utils.RECORD_MORE_HIDDEN_IDS.includes('vaccine'));
+  assert(Utils.RECORD_MORE_HIDDEN_IDS.includes('solid'));
+  assert(Utils.RECORD_MORE_HIDDEN_IDS.includes('milestone'));
+});
+
+test('18. 成長檔案加固試食完整欄位：12 種食材、質地、7 大致敏原與試食日數保留', () => {
+  assert(Utils.SOLID_FOOD_PRESETS.length >= 12, '應保留 12 種常用加固食材');
+  assert(Utils.SOLID_TEXTURES.length >= 6, '應保留質地與份量標籤');
+  assert(Utils.SOLID_ALLERGENS.length >= 7, '應保留 7 大常見食物致敏原');
+
+  const item = Utils.normalizeGrowthItem({
+    id: 'solid_egg_01',
+    kind: 'solid',
+    foodName: '蛋黃',
+    texture: '糊狀/蓉狀・1–2 匙',
+    allergen: '雞蛋',
+    trialDays: 3,
+    reaction: 'watch',
+    date: '2026-12-02',
+    time: '12:30',
+    note: '食完精神好'
+  });
+  assertEqual(item.foodName, '蛋黃');
+  assertEqual(item.texture, '糊狀/蓉狀・1–2 匙');
+  assertEqual(item.allergen, '雞蛋');
+  assertEqual(item.trialDays, 3);
+  assertEqual(item.reaction, 'watch');
+  assertEqual(item.date, '2026-12-02');
+  assertEqual(item.time, '12:30');
+});
+
+test('19. 成長檔案自動連動 24H 時間線與過往清單（新增、更新與取消同步軟刪除）', () => {
+  const now = new Date(2026, 11, 2, 14, 0, 0).getTime();
+
+  // 1) Completed vaccine -> deterministic linked daily record
+  const vacLinked = Utils.buildLinkedRecordFromGrowth({
+    id: 'vac_dtap_1',
+    kind: 'vaccine',
+    stage: '2 個月',
+    title: '混合疫苗第一次',
+    done: true,
+    date: '2026-12-02',
+    time: '10:15',
+    note: '母嬰健康院'
+  }, null, now);
+  assert(vacLinked && vacLinked.id === 'gr_rec_vac_dtap_1');
+  assertEqual(vacLinked.category, 'more');
+  assertEqual(vacLinked.subType, 'vaccine');
+  assertEqual(vacLinked.growthId, 'vac_dtap_1');
+  assertEqual(Utils.formatTimeHM(vacLinked.timestamp), '10:15');
+
+  // 2) Solid food -> linked record with reaction, texture, allergen & trial days
+  const solidLinked = Utils.buildLinkedRecordFromGrowth({
+    id: 'solid_egg_01',
+    kind: 'solid',
+    foodName: '蛋黃',
+    texture: '糊狀/蓉狀',
+    allergen: '雞蛋',
+    trialDays: 2,
+    reaction: 'watch',
+    date: '2026-12-02',
+    time: '12:30'
+  }, null, now);
+  assert(solidLinked && solidLinked.id === 'gr_rec_solid_egg_01');
+  assertEqual(solidLinked.subType, 'solid');
+  assert(solidLinked.detailText.includes('蛋黃（觀察中）'));
+  assert(solidLinked.detailText.includes('致敏原:雞蛋'));
+  assert(solidLinked.detailText.includes('第2日'));
+
+  // Verify both appear on 2026-12-02 24H Timeline & History List
+  const tl = Utils.getTimelineDataForDate([vacLinked, solidLinked], '2026-12-02');
+  assertEqual(tl.events.length, 2);
+
+  // 3) Unchecking vaccine -> soft-deletes the linked daily record so it disappears cleanly
+  const vacRemoved = Utils.buildLinkedRecordFromGrowth({
+    id: 'vac_dtap_1',
+    kind: 'vaccine',
+    title: '混合疫苗第一次',
+    done: false
+  }, vacLinked, now + 5000);
+  assert(vacRemoved && vacRemoved.deletedAt > 0);
+  assertEqual(Utils.getActiveRecords([vacRemoved, solidLinked]).length, 1);
+});
+
 /* ==================== Runner ==================== */
 
 async function runAll() {
