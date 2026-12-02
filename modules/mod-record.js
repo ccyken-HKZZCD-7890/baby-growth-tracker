@@ -1,11 +1,15 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — modules/mod-record.js（分頁 1：日常快記獨立模組）
-   預設停於「食奶」；支援瓶餵/親餵、雙計時互斥、換片尿屎警報+影相、體溫生長、更多
-   「更多」內已將打針與加固合併為單一入口直達成長檔案（自動連動時間線及過往清單）
+   BB成長記錄表 v1.1 — modules/mod-record.js（分頁 1：日常快記獨立模組）
+   升級：
+   1. 儲存計時食奶／瞓覺前先執行 3 秒極速對數，若另一部手機已完成即自動攔截防重覆
+   2. 計時產出嘅食奶／瞓覺一律採用固定 Session ID (sess_feed_* / sess_sleep_*)，斷網亦 0% 重覆
+   3. 3 分鐘內防手殘重複快記食奶提示，避免兩公婆各自手動重複入數
    ========================================================================== */
 
 let ctx = null;
 let rootEl = null;
+
+const FEED_DUPLICATE_WINDOW_MS = 3 * 60 * 1000;
 
 const local = {
   mode: 'feed',
@@ -23,6 +27,7 @@ const local = {
   sleepNoteText: '',
   diaperNoteText: '',
   healthInputs: { temp: '', weight: '', height: '', head: '', note: '' },
+  isCheckingSave: false,
   submitGuard: null
 };
 
@@ -32,6 +37,19 @@ function clear(node) {
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
+}
+
+function findRecentFeedNear(records, targetTs, windowMs, excludeId) {
+  const active = ctx.utils.getActiveRecords(records);
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r || r.category !== 'feed') continue;
+    if (excludeId && r.id === excludeId) continue;
+    if (Math.abs(targetTs - r.timestamp) <= windowMs) {
+      return r;
+    }
+  }
+  return null;
 }
 
 function updateLiveTimersUI(nowMs) {
@@ -62,7 +80,7 @@ function updateLiveTimersUI(nowMs) {
     }
     if (meta) {
       if (ft.status === 'running') {
-        meta.textContent = '開始於 ' + ctx.utils.formatTimeHM(ft.startTime) + '（跨分頁／鎖屏照常準確計時）';
+        meta.textContent = '開始於 ' + ctx.utils.formatTimeHM(ft.startTime) + '（跨手機同步計時中）';
       } else if (ft.status === 'stopped') {
         meta.textContent = ctx.utils.formatTimeHM(ft.startTime) + '–' + ctx.utils.formatTimeHM(ft.endTime) + '，填好奶量按下方儲存';
       } else {
@@ -117,6 +135,13 @@ function renderFeedPanel() {
   const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
   const errEl = el('p', { id: 'feed-error', class: 'field-error', role: 'alert', hidden: true });
   const hintEl = el('p', { id: 'feed-save-hint', class: 'save-hint', 'aria-live': 'polite' });
+  const saveBtn = el('button', {
+    id: 'btn-save-feed',
+    type: 'submit',
+    class: 'btn-primary-save btn-theme-milk',
+    disabled: local.isCheckingSave,
+    text: local.isCheckingSave ? '🔄 對數防重覆中…' : '✅ 儲存今餐食奶記錄'
+  });
 
   const mlInput = el('input', {
     id: 'input-ml',
@@ -187,35 +212,86 @@ function renderFeedPanel() {
     onSubmit: async (e) => {
       e.preventDefault();
       errEl.hidden = true;
-      if (!local.submitGuard.tryAcquire()) return;
+      if (local.isCheckingSave || !local.submitGuard.tryAcquire()) return;
+
+      // 1. 先驗證輸入（格式不合即時提示，唔使等網路）
+      let amountMl = 0;
+      let milkType = 'direct';
+      if (local.feedMode === 'bottle') {
+        const chk = ctx.utils.validateAmount(local.feedAmountText, local.milkType);
+        if (!chk.valid) {
+          errEl.textContent = chk.error;
+          errEl.hidden = false;
+          local.submitGuard.releaseInFlight();
+          return;
+        }
+        amountMl = chk.amountMl;
+        milkType = local.milkType;
+      }
+
+      // 2. 記低提交一刻嘅本機計時狀態（避免對數拉回新狀態前遺失 startTime）
+      const snapBefore = ctx.getState();
+      const timerBefore = snapBefore.timers.feed;
+      const hadTimer = timerBefore.status !== 'idle' && Number.isFinite(timerBefore.startTime) && timerBefore.startTime > 0;
+      const sessionStartTime = hadTimer ? timerBefore.startTime : null;
+      const sessionStoppedEnd = timerBefore.status === 'stopped' ? timerBefore.endTime : null;
+
+      local.isCheckingSave = true;
+      saveBtn.disabled = true;
+      saveBtn.textContent = '🔄 雲端對數防重覆中…';
 
       try {
-        const curTimers = ctx.getState().timers;
-        let feedTimer = curTimers.feed;
-        const now = Date.now();
-        if (feedTimer.status === 'running') {
-          feedTimer = ctx.utils.stopTimer(feedTimer, now);
-        }
+        // 3. 有網時先花最多 3 秒極速對數，確保知道另一部手機有冇搶先儲存
+        await ctx.fastSyncBeforeSave(3000);
 
-        let amountMl = 0;
-        let milkType = 'direct';
-        if (local.feedMode === 'bottle') {
-          const chk = ctx.utils.validateAmount(local.feedAmountText, local.milkType);
-          if (!chk.valid) {
-            errEl.textContent = chk.error;
-            errEl.hidden = false;
+        const latestState = ctx.getState();
+        const now = Date.now();
+
+        // 4. 線上攔截：如另一位家人已完成同一節計時，即時阻止重複寫入並收起計時器
+        if (hadTimer && sessionStartTime) {
+          const dupSession = ctx.findCompletedSessionRecord(latestState.records, 'feed', sessionStartTime);
+          if (dupSession) {
+            if (latestState.timers.feed.status !== 'idle') {
+              await ctx.updateTimers({ ...latestState.timers, feed: ctx.utils.resetTimer(now) });
+            }
+            local.feedAmountText = '';
+            local.feedNoteText = '';
+            ctx.toast('⚠️ 另一位家人剛才已完成呢餐（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
+            render();
             return;
           }
-          amountMl = chk.amountMl;
-          milkType = local.milkType;
         }
 
-        const startTime = feedTimer.status === 'stopped' ? feedTimer.startTime : null;
-        const endTime = feedTimer.status === 'stopped' ? feedTimer.endTime : null;
+        const startTime = hadTimer ? sessionStartTime : null;
+        const endTime = hadTimer ? Math.max(sessionStartTime, sessionStoppedEnd || now) : null;
         const durationSec = startTime && endTime ? Math.max(1, Math.round((endTime - startTime) / 1000)) : null;
+        const targetTs = endTime || now;
+        const recordId = hadTimer && sessionStartTime
+          ? ctx.buildSessionRecordId('feed', sessionStartTime)
+          : ctx.utils.generateId('bt');
+
+        // 5. 3 分鐘防重複食奶提醒（連兩公婆各自手動快記都防埋）
+        const recentFeed = findRecentFeedNear(latestState.records, targetTs, FEED_DUPLICATE_WINDOW_MS, recordId);
+        if (recentFeed) {
+          const agoText = ctx.utils.formatSinceLabel(recentFeed.timestamp, now);
+          const summary = ctx.utils.formatRecordShortSummary(recentFeed);
+          const proceed = await ctx.openConfirmModal({
+            title: '⚠️ 剛才已有食奶記錄',
+            desc: '系統偵測到 ' + agoText + '（' + ctx.utils.formatTimeHM(recentFeed.timestamp) + '）已經記錄咗「' + summary + '」。確定係新一餐要再儲存？',
+            okText: '確定再儲存',
+            cancelText: '取消（唔重複記）',
+            danger: false
+          });
+          if (!proceed) {
+            if (hadTimer && ctx.getState().timers.feed.status !== 'idle') {
+              await ctx.updateTimers({ ...ctx.getState().timers, feed: ctx.utils.resetTimer(Date.now()) });
+            }
+            return;
+          }
+        }
 
         const record = {
-          id: ctx.utils.generateId('bt'),
+          id: recordId,
           category: 'feed',
           feedMode: local.feedMode,
           breastSide: local.feedMode === 'breast' ? local.breastSide : null,
@@ -224,7 +300,7 @@ function renderFeedPanel() {
           startTime,
           endTime,
           durationSec,
-          timestamp: endTime || now,
+          timestamp: targetTs,
           note: local.feedNoteText,
           createdAt: now,
           updatedAt: now,
@@ -233,17 +309,18 @@ function renderFeedPanel() {
 
         await ctx.saveRecord(record, local.feedMode === 'breast'
           ? '✅ 已記錄親餵（' + ctx.utils.BREAST_SIDES[local.breastSide] + '）'
-          : '✅ 已記錄食奶 ' + amountMl + ' ml');
+          : '✅ 已記錄食奶 ' + amountMl + ' ml', { immediate: true });
 
-        if (curTimers.feed.status !== 'idle') {
-          await ctx.updateTimers({ ...ctx.getState().timers, feed: ctx.utils.resetTimer(now) });
+        if (ctx.getState().timers.feed.status !== 'idle') {
+          await ctx.updateTimers({ ...ctx.getState().timers, feed: ctx.utils.resetTimer(Date.now()) });
         }
 
         local.feedAmountText = '';
         local.feedNoteText = '';
-        render();
       } finally {
+        local.isCheckingSave = false;
         local.submitGuard.releaseInFlight();
+        render();
       }
     }
   }, [
@@ -279,7 +356,7 @@ function renderFeedPanel() {
               return;
             }
             await ctx.updateTimers({ ...cur, feed: ctx.utils.startTimer(Date.now()) });
-            ctx.toast('🍼 已開始餵奶計時');
+            ctx.toast('🍼 已開始餵奶計時（已即時通知家人手機）');
           }
         }),
         el('button', {
@@ -412,7 +489,7 @@ function renderFeedPanel() {
     ]),
 
     el('div', { class: 'submit-area' }, [
-      el('button', { type: 'submit', class: 'btn-primary-save btn-theme-milk', text: '✅ 儲存今餐食奶記錄' }),
+      saveBtn,
       hintEl
     ])
   ]);
@@ -427,6 +504,72 @@ function renderSleepPanel() {
     placeholder: '可點上方「溢奶／哭鬧」或自行輸入…',
     value: local.sleepNoteText,
     onInput: (e) => { local.sleepNoteText = e.target.value; }
+  });
+
+  const stopSleepBtn = el('button', {
+    id: 'btn-sleep-stop',
+    type: 'button',
+    class: 'btn-primary-save btn-theme-sleep-stop',
+    hidden: true,
+    disabled: local.isCheckingSave,
+    text: local.isCheckingSave ? '🔄 對數防重覆中…' : '☀️ 起身結束並儲存',
+    onClick: async () => {
+      if (local.isCheckingSave || !local.submitGuard.tryAcquire()) return;
+      const snapBefore = ctx.getState();
+      const sleepBefore = snapBefore.timers.sleep;
+      if (sleepBefore.status !== 'running' || !Number.isFinite(sleepBefore.startTime)) {
+        local.submitGuard.releaseInFlight();
+        return;
+      }
+      const sessionStartTime = sleepBefore.startTime;
+
+      local.isCheckingSave = true;
+      stopSleepBtn.disabled = true;
+      stopSleepBtn.textContent = '🔄 雲端對數防重覆中…';
+
+      try {
+        // 先 3 秒極速對數，避免另一部手機已經按咗起身造成雙重瞓覺記錄
+        await ctx.fastSyncBeforeSave(3000);
+
+        const latestState = ctx.getState();
+        const now = Date.now();
+        const dupSession = ctx.findCompletedSessionRecord(latestState.records, 'sleep', sessionStartTime);
+        if (dupSession) {
+          if (latestState.timers.sleep.status !== 'idle') {
+            await ctx.updateTimers({ ...latestState.timers, sleep: ctx.utils.resetTimer(now) });
+          }
+          local.sleepNoteText = '';
+          ctx.toast('⚠️ 另一位家人剛才已按起身（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
+          return;
+        }
+
+        const safeEnd = Math.max(sessionStartTime + 1000, now);
+        const durationSec = Math.max(1, Math.round((safeEnd - sessionStartTime) / 1000));
+        const rec = {
+          id: ctx.buildSessionRecordId('sleep', sessionStartTime),
+          category: 'sleep',
+          startTime: sessionStartTime,
+          endTime: safeEnd,
+          timestamp: safeEnd,
+          durationSec,
+          sleepKind: ctx.utils.classifySleepKind(sessionStartTime),
+          note: local.sleepNoteText,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null
+        };
+
+        await ctx.saveRecord(rec, '☀️ 已儲存瞓覺記錄（' + ctx.utils.formatDurationLabel(durationSec) + '）', { immediate: true });
+        if (ctx.getState().timers.sleep.status !== 'idle') {
+          await ctx.updateTimers({ ...ctx.getState().timers, sleep: ctx.utils.resetTimer(Date.now()) });
+        }
+        local.sleepNoteText = '';
+      } finally {
+        local.isCheckingSave = false;
+        local.submitGuard.releaseInFlight();
+        render();
+      }
+    }
   });
 
   return el('div', { class: 'record-form' }, [
@@ -461,45 +604,10 @@ function renderSleepPanel() {
               return;
             }
             await ctx.updateTimers({ ...cur, sleep: ctx.utils.startTimer(Date.now()) });
-            ctx.toast('🌙 已開始瞓覺計時');
+            ctx.toast('🌙 已開始瞓覺計時（已即時通知家人手機）');
           }
         }),
-        el('button', {
-          id: 'btn-sleep-stop',
-          type: 'button',
-          class: 'btn-primary-save btn-theme-sleep-stop',
-          hidden: true,
-          text: '☀️ 起身結束並儲存',
-          onClick: async () => {
-            if (!local.submitGuard.tryAcquire()) return;
-            try {
-              const cur = ctx.getState().timers;
-              const now = Date.now();
-              const stopped = ctx.utils.stopTimer(cur.sleep, now);
-              if (stopped.status !== 'stopped') return;
-              const durationSec = Math.max(1, Math.round((stopped.endTime - stopped.startTime) / 1000));
-              const rec = {
-                id: ctx.utils.generateId('bt'),
-                category: 'sleep',
-                startTime: stopped.startTime,
-                endTime: stopped.endTime,
-                timestamp: stopped.endTime,
-                durationSec,
-                sleepKind: ctx.utils.classifySleepKind(stopped.startTime),
-                note: local.sleepNoteText,
-                createdAt: now,
-                updatedAt: now,
-                deletedAt: null
-              };
-              await ctx.saveRecord(rec, '☀️ 已儲存瞓覺記錄（' + ctx.utils.formatDurationLabel(durationSec) + '）');
-              await ctx.updateTimers({ ...ctx.getState().timers, sleep: ctx.utils.resetTimer(now) });
-              local.sleepNoteText = '';
-              render();
-            } finally {
-              local.submitGuard.releaseInFlight();
-            }
-          }
-        }),
+        stopSleepBtn,
         el('button', {
           id: 'btn-sleep-cancel',
           type: 'button',
@@ -891,7 +999,6 @@ function renderMorePanel() {
   const allTypes = visibleBuiltin.concat(activeCustom);
   const selectedItem = allTypes.find((t) => t.id === local.activeMoreId) || null;
 
-  // Build grid: regular daily more items + ONE merged Growth entry (打針・加固・里程碑 -> opens Growth module)
   const gridChildren = allTypes.map((item) => el('button', {
     type: 'button',
     class: 'more-item-btn',
@@ -905,7 +1012,6 @@ function renderMorePanel() {
     el('span', { class: 'more-item-name', text: item.label })
   ]));
 
-  // Merged 打針 + 加固 (+ 里程碑) single button -> jumps straight to Growth module (defaults to 加固)
   gridChildren.push(el('button', {
     type: 'button',
     class: 'more-item-btn is-growth-entry',
@@ -1189,7 +1295,7 @@ export default {
     rootEl = null;
   },
   onDataChange() {
-    render();
+    if (!local.isCheckingSave) render();
   },
   onTick(nowMs) {
     updateLiveTimersUI(nowMs);

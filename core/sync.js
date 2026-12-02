@@ -1,6 +1,10 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — core/sync.js（Google Sheets 即時同步＋Drive 冷封存引擎）
-   100% 沿用現有 /exec 網址與權限，零重新授權，離線先寫 IndexedDB、連網即補傳
+   BB成長記錄表 v1.1 — core/sync.js（Google Sheets 即時同步＋Drive 冷封存引擎）
+   升級：
+   1. 計時／記錄 0 秒即推（immediate）＋日常背景同步瘦身（無改動時跳過 syncGrowth 快一倍）
+   2. 動態加速輪詢：計時進行中每 8 秒同步一次，平時閒置每 15 秒同步一次
+   3. 儲存前極速對數 syncFastCheck（3 秒逾時保護＋排隊共用進行中請求，收得差唔會卡死）
+   4. 固定計時 Session ID (sess_feed_* / sess_sleep_*) ＋防殭屍計時器自動歸零
    ========================================================================== */
 
 import {
@@ -11,15 +15,92 @@ import {
   mergeHandover,
   applyRemotePurgeMeta,
   pruneRecordsForArchive,
-  createEmptyHandover
+  createEmptyHandover,
+  createIdleTimer,
+  getActiveRecords
 } from './utils.js';
+
+const POLL_MS_ACTIVE_TIMER = 8000;
+const POLL_MS_IDLE = 15000;
+const DEFAULT_FETCH_TIMEOUT_MS = 15000;
+
+/**
+ * 產生計時器專屬嘅確定性記錄 ID，確保就算兩部手機斷網同時完成同一節計時，
+ * 連網合併時仍會自動合併為 1 筆記錄，絕不產生重複食奶／瞓覺。
+ */
+export function buildSessionRecordId(kind, startTime) {
+  const safeKind = kind === 'sleep' ? 'sleep' : 'feed';
+  const ts = Math.floor(Number(startTime));
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  return 'sess_' + safeKind + '_' + ts;
+}
+
+/**
+ * 檢查記錄清單中是否已存在對應計時區段（同一固定 ID 或相同開始時間 ±2 秒）嘅有效記錄
+ */
+export function findCompletedSessionRecord(records, kind, startTime) {
+  const ts = Math.floor(Number(startTime));
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  const targetId = buildSessionRecordId(kind, ts);
+  const active = getActiveRecords(records);
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r) continue;
+    if (r.id === targetId) return r;
+    if (r.category === kind && Number.isFinite(r.startTime) && Math.abs(r.startTime - ts) <= 2000) {
+      return r;
+    }
+  }
+  return null;
+}
+
+/**
+ * 防殭屍計時器校正：
+ * 若某計時器（running / stopped）對應嘅固定計時記錄已經存在於 records，
+ * 代表另一部手機已經完成並儲存該節計時，立即將殘留計時器強制歸零。
+ */
+export function reconcileTimersWithRecords(timers, records, nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const next = {
+    feed: timers && timers.feed ? { ...timers.feed } : createIdleTimer(0),
+    sleep: timers && timers.sleep ? { ...timers.sleep } : createIdleTimer(0)
+  };
+  const clearedKinds = [];
+
+  ['feed', 'sleep'].forEach((kind) => {
+    const t = next[kind];
+    if (t && t.status !== 'idle' && Number.isFinite(t.startTime) && t.startTime > 0) {
+      const completed = findCompletedSessionRecord(records, kind, t.startTime);
+      if (completed) {
+        next[kind] = createIdleTimer(Math.max(now, (Number(t.updatedAt) || 0) + 1));
+        clearedKinds.push({ kind, record: completed });
+      }
+    }
+  });
+
+  return { timers: next, clearedKinds };
+}
 
 export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   let syncing = false;
-  let intervalId = null;
+  let activeSyncPromise = null;
+  let pollTimerId = null;
   let debounceTimer = null;
   let lastError = '';
-  let cachedConfig = { url: '', secret: '', deviceName: '', lastSyncAt: 0, lastPurgedAt: 0, lastBackupAt: 0, dirty: false, growthDirty: false };
+  let lastSuccessfulPullAt = 0;
+  let autoSyncStarted = false;
+
+  let cachedConfig = {
+    url: '',
+    secret: '',
+    deviceName: '',
+    lastSyncAt: 0,
+    lastPurgedAt: 0,
+    lastBackupAt: 0,
+    dirty: false,
+    growthDirty: false
+  };
 
   function isConfigured(cfg) {
     const c = cfg || cachedConfig;
@@ -61,7 +142,39 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     emitStatus('synced', '已同步');
   }
 
-  async function postGas(payload) {
+  function getCurrentPollIntervalMs() {
+    try {
+      const snap = getState();
+      const t = snap && snap.timers ? snap.timers : null;
+      const anyActive = Boolean(
+        t && (
+          (t.feed && t.feed.status !== 'idle') ||
+          (t.sleep && t.sleep.status !== 'idle')
+        )
+      );
+      return anyActive ? POLL_MS_ACTIVE_TIMER : POLL_MS_IDLE;
+    } catch (_) {
+      return POLL_MS_IDLE;
+    }
+  }
+
+  function scheduleNextPoll() {
+    if (pollTimerId) {
+      window.clearTimeout(pollTimerId);
+      pollTimerId = null;
+    }
+    if (!autoSyncStarted || !isConfigured(cachedConfig)) return;
+
+    const delay = getCurrentPollIntervalMs();
+    pollTimerId = window.setTimeout(async () => {
+      if (!document.hidden && isConfigured(cachedConfig) && navigator.onLine !== false) {
+        await syncNow({ silent: true, includeGrowth: false });
+      }
+      scheduleNextPoll();
+    }, delay);
+  }
+
+  async function postGas(payload, timeoutMs) {
     const cfg = cachedConfig;
     if (!isConfigured(cfg)) {
       throw new Error('尚未設定 Google 同步網址或密碼');
@@ -69,18 +182,40 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       throw new Error('目前處於離線狀態');
     }
-    const resp = await fetch(cfg.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ ...payload, secret: cfg.secret }),
-      redirect: 'follow'
-    });
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const data = await resp.json();
-    if (!data || !data.ok) {
-      throw new Error((data && data.error) || '伺服器回應格式無效');
+
+    const capMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : DEFAULT_FETCH_TIMEOUT_MS;
+
+    let controller = null;
+    let timer = null;
+    if (typeof AbortController !== 'undefined') {
+      controller = new AbortController();
+      timer = window.setTimeout(() => controller.abort(), capMs);
     }
-    return data;
+
+    try {
+      const resp = await fetch(cfg.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ ...payload, secret: cfg.secret }),
+        redirect: 'follow',
+        signal: controller ? controller.signal : undefined
+      });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      if (!data || !data.ok) {
+        throw new Error((data && data.error) || '伺服器回應格式無效');
+      }
+      return data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('連線逾時');
+      }
+      throw err;
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
   }
 
   async function markDirtyAndSchedule(opts = {}) {
@@ -91,10 +226,26 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     await db.saveSyncConfig(cachedConfig);
     refreshBadge();
 
-    if (debounceTimer) window.clearTimeout(debounceTimer);
+    if (debounceTimer) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+
+    if (opts.immediate) {
+      // 計時開始／停止／儲存記錄：0 秒即推，縮短跨手機延遲
+      syncNow({
+        silent: true,
+        includeGrowth: Boolean(opts.growth),
+        skipPhotos: Boolean(opts.skipPhotos)
+      });
+      scheduleNextPoll();
+      return;
+    }
+
     debounceTimer = window.setTimeout(() => {
-      syncNow({ silent: true });
-    }, 900);
+      syncNow({ silent: true, includeGrowth: Boolean(opts.growth) });
+    }, 600);
+    scheduleNextPoll();
   }
 
   async function syncNow(opts = {}) {
@@ -107,113 +258,177 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       refreshBadge();
       return { ok: false, reason: 'offline', error: '目前處於離線狀態，資料已安全存於本機 IndexedDB，連網會自動補傳' };
     }
-    if (syncing) {
+
+    if (syncing && activeSyncPromise) {
+      if (opts.waitIfBusy) {
+        const waitMs = Number.isFinite(Number(opts.timeoutMs)) ? Number(opts.timeoutMs) : 3000;
+        try {
+          const raced = await Promise.race([
+            activeSyncPromise,
+            new Promise((resolve) => window.setTimeout(() => resolve({ ok: false, reason: 'timeout' }), waitMs))
+          ]);
+          return raced;
+        } catch (_) {
+          return { ok: false, reason: 'busy', error: '正在同步中…' };
+        }
+      }
       return { ok: false, reason: 'busy', error: '正在同步中…' };
     }
 
-    syncing = true;
-    lastError = '';
-    refreshBadge();
-
-    try {
-      // 1. Upload pending diaper photos to Google Drive first
-      const pendingPhotos = await db.getPendingPhotoUploads();
-      for (let i = 0; i < pendingPhotos.length; i += 1) {
-        const ph = pendingPhotos[i];
-        if (!ph || !ph.dataUrl) continue;
-        const b64 = ph.dataUrl.indexOf(',') > -1 ? ph.dataUrl.split(',')[1] : '';
-        if (!b64) continue;
-        try {
-          const upRes = await postGas({
-            action: 'uploadPhoto',
-            photoId: ph.photoId,
-            fileName: ph.fileName || (ph.photoId + '.jpg'),
-            mimeType: 'image/jpeg',
-            base64: b64
-          });
-          if (upRes && upRes.ok) {
-            await db.markPhotoUploaded(ph.photoId, upRes.fileId || '');
-          }
-        } catch (_) {
-          // Non-fatal: keep photo marked pendingUpload and retry next sync
-        }
-      }
-
-      // 2. Sync hot daily records & shared state
-      const snapshot = getState();
-      const data = await postGas({
-        deviceName: cachedConfig.deviceName || '未命名裝置',
-        clientTime: Date.now(),
-        records: snapshot.records,
-        timers: snapshot.timers,
-        customTypes: snapshot.customTypes,
-        handover: snapshot.handover || createEmptyHandover(0)
-      });
-
-      const latestLocal = getState();
-      let baseLocalRecords = latestLocal.records;
-      const remotePurge = data && data.purgeMeta ? data.purgeMeta : null;
-      if (remotePurge && Number(remotePurge.purgedAt) > (Number(cachedConfig.lastPurgedAt) || 0)) {
-        baseLocalRecords = applyRemotePurgeMeta(baseLocalRecords, remotePurge);
-        cachedConfig.lastPurgedAt = Number(remotePurge.purgedAt);
-      }
-
-      const mergedRecs = mergeRecordsById(baseLocalRecords, data.records || []);
-      const mergedTimers = mergeTimers(latestLocal.timers, data.timers || {});
-      const mergedCustom = mergeCustomTypes(latestLocal.customTypes, data.customTypes || []);
-      const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
-
-      // 3. Sync Growth tab items
-      let mergedGrowth = latestLocal.growth || [];
-      try {
-        const growthData = await postGas({
-          action: 'syncGrowth',
-          items: mergedGrowth
-        });
-        if (growthData && Array.isArray(growthData.items)) {
-          mergedGrowth = mergeGrowthItems(mergedGrowth, growthData.items);
-        }
-      } catch (_) {
-        // Growth sync failure should not block daily record sync
-      }
-
-      // Persist all merged data into Unified IndexedDB
-      await db.replaceAllRecords(mergedRecs.records);
-      await db.replaceAllGrowth(mergedGrowth);
-      await db.saveTimers({ feed: mergedTimers.feed, sleep: mergedTimers.sleep });
-      await db.saveCustomTypes(mergedCustom);
-      await db.saveHandover(mergedHandover);
-
-      cachedConfig.lastSyncAt = Date.now();
-      cachedConfig.dirty = false;
-      cachedConfig.growthDirty = false;
-      await db.saveSyncConfig(cachedConfig);
-
-      const conflictWarning = (data && data.conflictWarning) || mergedTimers.conflictMessage || '';
-      if (typeof onMerged === 'function') {
-        onMerged({
-          records: mergedRecs.records,
-          growth: mergedGrowth,
-          timers: { feed: mergedTimers.feed, sleep: mergedTimers.sleep },
-          customTypes: mergedCustom,
-          handover: mergedHandover,
-          added: mergedRecs.added,
-          updated: mergedRecs.updated,
-          conflictWarning,
-          silent: Boolean(opts.silent)
-        });
-      }
-
-      syncing = false;
+    const run = async () => {
+      syncing = true;
       lastError = '';
       refreshBadge();
-      return { ok: true, added: mergedRecs.added, updated: mergedRecs.updated };
-    } catch (err) {
-      syncing = false;
-      lastError = err && err.message ? err.message : '網路或權限錯誤';
-      refreshBadge();
-      return { ok: false, reason: 'network', error: lastError };
+
+      const reqTimeout = opts.timeoutMs || DEFAULT_FETCH_TIMEOUT_MS;
+      const shouldUploadPhotos = !opts.skipPhotos;
+      const shouldSyncGrowth = Boolean(opts.includeGrowth || cachedConfig.growthDirty);
+
+      try {
+        // 1. Upload pending diaper photos (skipped during fast pre-save check for speed)
+        if (shouldUploadPhotos) {
+          const pendingPhotos = await db.getPendingPhotoUploads();
+          for (let i = 0; i < pendingPhotos.length; i += 1) {
+            const ph = pendingPhotos[i];
+            if (!ph || !ph.dataUrl) continue;
+            const b64 = ph.dataUrl.indexOf(',') > -1 ? ph.dataUrl.split(',')[1] : '';
+            if (!b64) continue;
+            try {
+              const upRes = await postGas({
+                action: 'uploadPhoto',
+                photoId: ph.photoId,
+                fileName: ph.fileName || (ph.photoId + '.jpg'),
+                mimeType: 'image/jpeg',
+                base64: b64
+              }, DEFAULT_FETCH_TIMEOUT_MS);
+              if (upRes && upRes.ok) {
+                await db.markPhotoUploaded(ph.photoId, upRes.fileId || '');
+              }
+            } catch (_) {
+              // Non-fatal: retry next sync
+            }
+          }
+        }
+
+        // 2. Sync hot daily records & shared timers/state
+        const snapshot = getState();
+        const data = await postGas({
+          deviceName: cachedConfig.deviceName || '未命名裝置',
+          clientTime: Date.now(),
+          records: snapshot.records,
+          timers: snapshot.timers,
+          customTypes: snapshot.customTypes,
+          handover: snapshot.handover || createEmptyHandover(0)
+        }, reqTimeout);
+
+        const latestLocal = getState();
+        let baseLocalRecords = latestLocal.records;
+        const remotePurge = data && data.purgeMeta ? data.purgeMeta : null;
+        if (remotePurge && Number(remotePurge.purgedAt) > (Number(cachedConfig.lastPurgedAt) || 0)) {
+          baseLocalRecords = applyRemotePurgeMeta(baseLocalRecords, remotePurge);
+          cachedConfig.lastPurgedAt = Number(remotePurge.purgedAt);
+        }
+
+        const mergedRecs = mergeRecordsById(baseLocalRecords, data.records || []);
+        const mergedTimers = mergeTimers(latestLocal.timers, data.timers || {});
+        const reconciled = reconcileTimersWithRecords(
+          { feed: mergedTimers.feed, sleep: mergedTimers.sleep },
+          mergedRecs.records,
+          Date.now()
+        );
+        const finalTimers = reconciled.timers;
+        const mergedCustom = mergeCustomTypes(latestLocal.customTypes, data.customTypes || []);
+        const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
+
+        // 3. Lean sync: only hit syncGrowth when Growth tab changed or explicitly requested
+        let mergedGrowth = latestLocal.growth || [];
+        let growthSynced = false;
+        if (shouldSyncGrowth) {
+          try {
+            const growthData = await postGas({
+              action: 'syncGrowth',
+              items: mergedGrowth
+            }, reqTimeout);
+            if (growthData && Array.isArray(growthData.items)) {
+              mergedGrowth = mergeGrowthItems(mergedGrowth, growthData.items);
+              growthSynced = true;
+            }
+          } catch (_) {
+            // Non-fatal: keep growthDirty true to retry
+          }
+        }
+
+        // Persist merged state into Unified IndexedDB
+        await db.replaceAllRecords(mergedRecs.records);
+        if (growthSynced) {
+          await db.replaceAllGrowth(mergedGrowth);
+        }
+        await db.saveTimers(finalTimers);
+        await db.saveCustomTypes(mergedCustom);
+        await db.saveHandover(mergedHandover);
+
+        cachedConfig.lastSyncAt = Date.now();
+        // If zombie timers were reconciled away, keep dirty=true once so server clears them too
+        cachedConfig.dirty = reconciled.clearedKinds.length > 0;
+        if (growthSynced) cachedConfig.growthDirty = false;
+        await db.saveSyncConfig(cachedConfig);
+
+        lastSuccessfulPullAt = Date.now();
+
+        const conflictWarning = (data && data.conflictWarning) || mergedTimers.conflictMessage || '';
+        if (typeof onMerged === 'function') {
+          await onMerged({
+            records: mergedRecs.records,
+            growth: mergedGrowth,
+            timers: finalTimers,
+            customTypes: mergedCustom,
+            handover: mergedHandover,
+            added: mergedRecs.added,
+            updated: mergedRecs.updated,
+            conflictWarning,
+            clearedZombieKinds: reconciled.clearedKinds,
+            silent: Boolean(opts.silent)
+          });
+        }
+
+        syncing = false;
+        lastError = '';
+        refreshBadge();
+        scheduleNextPoll();
+        return { ok: true, added: mergedRecs.added, updated: mergedRecs.updated };
+      } catch (err) {
+        syncing = false;
+        lastError = err && err.message ? err.message : '網路或權限錯誤';
+        refreshBadge();
+        scheduleNextPoll();
+        return { ok: false, reason: 'network', error: lastError };
+      } finally {
+        activeSyncPromise = null;
+      }
+    };
+
+    activeSyncPromise = run();
+    return activeSyncPromise;
+  }
+
+  /**
+   * 儲存前極速對數（預設 3 秒逾時、跳過相片與成長分頁，只拉最新記錄與計時狀態）
+   */
+  async function syncFastCheck(timeoutMs = 3000) {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, skipped: true, reason: 'not_configured' };
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, skipped: true, reason: 'offline' };
+    }
+    return syncNow({
+      silent: true,
+      includeGrowth: false,
+      skipPhotos: true,
+      timeoutMs,
+      waitIfBusy: true
+    });
   }
 
   /* ---- Photo Remote Fetch ---- */
@@ -247,7 +462,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         saveToDrive: true,
         deviceName: cachedConfig.deviceName || '未命名裝置',
         records: localSnapshot.records
-      });
+      }, 25000);
 
       const serverKept = Array.isArray(res.records)
         ? res.records
@@ -267,7 +482,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       await db.saveSyncConfig(cachedConfig);
 
       if (typeof onMerged === 'function') {
-        onMerged({
+        await onMerged({
           records: serverKept,
           growth: localSnapshot.growth,
           timers: localSnapshot.timers,
@@ -276,6 +491,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           added: 0,
           updated: 0,
           conflictWarning: '',
+          clearedZombieKinds: [],
           silent: true
         });
       }
@@ -299,13 +515,12 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     if (!isConfigured(cachedConfig)) {
       return { ok: false, error: '尚未設定 Google 同步，無法寫入 Google Drive' };
     }
-    // Push latest local edits first so snapshot is 100% up-to-date
-    await syncNow({ silent: true });
+    await syncNow({ silent: true, includeGrowth: true });
     try {
       const res = await postGas({
         action: 'cloudBackup',
         deviceName: cachedConfig.deviceName || '未命名裝置'
-      });
+      }, 25000);
       cachedConfig.lastBackupAt = Number(res.updatedAt) || Date.now();
       await db.saveSyncConfig(cachedConfig);
       return {
@@ -358,16 +573,13 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
 
   async function startAutoSync() {
     await loadConfigFromDb();
-    if (intervalId) window.clearInterval(intervalId);
-    intervalId = window.setInterval(() => {
-      if (!document.hidden && isConfigured(cachedConfig)) {
-        syncNow({ silent: true });
-      }
-    }, 30000);
+    autoSyncStarted = true;
 
     window.addEventListener('online', () => {
       refreshBadge();
-      if (isConfigured(cachedConfig)) syncNow({ silent: true });
+      if (isConfigured(cachedConfig)) {
+        syncNow({ silent: true, includeGrowth: true });
+      }
     });
 
     window.addEventListener('offline', () => {
@@ -376,34 +588,51 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && isConfigured(cachedConfig)) {
-        syncNow({ silent: true });
+        syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
+        scheduleNextPoll();
       }
     });
 
     refreshBadge();
     if (isConfigured(cachedConfig)) {
-      syncNow({ silent: true });
+      await syncNow({ silent: true, includeGrowth: true });
     }
+    scheduleNextPoll();
   }
 
   return {
     isConfigured: () => isConfigured(cachedConfig),
     getConfig: () => ({ ...cachedConfig }),
+    getLastPullAt: () => lastSuccessfulPullAt,
     loadConfigFromDb,
     saveConfig: async (nextCfg) => {
       cachedConfig = await db.saveSyncConfig(nextCfg);
       lastError = '';
       refreshBadge();
+      scheduleNextPoll();
     },
     disconnect: async () => {
       cachedConfig = await db.saveSyncConfig({
-        url: '', secret: '', deviceName: '', lastSyncAt: 0, lastPurgedAt: 0, lastBackupAt: 0, dirty: false, growthDirty: false
+        url: '',
+        secret: '',
+        deviceName: '',
+        lastSyncAt: 0,
+        lastPurgedAt: 0,
+        lastBackupAt: 0,
+        dirty: false,
+        growthDirty: false
       });
       lastError = '';
+      if (pollTimerId) {
+        window.clearTimeout(pollTimerId);
+        pollTimerId = null;
+      }
       refreshBadge();
     },
     markDirtyAndSchedule,
     syncNow,
+    syncFastCheck,
+    reschedulePolling: scheduleNextPoll,
     fetchPhoto,
     archiveToDriveAndPurge,
     runCloudBackup,

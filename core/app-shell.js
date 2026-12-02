@@ -4,13 +4,18 @@
    1. 啟動統一 IndexedDB (baby-tracker-unified.v1) 並執行 v0.9 無損自動遷移
    2. 動態 import() 懶加載全部分頁模組（含快記、時間線、過往清單、圖表、成長檔案、預留更多）
    3. 成長檔案 ↔ 時間線／過往清單雙向自動連動（打針、里程碑、加固試食全數同步落日常記錄）
-   4. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋頂部即時摘要＋交更便條＋多層彈窗堆疊
+   4. 常駐跨分頁餵奶／瞓覺互斥計時引擎＋0 秒即時推送＋儲存前對數接口＋多層彈窗堆疊
    ========================================================================== */
 
 import * as Utils from './utils.js';
 import { createUnifiedDB } from './db.js';
 import { createPhotoManager } from './photo.js';
-import { createSyncEngine } from './sync.js';
+import {
+  createSyncEngine,
+  buildSessionRecordId,
+  findCompletedSessionRecord,
+  reconcileTimersWithRecords
+} from './sync.js';
 
 const MODULE_MAP = {
   record: '../modules/mod-record.js',
@@ -97,7 +102,7 @@ function initAppShell() {
     toastTimer = window.setTimeout(() => {
       box.hidden = true;
       toastUndoAction = null;
-    }, toastUndoAction ? 8000 : 3000);
+    }, toastUndoAction ? 8000 : 3500);
   }
 
   function applyTheme(theme) {
@@ -270,7 +275,7 @@ function initAppShell() {
   }
 
   /* ========================================================================
-     3. State Mutation APIs + Growth <-> Daily Records Auto-Link Bridge
+     3. State Mutation APIs + Instant Sync Push + Growth Auto-Link Bridge
      ======================================================================== */
 
   async function upsertRecordInState(rawRecord) {
@@ -283,11 +288,17 @@ function initAppShell() {
     return clean;
   }
 
-  async function saveRecord(rawRecord, toastMsg) {
+  async function saveRecord(rawRecord, toastMsg, opts = {}) {
     const clean = await upsertRecordInState(rawRecord);
     if (!clean) {
       toast('記錄資料格式無效，未能儲存');
       return null;
+    }
+
+    // Reconcile timers immediately if saving a timed session record
+    const recCheck = reconcileTimersWithRecords(state.timers, state.records, Date.now());
+    if (recCheck.clearedKinds.length > 0) {
+      state.timers = await db.saveTimers(recCheck.timers);
     }
 
     // If editing a record that was auto-linked from Growth, sync date/time/note back to Growth
@@ -310,7 +321,9 @@ function initAppShell() {
 
     notifyActiveModule('record_saved');
     if (toastMsg) toast(toastMsg);
-    sync.markDirtyAndSchedule();
+    // 0s immediate push for feed/sleep saves so other family phones see it right away
+    const immediatePush = opts.immediate !== undefined ? Boolean(opts.immediate) : (clean.category === 'feed' || clean.category === 'sleep');
+    sync.markDirtyAndSchedule({ immediate: immediatePush });
     return clean;
   }
 
@@ -347,7 +360,6 @@ function initAppShell() {
     if (idx >= 0) state.growth[idx] = clean;
     else state.growth.push(clean);
 
-    // Bridge -> Daily Records (Timeline & History List)
     const linkedId = 'gr_rec_' + clean.id;
     const existingLinked = state.records.find((r) => r.id === linkedId) || null;
     const linkedRec = Utils.buildLinkedRecordFromGrowth(clean, existingLinked, Date.now());
@@ -366,10 +378,6 @@ function initAppShell() {
     return clean;
   }
 
-  /**
-   * One-time idempotent check on startup: ensure any active v0.9/migrated Growth items
-   * that don't yet have a linked daily record (not even a soft-deleted one) appear on Timeline/History.
-   */
   async function ensureGrowthLinkedRecords() {
     let added = 0;
     for (let i = 0; i < state.growth.length; i += 1) {
@@ -391,12 +399,18 @@ function initAppShell() {
 
   async function updateTimers(nextTimers) {
     const resolved = Utils.resolveDualRunningTimers(nextTimers, Date.now());
-    state.timers = await db.saveTimers({ feed: resolved.feed, sleep: resolved.sleep });
+    const reconciled = reconcileTimersWithRecords(
+      { feed: resolved.feed, sleep: resolved.sleep },
+      state.records,
+      Date.now()
+    );
+    state.timers = await db.saveTimers(reconciled.timers);
     if (resolved.conflictResolved && resolved.conflictMessage) {
       toast(resolved.conflictMessage);
     }
     notifyActiveModule('timers_updated');
-    sync.markDirtyAndSchedule();
+    // 計時開始／停止／取消：0 秒即時推送至雲端並動態調整輪詢速度
+    sync.markDirtyAndSchedule({ immediate: true, skipPhotos: true });
     return state.timers;
   }
 
@@ -411,8 +425,15 @@ function initAppShell() {
     state.handover = await db.saveHandover(nextHandover);
     renderHandoverBar();
     if (msg) toast(msg);
-    sync.markDirtyAndSchedule();
+    sync.markDirtyAndSchedule({ immediate: true, skipPhotos: true });
     return state.handover;
+  }
+
+  async function fastSyncBeforeSave(timeoutMs = 3000) {
+    if (!sync || !sync.isConfigured()) {
+      return { ok: false, skipped: true };
+    }
+    return sync.syncFastCheck(timeoutMs);
   }
 
   /* ========================================================================
@@ -443,6 +464,9 @@ function initAppShell() {
     saveGrowthItem,
     updateTimers,
     updateCustomTypes,
+    buildSessionRecordId,
+    findCompletedSessionRecord,
+    fastSyncBeforeSave,
     openEditModal: (opts) => openEditModal(opts),
     openCustomManagerModal: () => openCustomManagerModal(),
     openDynamicModal,
@@ -460,7 +484,6 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    // Update bottom 5 tabs ARIA & active highlight (Growth is a sub-page entered from Record -> More)
     document.querySelectorAll('.bottom-tab').forEach((btn) => {
       const isSelected = btn.getAttribute('data-tab') === tabId;
       btn.setAttribute('aria-selected', String(isSelected));
@@ -518,6 +541,16 @@ function initAppShell() {
       stage.appendChild(el('div', { class: 'empty-state', text: '畫面渲染異常，請重試。' }));
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
+
+    // 切入「快記」或「成長」分頁時，若距離上次同步已超過數秒，背景自動快拉最新狀態
+    if (sync && sync.isConfigured() && navigator.onLine !== false) {
+      const elapsed = Date.now() - sync.getLastPullAt();
+      if (tabId === 'record' && elapsed > 4000) {
+        sync.syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
+      } else if (tabId === 'growth' && elapsed > 8000) {
+        sync.syncNow({ silent: true, includeGrowth: true, skipPhotos: true });
+      }
+    }
   }
 
   /* ========================================================================
@@ -1317,14 +1350,14 @@ function initAppShell() {
         return;
       }
       const prev = sync.getConfig();
-      await sync.saveConfig({ ...prev, url, secret, deviceName, dirty: true });
-      const res = await sync.syncNow({ silent: false });
+      await sync.saveConfig({ ...prev, url, secret, deviceName, dirty: true, growthDirty: true });
+      const res = await sync.syncNow({ silent: false, includeGrowth: true });
       await refreshSyncModalInfo();
       toast(res.ok ? '✅ 雙雲端連線成功並已完成同步！' : ('連線失敗：' + (res.error || '請檢查網址或密碼')));
     });
 
     $('btn-sync-now').addEventListener('click', async () => {
-      const res = await sync.syncNow({ silent: false });
+      const res = await sync.syncNow({ silent: false, includeGrowth: true });
       await refreshSyncModalInfo();
       toast(res.ok ? '✅ 已完成即時同步' : (res.error || '同步失敗'));
     });
@@ -1354,9 +1387,9 @@ function initAppShell() {
       const decoded = Utils.decodeFamilyInvite($('input-invite-code').value);
       if (!decoded.valid) return toast(decoded.error);
       const prev = sync.getConfig();
-      await sync.saveConfig({ ...prev, url: decoded.url, secret: decoded.secret, dirty: true });
+      await sync.saveConfig({ ...prev, url: decoded.url, secret: decoded.secret, dirty: true, growthDirty: true });
       $('input-invite-code').value = '';
-      const res = await sync.syncNow({ silent: false });
+      const res = await sync.syncNow({ silent: false, includeGrowth: true });
       await refreshSyncModalInfo();
       toast(res.ok ? '✅ 已成功加入家庭同步！' : ('連線異常：' + (res.error || '')));
     });
@@ -1568,11 +1601,14 @@ function initAppShell() {
 
     state.records = records;
     state.growth = growth;
-    state.timers = timers;
+    const startupReconciled = reconcileTimersWithRecords(timers, records, Date.now());
+    state.timers = startupReconciled.timers;
+    if (startupReconciled.clearedKinds.length > 0) {
+      await db.saveTimers(state.timers);
+    }
     state.customTypes = customTypes;
     state.handover = handover;
 
-    // Ensure migrated/existing Growth items appear on Timeline & History List
     await ensureGrowthLinkedRecords();
 
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -1596,8 +1632,13 @@ function initAppShell() {
         state.handover = merged.handover;
         await ensureGrowthLinkedRecords();
         notifyActiveModule('sync_merged');
+
         if (merged.conflictWarning) {
           toast('⚠️ ' + merged.conflictWarning);
+        } else if (Array.isArray(merged.clearedZombieKinds) && merged.clearedZombieKinds.length > 0) {
+          const z = merged.clearedZombieKinds[0];
+          const label = z.kind === 'sleep' ? '瞓覺' : '餵奶';
+          toast('☁️ 另一位家人已完成並儲存該次' + label + '，已自動結束本機計時條');
         } else if (!merged.silent && (merged.added > 0 || merged.updated > 0)) {
           toast('☁️ 已同步更新（新增 ' + merged.added + '・更新 ' + merged.updated + '）');
         }

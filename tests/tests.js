@@ -1,9 +1,14 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   BB成長記錄表 v1.1 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
 import { createUnifiedDB } from '../core/db.js';
+import {
+  buildSessionRecordId,
+  findCompletedSessionRecord,
+  reconcileTimersWithRecords
+} from '../core/sync.js';
 
 const tests = [];
 
@@ -227,7 +232,6 @@ test('15. 家庭邀請碼編解碼驗證 (BBSYNC1:／小寫 bbsync1:／WhatsApp 
   assertEqual(decoded.url, url);
   assertEqual(decoded.secret, 'secret888');
 
-  // 模擬 WhatsApp 自動將前綴轉細楷並夾雜前後中文字
   const waMsg = '家庭同步邀請碼： ' + code.replace(/^BBSYNC1:/, 'bbsync1:') + ' 貼落去就得';
   const waDecoded = Utils.decodeFamilyInvite(waMsg);
   assertEqual(waDecoded.valid, true);
@@ -251,7 +255,6 @@ test('16. 統一 IndexedDB：讀寫日常記錄、成長檔案、相片 30 張 L
   const grs = await db.getAllGrowth();
   assertEqual(grs.length, 1);
 
-  // Put 1 pendingUpload photo + 32 uploaded photos -> LRU must keep pending + 30 uploaded
   await db.putPhoto({ photoId: 'p_pending', dataUrl: 'data:image/jpeg;base64,AA', pendingUpload: true });
   for (let i = 0; i < 32; i += 1) {
     await db.putPhoto({
@@ -314,7 +317,6 @@ test('18. 成長檔案加固試食完整欄位：12 種食材、質地、7 大�
 test('19. 成長檔案自動連動 24H 時間線與過往清單（新增、更新與取消同步軟刪除）', () => {
   const now = new Date(2026, 11, 2, 14, 0, 0).getTime();
 
-  // 1) Completed vaccine -> deterministic linked daily record
   const vacLinked = Utils.buildLinkedRecordFromGrowth({
     id: 'vac_dtap_1',
     kind: 'vaccine',
@@ -331,7 +333,6 @@ test('19. 成長檔案自動連動 24H 時間線與過往清單（新增、更�
   assertEqual(vacLinked.growthId, 'vac_dtap_1');
   assertEqual(Utils.formatTimeHM(vacLinked.timestamp), '10:15');
 
-  // 2) Solid food -> linked record with reaction, texture, allergen & trial days
   const solidLinked = Utils.buildLinkedRecordFromGrowth({
     id: 'solid_egg_01',
     kind: 'solid',
@@ -349,11 +350,9 @@ test('19. 成長檔案自動連動 24H 時間線與過往清單（新增、更�
   assert(solidLinked.detailText.includes('致敏原:雞蛋'));
   assert(solidLinked.detailText.includes('第2日'));
 
-  // Verify both appear on 2026-12-02 24H Timeline & History List
   const tl = Utils.getTimelineDataForDate([vacLinked, solidLinked], '2026-12-02');
   assertEqual(tl.events.length, 2);
 
-  // 3) Unchecking vaccine -> soft-deletes the linked daily record so it disappears cleanly
   const vacRemoved = Utils.buildLinkedRecordFromGrowth({
     id: 'vac_dtap_1',
     kind: 'vaccine',
@@ -403,6 +402,66 @@ test('22. 疫苗詳情完整欄位保留（改名、地點、座標、48H反應�
   assert(linked.detailText.includes('六合一混合疫苗（私家）'));
   assert(linked.detailText.includes('西九龍母嬰健康院'));
   assert(linked.note.includes('48H反應：針口微紅、37.4°C'));
+});
+
+/* ==================== 8. v1.1.3 Additions: Cross-Device Timer Anti-Duplicate ==================== */
+
+test('23. 雙機計時固定 Session ID：離線同時儲存同一餐食奶，合併後絕不重複變兩餐', () => {
+  const tStart = 1764640000000;
+  const fixedId = buildSessionRecordId('feed', tStart);
+  assertEqual(fixedId, 'sess_feed_' + tStart);
+
+  const phoneARec = Utils.normalizeRecord({
+    id: fixedId,
+    category: 'feed',
+    amountMl: 120,
+    milkType: 'formula',
+    startTime: tStart,
+    endTime: tStart + 600000,
+    timestamp: tStart + 600000,
+    updatedAt: tStart + 600000
+  });
+  const phoneBRec = Utils.normalizeRecord({
+    id: fixedId,
+    category: 'feed',
+    amountMl: 120,
+    milkType: 'formula',
+    startTime: tStart,
+    endTime: tStart + 605000,
+    timestamp: tStart + 605000,
+    updatedAt: tStart + 605000
+  });
+
+  const merged = Utils.mergeRecordsById([phoneARec], [phoneBRec]);
+  assertEqual(merged.records.length, 1, '相同計時區段合併後必須只保留 1 筆食奶記錄');
+  assertEqual(merged.records[0].id, fixedId);
+
+  const found = findCompletedSessionRecord(merged.records, 'feed', tStart);
+  assert(found && found.id === fixedId, '應可精準偵測該計時區段已經完成儲存');
+});
+
+test('24. 防殭屍計時器校正：另一部手機已完成儲存後，殘留計時狀態自動歸零', () => {
+  const tStart = 1764641000000;
+  const completedFeed = Utils.normalizeRecord({
+    id: buildSessionRecordId('feed', tStart),
+    category: 'feed',
+    amountMl: 150,
+    milkType: 'formula',
+    startTime: tStart,
+    endTime: tStart + 900000,
+    timestamp: tStart + 900000,
+    updatedAt: tStart + 900000
+  });
+
+  const staleTimers = {
+    feed: Utils.startTimer(tStart),
+    sleep: Utils.createIdleTimer(0)
+  };
+
+  const reconciled = reconcileTimersWithRecords(staleTimers, [completedFeed], tStart + 910000);
+  assertEqual(reconciled.clearedKinds.length, 1);
+  assertEqual(reconciled.clearedKinds[0].kind, 'feed');
+  assertEqual(reconciled.timers.feed.status, 'idle', '已完成計時嘅殘留計時器必須自動重置為 idle');
 });
 
 /* ==================== Runner ==================== */
