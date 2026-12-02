@@ -1,6 +1,6 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3 — styles.css（單手一屏快記＋固定頂部滾動＋WHO 百分位曲線樣式）
-   iPhone / Android / 摺機 / 平板單手優化 ＋ 夜間低藍光高對比 ＋ 覆診列印
+   BB成長記錄表 v1.3 — styles.css（單手一屏快記＋電腦大芒適配＋固定頂部滾動＋WHO 百分位曲線樣式）
+   iPhone / Android / 摺機 / 平板單手優化 ＋ 電腦闊屏舒適比例 ＋ 夜間低藍光高對比 ＋ 覆診列印
    ========================================================================== */
 
 :root {
@@ -529,7 +529,7 @@ a:focus-visible {
   gap: var(--content-gap);
 }
 
-/* Lock outer viewport only for tabs with pinned controls (Timeline / History / Charts) */
+/* Lock outer viewport for tabs with pinned controls (Timeline / History / Charts / Growth / Growth-Chart) */
 .app-shell:has(.tab-panel.is-fixed-scroll) {
   height: 100vh;
   height: 100dvh;
@@ -608,6 +608,19 @@ a:focus-visible {
 
 .panel-fixed-top .chart-range-pill {
   min-height: 34px;
+}
+
+.panel-fixed-top .growth-top-bar {
+  padding: 5px 8px;
+}
+
+.panel-fixed-top .growth-alert-48h {
+  padding: 6px 9px;
+  font-size: 0.76rem;
+}
+
+.panel-fixed-top .growth-tab-btn {
+  min-height: 33px;
 }
 
 .panel-scroll-body .tl-grid-card {
@@ -2873,7 +2886,7 @@ a:focus-visible {
   white-space: nowrap;
 }
 
-/* ==================== Desktop / Tablet / Foldable Open Comfort Scale ==================== */
+/* ==================== Tablet / Foldable Open Comfort Scale (>= 520px) ==================== */
 @media (min-width: 520px) {
   :root {
     --tap-size-sm: 36px;
@@ -2963,6 +2976,176 @@ a:focus-visible {
   .panel-fixed-top .source-switch-btn {
     min-height: 36px;
     font-size: 0.84rem;
+  }
+
+  .panel-fixed-top .growth-top-bar {
+    padding: 8px 11px;
+  }
+
+  .panel-fixed-top .growth-alert-48h {
+    padding: 8px 11px;
+    font-size: 0.82rem;
+  }
+
+  .panel-fixed-top .growth-tab-btn {
+    min-height: 38px;
+  }
+}
+
+/* ==================== Desktop Large Screen Comfort Scale (>= 900px) ==================== */
+@media (min-width: 900px) {
+  html {
+    font-size: 18px;
+  }
+
+  :root {
+    --tap-size-sm: 38px;
+    --tap-size: 46px;
+    --tap-size-lg: 52px;
+    --content-gap: 12px;
+  }
+
+  .app-shell {
+    max-width: 1040px;
+    padding-block-start: 16px;
+    padding-inline: 28px;
+    padding-block-end: 92px;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  .brand-icon {
+    font-size: 1.35rem;
+  }
+
+  .brand-title {
+    font-size: 1.3rem;
+  }
+
+  .version-badge {
+    font-size: 0.72rem;
+    padding: 2px 8px;
+  }
+
+  .header-actions {
+    gap: 8px;
+  }
+
+  .icon-btn {
+    min-height: 40px;
+    padding: 6px 14px;
+    font-size: 0.86rem;
+    gap: 6px;
+  }
+
+  .stat-item {
+    padding: 11px 10px;
+    gap: 3px;
+  }
+
+  .stat-label {
+    font-size: 0.76rem;
+  }
+
+  .stat-value {
+    font-size: 1.08rem;
+  }
+
+  .handover-bar {
+    padding: 9px 14px;
+  }
+
+  .handover-text {
+    font-size: 0.9rem;
+  }
+
+  .mode-btn {
+    min-height: 44px;
+    font-size: 0.92rem;
+  }
+
+  .card-block {
+    padding: 16px 18px;
+    gap: 12px;
+  }
+
+  .more-grid {
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    gap: 10px;
+  }
+
+  .more-item-btn {
+    min-height: 82px;
+    padding: 10px 8px;
+    gap: 4px;
+  }
+
+  .more-item-emoji {
+    font-size: 1.55rem;
+  }
+
+  .more-item-name {
+    font-size: 0.86rem;
+  }
+
+  .last-preview-btn {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 0.88rem;
+  }
+
+  /* Center the 5 bottom tabs to align cleanly with the 1040px main shell */
+  .bottom-nav {
+    padding: 6px max(28px, calc((100vw - 1040px) / 2 + 28px));
+    gap: 12px;
+  }
+
+  .bottom-tab {
+    min-height: 56px;
+    gap: 3px;
+  }
+
+  .tab-icon {
+    font-size: 1.24rem;
+  }
+
+  .tab-text {
+    font-size: 0.76rem;
+  }
+
+  /* 2-column grid for daily charts on wide desktop screens so SVGs stay crisp */
+  .charts-stack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .charts-stack > .chart-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  /* Keep standalone WHO growth percentile SVG clean & proportional on desktop */
+  .gc-chart-box svg {
+    max-width: 720px;
+    margin-inline: auto;
+  }
+
+  .modal-card {
+    max-width: 660px;
+  }
+
+  .modal-compact {
+    max-width: 520px;
+  }
+
+  .modal-gallery-card {
+    max-width: 740px;
+  }
+
+  .toast {
+    bottom: 84px;
   }
 }
 
@@ -3080,6 +3263,7 @@ a:focus-visible {
   body {
     background: #ffffff;
     color: #000000;
+    font-size: 14px;
   }
 
   .app-shell:has(.tab-panel.is-fixed-scroll),
@@ -3108,6 +3292,11 @@ a:focus-visible {
   .app-shell {
     max-width: none;
     padding: 0;
+  }
+
+  .charts-stack {
+    display: flex;
+    flex-direction: column;
   }
 
   .card-block,

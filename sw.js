@@ -3,7 +3,7 @@
    安裝時預先快取全站 core/ 與 modules/ 檔案（含 mod-growth-chart.js），確保飛機模式首次切換分頁一樣秒開
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.3';
+const CACHE_NAME = 'baby-tracker-shell-v1.3b';
 
 const PRECACHE_ASSETS = [
   './',

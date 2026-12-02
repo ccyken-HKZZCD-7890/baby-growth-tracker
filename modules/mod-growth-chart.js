@@ -26,7 +26,8 @@ const local = {
   windowMax: 12,
   windowAutoSet: false,
   selectedPointIndex: -1,
-  fromTab: 'growth'
+  fromTab: 'growth',
+  savedScrollTop: 0
 };
 
 function el(tag, attrs, children) {
@@ -294,8 +295,17 @@ function buildPercentileSvg(chartData, selectedIdx, onSelectPoint) {
   return svg;
 }
 
-function render() {
+function captureScrollPos() {
+  if (!rootEl) return;
+  const scroller = rootEl.querySelector('.panel-scroll-body');
+  if (scroller) local.savedScrollTop = scroller.scrollTop;
+}
+
+function render(preserveScroll = true) {
   if (!rootEl || !ctx) return;
+  if (preserveScroll) captureScrollPos();
+  else local.savedScrollTop = 0;
+
   clear(rootEl);
 
   const { records } = ctx.getState();
@@ -303,11 +313,13 @@ function render() {
     ? ctx.utils.calculateBabyAge(local.profile.birthDate, Date.now())
     : { valid: false, label: '未設定出生日期（填寫後自動顯示 WHO 百分位線）' };
 
-  const panel = el('section', { class: 'tab-panel' });
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
+  const fixedTop = el('div', { class: 'panel-fixed-top' });
+  const scrollBody = el('div', { class: 'panel-scroll-body' });
 
-  // 1. Top Back & Navigation Bar
+  // 1. Pinned Top Back & Navigation Bar
   const backLabel = local.fromTab === 'charts' ? '← 返回圖表' : '← 返回成長檔案';
-  panel.appendChild(el('div', { class: 'growth-top-bar' }, [
+  fixedTop.appendChild(el('div', { class: 'growth-top-bar' }, [
     el('button', {
       type: 'button',
       class: 'btn-mini',
@@ -334,7 +346,7 @@ function render() {
       local.selectedPointIndex = -1;
       await saveBabyProfile({ ...local.profile, birthDate: nextDate }, '🎂 已更新 BB 出生日期並自動換算月齡');
       await loadBabyProfile();
-      render();
+      render(true);
     }
   });
 
@@ -348,7 +360,7 @@ function render() {
           onClick: async () => {
             const today = ctx.utils.toLocalDateKey(Date.now());
             await saveBabyProfile({ ...local.profile, birthDate: today }, '已預設今日為出生日期，可按日期欄修改');
-            render();
+            render(true);
           }
         })
       ]);
@@ -380,17 +392,17 @@ function render() {
             if (local.profile.sex === sexKey) return;
             local.selectedPointIndex = -1;
             await saveBabyProfile({ ...local.profile, sex: sexKey }, '已切換為' + lbl + '生長標準曲線');
-            render();
+            render(true);
           }
         })))
       ])
     ])
   ]);
-  panel.appendChild(profileCard);
+  scrollBody.appendChild(profileCard);
 
   // 3. Interactive Percentile Chart Card (In-place updates for Metric, Window & Point Tap)
   const metricBadgeEl = el('span', { class: 'chart-badge badge-diaper', text: '--' });
-  const chartBoxEl = el('div', { class: 'chart-canvas-box' });
+  const chartBoxEl = el('div', { class: 'chart-canvas-box gc-chart-box' });
   const detailBoxEl = el('div', { class: 'gc-point-detail-card' });
   const metricBtns = [];
   const windowBtns = [];
@@ -503,7 +515,7 @@ function render() {
 
   refreshChartInPlace();
 
-  panel.appendChild(el('div', { class: 'card-block' }, [
+  scrollBody.appendChild(el('div', { class: 'card-block' }, [
     el('div', { class: 'chart-head' }, [
       el('h2', { style: 'margin:0;font-size:0.94rem;font-weight:900;', text: '百分位對照曲線圖' }),
       metricBadgeEl
@@ -524,7 +536,13 @@ function render() {
     })
   ]));
 
+  panel.appendChild(fixedTop);
+  panel.appendChild(scrollBody);
   rootEl.appendChild(panel);
+
+  if (preserveScroll && local.savedScrollTop > 0) {
+    scrollBody.scrollTop = local.savedScrollTop;
+  }
 }
 
 export default {
@@ -538,12 +556,12 @@ export default {
     if (opts && opts.metric && METRIC_META[opts.metric]) local.metric = opts.metric;
     local.selectedPointIndex = -1;
     await loadBabyProfile();
-    render();
+    render(false);
   },
   unmount() {
     rootEl = null;
   },
   onDataChange() {
-    render();
+    render(true);
   }
 };

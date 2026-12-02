@@ -11,6 +11,7 @@ const local = {
   solidFilter: 'all', // 'all' | 'safe' | 'watch' | 'allergy'
   editingMilestoneId: '',
   schoolExpanded: false,
+  savedScrollTop: 0,
   solidForm: {
     foodName: '',
     texture: '',
@@ -1081,15 +1082,26 @@ function renderVaccineTab(panel, growthMap, allGrowth) {
    Main Module Render & Lifecycle
    ========================================================================== */
 
-function render() {
+function captureScrollPos() {
+  if (!rootEl) return;
+  const scroller = rootEl.querySelector('.panel-scroll-body');
+  if (scroller) local.savedScrollTop = scroller.scrollTop;
+}
+
+function render(preserveScroll = true) {
   if (!rootEl || !ctx) return;
+  if (preserveScroll) captureScrollPos();
+  else local.savedScrollTop = 0;
+
   clear(rootEl);
 
   const { growth } = ctx.getState();
   const growthMap = indexGrowthById(growth);
-  const panel = el('section', { class: 'tab-panel' });
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
+  const fixedTop = el('div', { class: 'panel-fixed-top' });
+  const scrollBody = el('div', { class: 'panel-scroll-body' });
 
-  panel.appendChild(el('div', { class: 'growth-top-bar' }, [
+  fixedTop.appendChild(el('div', { class: 'growth-top-bar' }, [
     el('button', {
       type: 'button',
       class: 'btn-mini',
@@ -1105,7 +1117,7 @@ function render() {
   const alerts48h = ctx.utils.getRecentVaccine48hAlerts(growth, Date.now());
   if (alerts48h.length > 0) {
     const names = alerts48h.map((a) => a.title + '（尚餘約 ' + a.hoursLeft + ' 小時觀察期）').join('；');
-    panel.appendChild(el('div', {
+    fixedTop.appendChild(el('div', {
       class: 'growth-alert-48h',
       role: 'status',
       text: '🌡️ 針後 48 小時觀察提醒：' + names + '。請留意針口及體溫，有需要可去「快記 → 體溫生長」記錄。'
@@ -1113,7 +1125,7 @@ function render() {
   }
 
   // 4 Sub-tabs: 加固 -> 發展 -> 疫苗 -> 曲線 (直入獨立百分位生長曲線)
-  panel.appendChild(el('div', { class: 'growth-tabs growth-tabs-4', role: 'tablist', 'aria-label': '成長檔案分類' }, [
+  fixedTop.appendChild(el('div', { class: 'growth-tabs growth-tabs-4', role: 'tablist', 'aria-label': '成長檔案分類' }, [
     ['solid', '🥣 加固'],
     ['milestone', '🌟 發展'],
     ['vaccine', '💉 疫苗'],
@@ -1129,17 +1141,24 @@ function render() {
         ctx.switchTab('growth-chart', { from: 'growth' });
         return;
       }
+      if (local.subTab === k) return;
       local.subTab = k;
       local.editingMilestoneId = '';
-      render();
+      render(false);
     }
   }))));
 
-  if (local.subTab === 'solid') renderSolidTab(panel, growth);
-  else if (local.subTab === 'milestone') renderMilestoneTab(panel, growthMap);
-  else renderVaccineTab(panel, growthMap, growth);
+  if (local.subTab === 'solid') renderSolidTab(scrollBody, growth);
+  else if (local.subTab === 'milestone') renderMilestoneTab(scrollBody, growthMap);
+  else renderVaccineTab(scrollBody, growthMap, growth);
 
+  panel.appendChild(fixedTop);
+  panel.appendChild(scrollBody);
   rootEl.appendChild(panel);
+
+  if (preserveScroll && local.savedScrollTop > 0) {
+    scrollBody.scrollTop = local.savedScrollTop;
+  }
 }
 
 export default {
@@ -1155,12 +1174,12 @@ export default {
       local.subTab = 'solid';
     }
     if (!local.solidForm.date) resetSolidForm();
-    render();
+    render(false);
   },
   unmount() {
     rootEl = null;
   },
   onDataChange() {
-    render();
+    render(true);
   }
 };
