@@ -1761,12 +1761,22 @@ export function encodeFamilyInvite(url, secret) {
 }
 
 export function decodeFamilyInvite(code) {
-  const trimmed = String(code || '').trim();
-  if (trimmed.indexOf('BBSYNC1:') !== 0) {
-    return { valid: false, url: '', secret: '', error: '邀請碼必須以 BBSYNC1: 開頭' };
+  // 清除 WhatsApp / iOS 複製時可能夾帶嘅隱形零寬字元
+  const cleaned = String(code || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  // 兼容大細楷 (bbsync1: / BBSYNC1:)、全形冒號，並可從整段 WhatsApp 訊息自動抽出邀請碼
+  const match = cleaned.match(/bbsync1\s*[:：]\s*([A-Za-z0-9+/=_\-%]+)/i);
+  if (!match || !match[1]) {
+    return { valid: false, url: '', secret: '', error: '搵唔到有效邀請碼（須包含 BBSYNC1: 開頭）' };
   }
   try {
-    const parsed = JSON.parse(base64DecodeUtf8(trimmed.slice(8).trim()));
+    let payload = match[1].trim();
+    if (payload.includes('%')) {
+      try { payload = decodeURIComponent(payload); } catch (_) {}
+    }
+    payload = payload.replace(/-/g, '+').replace(/_/g, '/');
+    while (payload.length % 4 !== 0) payload += '=';
+
+    const parsed = JSON.parse(base64DecodeUtf8(payload));
     if (!parsed || typeof parsed.url !== 'string' || !/^https:\/\/script\.google\.com\//.test(parsed.url.trim()) || !parsed.secret) {
       return { valid: false, url: '', secret: '', error: '邀請碼內嘅 Google 同步網址或密碼無效' };
     }

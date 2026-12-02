@@ -218,7 +218,7 @@ test('14. 香港疫苗 48 小時針後觀察提示自動偵測', () => {
   assert(alerts[0].hoursLeft > 0 && alerts[0].hoursLeft <= 48);
 });
 
-test('15. 家庭邀請碼編解碼驗證 (BBSYNC1:)', () => {
+test('15. 家庭邀請碼編解碼驗證 (BBSYNC1:／小寫 bbsync1:／WhatsApp 夾雜文字)', () => {
   const url = 'https://script.google.com/macros/s/AKfycbTest123/exec';
   const code = Utils.encodeFamilyInvite(url, 'secret888');
   assert(code.startsWith('BBSYNC1:'));
@@ -226,6 +226,13 @@ test('15. 家庭邀請碼編解碼驗證 (BBSYNC1:)', () => {
   assertEqual(decoded.valid, true);
   assertEqual(decoded.url, url);
   assertEqual(decoded.secret, 'secret888');
+
+  // 模擬 WhatsApp 自動將前綴轉細楷並夾雜前後中文字
+  const waMsg = '家庭同步邀請碼： ' + code.replace(/^BBSYNC1:/, 'bbsync1:') + ' 貼落去就得';
+  const waDecoded = Utils.decodeFamilyInvite(waMsg);
+  assertEqual(waDecoded.valid, true);
+  assertEqual(waDecoded.url, url);
+  assertEqual(waDecoded.secret, 'secret888');
 });
 
 /* ==================== 5. Unified IndexedDB & LRU Photo Cache ==================== */

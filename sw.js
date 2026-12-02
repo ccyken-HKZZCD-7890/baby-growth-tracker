@@ -3,7 +3,7 @@
    安裝時預先快取全站 core/ 與 modules/ 檔案，確保飛機模式首次切換分頁一樣秒開
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.1.1';
+const CACHE_NAME = 'baby-tracker-shell-v1.1.2';
 
 const PRECACHE_ASSETS = [
   './',
