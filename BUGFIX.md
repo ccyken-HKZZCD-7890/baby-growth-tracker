@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.3.1` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-04（對應版本 **`v1.3.1`**／快取 **`baby-tracker-shell-v1.3.1`**）
+> **最新更新日期**：2026-12-04（對應版本 **`v1.3.1`**／快取 **`baby-tracker-shell-v1.3.1b`**）
 
 ---
 
@@ -110,3 +110,4 @@
   2. **疫苗連動記錄往返編輯疊加 `'48H反應：'`＋單邊刪除不同步**：新增 `applyLinkedRecordEditToGrowth()` 與 `applyLinkedRecordDeleteToGrowth()`（連 8 秒復原支援），確保成長檔案與時間線／過往清單雙向完全一致。
   3. **弱網「假連網」卡白屏＋工具大堂播放時高頻重建 DOM**：`sw.js` 加入 3.5 秒 `AbortController` 逾時快退離線快取；`mod-more.js` 改為局部更新文字節點防吞掣；換片相片改為 `URL.createObjectURL` 單次壓縮直存。
   4. **覆診列印隱藏時間線事件**：將 `mod-timeline.js` 全部 inline style 抽回 `styles.css`，並於 `@media print` 豁免 `.tl-event-btn` 與 `.tl-sleep-cont-btn`，確保列印 24H 時間線完整呈現全日記錄。
+  5. **防升級瞬間「新 JS ＋ 舊 CSS」混載（Version Skew）＋ 未設出生日曲線置中**：`index.html` 與動態 `import()` 統一加上 `?v=1.3.1` 參數，配合 `sw.js` 安裝時 `new Request(url, { cache: 'reload' })` 繞過舊 HTTP 快取；同時修正 `mod-growth-chart.js` 未設出生日時只按實測數據置中計算 Y 軸範圍，防止單一數據點跌出可視範圍。

@@ -574,7 +574,8 @@ function initAppShell() {
       clearEl(stage);
       stage.appendChild(el('div', { class: 'module-loading-state', text: '正在載入模組…' }));
       try {
-        const imported = await import(MODULE_MAP[tabId]);
+        const modUrl = MODULE_MAP[tabId] + '?v=' + encodeURIComponent(Utils.APP_VERSION);
+        const imported = await import(modUrl);
         if (seq !== tabSwitchSeq) return;
         mod = imported.default || imported;
         if (typeof mod.init === 'function') {

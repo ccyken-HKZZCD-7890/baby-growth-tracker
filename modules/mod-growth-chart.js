@@ -82,20 +82,29 @@ function buildPercentileSvg(chartData, selectedIdx, onSelectPoint) {
     'aria-label': meta.short + '百分位生長曲線圖'
   });
 
-  // Collect Y range from WHO reference curve + baby's actual measurements
+  // Collect Y range: include WHO reference band only when birthDate is set (or when no measurements exist yet)
   const yCandidates = [];
-  chartData.refCurve.forEach((c) => {
-    yCandidates.push(c.p3, c.p97);
-  });
+  if (chartData.hasBirthDate || chartData.points.length === 0) {
+    chartData.refCurve.forEach((c) => {
+      yCandidates.push(c.p3, c.p97);
+    });
+  }
   chartData.points.forEach((p) => {
     if (Number.isFinite(p.value)) yCandidates.push(p.value);
   });
 
   let minY = yCandidates.length > 0 ? Math.min(...yCandidates) : 0;
   let maxY = yCandidates.length > 0 ? Math.max(...yCandidates) : 10;
-  const span = Math.max(1, maxY - minY);
-  minY = Math.max(0, Math.floor((minY - span * 0.08) * 10) / 10);
-  maxY = Math.ceil((maxY + span * 0.08) * 10) / 10;
+  const rawSpan = maxY - minY;
+  if (rawSpan < 0.8) {
+    const center = (minY + maxY) / 2;
+    const halfPad = Math.max(0.8, Math.round(center * 0.18 * 10) / 10);
+    minY = Math.max(0, Math.floor((center - halfPad) * 10) / 10);
+    maxY = Math.ceil((center + halfPad) * 10) / 10;
+  } else {
+    minY = Math.max(0, Math.floor((minY - rawSpan * 0.08) * 10) / 10);
+    maxY = Math.ceil((maxY + rawSpan * 0.08) * 10) / 10;
+  }
   if (maxY <= minY) maxY = minY + 1;
 
   const xMax = chartData.hasBirthDate

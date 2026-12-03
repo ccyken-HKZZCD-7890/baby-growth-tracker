@@ -1,10 +1,10 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3.1 — sw.js（離線優先＋弱網逾時快退 Service Worker）
-   1. 安裝時預先快取全站 core/ 與 modules/ 檔案，確保飛機模式首次切換分頁一樣秒開
-   2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時唔會白屏乾等，即時回退本機快取
+   BB成長記錄表 v1.3.1 — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
+   1. 安裝時以 cache: 'reload' 繞過瀏覽器舊 HTTP 快取預先拉齊全站檔案，杜絕升級瞬間新 JS 配舊 CSS 混載
+   2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.3.1';
+const CACHE_NAME = 'baby-tracker-shell-v1.3.1b';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
@@ -49,7 +49,14 @@ function fetchWithTimeout(req, timeoutMs) {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then((cache) => Promise.all(
+        PRECACHE_ASSETS.map((assetUrl) =>
+          fetch(new Request(assetUrl, { cache: 'reload' })).then((resp) => {
+            if (!resp || !resp.ok) throw new Error('Precache failed: ' + assetUrl);
+            return cache.put(assetUrl, resp);
+          })
+        )
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -72,18 +79,20 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  const cleanCacheKey = url.origin + url.pathname;
+
   event.respondWith(
     fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
       .then((networkResp) => {
         if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
           const clone = networkResp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => {});
         }
         return networkResp;
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => {
         if (cached) return cached;
-        if (req.mode === 'navigate') return caches.match('./index.html');
+        if (req.mode === 'navigate') return caches.match('./index.html', { ignoreSearch: true });
         return new Response('Offline', { status: 503, statusText: 'Offline' });
       }))
   );

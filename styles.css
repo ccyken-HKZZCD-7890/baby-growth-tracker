@@ -3317,9 +3317,9 @@ a:focus-visible {
     grid-column: 1 / -1;
   }
 
-  /* Keep standalone WHO growth percentile SVG clean & proportional on desktop */
+  /* Keep standalone WHO growth percentile SVG clean & fully visible in one desktop viewport */
   .gc-chart-box svg {
-    max-width: 720px;
+    max-width: 560px;
     margin-inline: auto;
   }
 
