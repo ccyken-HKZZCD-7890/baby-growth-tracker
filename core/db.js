@@ -12,6 +12,8 @@ import {
   normalizeGrowthItem,
   normalizeCustomType,
   normalizeHandover,
+  normalizeBabyProfile,
+  normalizeBagChecklist,
   sanitizeTimersBundle,
   createDefaultTimers,
   createEmptyHandover,
@@ -271,6 +273,10 @@ export function createUnifiedDB(customDbName) {
     return storePut(STORES.state, { key, value, updatedAt: Date.now() }, 'key');
   }
 
+  async function deleteStateValue(key) {
+    return storeDelete(STORES.state, key);
+  }
+
   async function getTimers() {
     const v = await getStateValue('timers', null);
     return v ? sanitizeTimersBundle(v) : createDefaultTimers();
@@ -301,6 +307,28 @@ export function createUnifiedDB(customDbName) {
   async function saveHandover(h) {
     const clean = normalizeHandover(h);
     await setStateValue('handover', clean);
+    return clean;
+  }
+
+  async function getBabyProfile() {
+    const v = await getStateValue('baby_profile_v1', null);
+    return normalizeBabyProfile(v);
+  }
+
+  async function saveBabyProfile(profile) {
+    const clean = normalizeBabyProfile(profile);
+    await setStateValue('baby_profile_v1', clean);
+    return clean;
+  }
+
+  async function getBagChecklist() {
+    const v = await getStateValue('mama_bag_checklist_v1', null);
+    return normalizeBagChecklist(v);
+  }
+
+  async function saveBagChecklist(bag) {
+    const clean = normalizeBagChecklist(bag);
+    await setStateValue('mama_bag_checklist_v1', clean);
     return clean;
   }
 
@@ -347,24 +375,7 @@ export function createUnifiedDB(customDbName) {
   }
 
   /* ========================================================================
-     4. Sync Queue API (Offline Pending Markers)
-     ======================================================================== */
-
-  async function enqueueSyncJob(job) {
-    if (!job || !job.qid) return false;
-    return storePut(STORES.syncQueue, { ...job, queuedAt: Date.now() }, 'qid');
-  }
-
-  async function getSyncQueue() {
-    return storeGetAll(STORES.syncQueue);
-  }
-
-  async function removeSyncJob(qid) {
-    return storeDelete(STORES.syncQueue, qid);
-  }
-
-  /* ========================================================================
-     5. Photo Cache API (Offline Pending Queue + 30-Photo LRU Eviction)
+     4. Photo Cache API (Offline Pending Queue + 30-Photo LRU Eviction)
      ======================================================================== */
 
   async function trimPhotoCacheLRU(limit) {
@@ -707,19 +718,21 @@ export function createUnifiedDB(customDbName) {
     replaceAllGrowth,
     getStateValue,
     setStateValue,
+    deleteStateValue,
     getTimers,
     saveTimers,
     getCustomTypes,
     saveCustomTypes,
     getHandover,
     saveHandover,
+    getBabyProfile,
+    saveBabyProfile,
+    getBagChecklist,
+    saveBagChecklist,
     getTheme,
     saveTheme,
     getSyncConfig,
     saveSyncConfig,
-    enqueueSyncJob,
-    getSyncQueue,
-    removeSyncJob,
     putPhoto,
     getPhoto,
     getPendingPhotoUploads,

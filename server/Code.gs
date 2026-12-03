@@ -21,7 +21,7 @@
 
 const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿放上公開 GitHub）
 
-const APP_BACKEND_VERSION = 'v1.2';
+const APP_BACKEND_VERSION = 'v1.3.1';
 const SHEET_RECORDS = 'Records';
 const SHEET_STATE = 'State';
 const SHEET_GROWTH = 'Growth';
@@ -35,7 +35,7 @@ function doGet(e) {
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,
-    message: 'BB成長記錄表 v1.2 雙雲端同步服務運作中 (請透過 App POST 同步)'
+    message: 'BB成長記錄表 v1.3.1 雙雲端同步服務運作中 (請透過 App POST 同步)'
   });
 }
 
@@ -53,12 +53,13 @@ function doPost(e) {
       return jsonOut({ ok: false, error: '家庭同步密碼錯誤' });
     }
 
-    // Route actions (100% backward compatible with v0.9 / v1.0 / v1.1 + v1.2 Drive Audio actions)
+    // Route actions (100% backward compatible with v0.9–v1.3 + v1.3.1 Cloud Restore & Incremental Sync)
     if (body.action === 'uploadPhoto') return handleUploadPhoto_(body);
     if (body.action === 'getPhoto') return handleGetPhoto_(body);
     if (body.action === 'archivePurge') return handleArchivePurge_(body);
     if (body.action === 'syncGrowth') return handleSyncGrowth_(body);
     if (body.action === 'cloudBackup') return handleCloudBackup_(body);
+    if (body.action === 'getCloudBackup') return handleGetCloudBackup_();
     if (body.action === 'listArchives') return handleListArchives_();
     if (body.action === 'getArchive') return handleGetArchive_(body);
     if (body.action === 'listAudio') return handleListAudio_();
@@ -103,29 +104,74 @@ function doPost(e) {
       writeRecordsMap_(recSheet, serverMap);
     }
 
-    // 3. Merge timers (cross-device handoff), custom types & handover note
+    // 3. Merge timers, custom types, handover note, babyProfile & bagChecklist (only write State sheet if changed!)
     const timerMergeRes = mergeTimers_(serverState.timers, body.timers);
     const mergedTimers = timerMergeRes.timers;
     const mergedCustom = mergeCustomTypes_(serverState.customTypes, body.customTypes);
     const mergedHandover = mergeHandover_(serverState.handover, body.handover);
+    const mergedBabyProfile = mergeTimestampedObj_(serverState.babyProfile, body.babyProfile);
+    const mergedBagChecklist = mergeTimestampedObj_(serverState.bagChecklist, body.bagChecklist);
 
-    writeState_(stateSheet, {
+    const nextState = {
       timers: mergedTimers,
       customTypes: mergedCustom,
       handover: mergedHandover,
-      purgeMeta: purgeMeta
-    });
+      purgeMeta: purgeMeta,
+      babyProfile: mergedBabyProfile,
+      bagChecklist: mergedBagChecklist
+    };
 
-    // 4. Return authoritative merged snapshot
-    const allRecords = Object.keys(serverMap).map(function (k) { return serverMap[k]; });
+    if (!isStateEqual_(serverState, nextState)) {
+      writeState_(stateSheet, nextState);
+    }
+
+    // 4. Compute authoritative record digest & return lightweight unchanged response when client is up-to-date
+    const allKeys = Object.keys(serverMap);
+    var serverMaxUpdatedAt = 0;
+    for (var kIdx = 0; kIdx < allKeys.length; kIdx++) {
+      var rUpd = Number(serverMap[allKeys[kIdx]].updatedAt) || 0;
+      if (rUpd > serverMaxUpdatedAt) serverMaxUpdatedAt = rUpd;
+    }
+
+    var clientHasKnownDigest = body.knownMaxUpdatedAt !== undefined && body.knownRecordCount !== undefined;
+    var isRecordsUnchanged = !dirtyRecords &&
+      clientHasKnownDigest &&
+      Number(body.knownRecordCount) === allKeys.length &&
+      Number(body.knownMaxUpdatedAt) === serverMaxUpdatedAt &&
+      Number(body.knownPurgedAt || 0) === (Number(purgeMeta.purgedAt) || 0);
+
+    if (isRecordsUnchanged) {
+      return jsonOut({
+        ok: true,
+        version: APP_BACKEND_VERSION,
+        serverTime: Date.now(),
+        recordsUnchanged: true,
+        serverRecordCount: allKeys.length,
+        serverMaxUpdatedAt: serverMaxUpdatedAt,
+        timers: mergedTimers,
+        customTypes: mergedCustom,
+        handover: mergedHandover,
+        babyProfile: mergedBabyProfile,
+        bagChecklist: mergedBagChecklist,
+        purgeMeta: purgeMeta,
+        conflictWarning: timerMergeRes.conflictWarning || ''
+      });
+    }
+
+    const allRecords = allKeys.map(function (k) { return serverMap[k]; });
     return jsonOut({
       ok: true,
       version: APP_BACKEND_VERSION,
       serverTime: Date.now(),
+      recordsUnchanged: false,
+      serverRecordCount: allKeys.length,
+      serverMaxUpdatedAt: serverMaxUpdatedAt,
       records: allRecords,
       timers: mergedTimers,
       customTypes: mergedCustom,
       handover: mergedHandover,
+      babyProfile: mergedBabyProfile,
+      bagChecklist: mergedBagChecklist,
       purgeMeta: purgeMeta,
       conflictWarning: timerMergeRes.conflictWarning || ''
     });
@@ -505,7 +551,9 @@ function handleArchivePurge_(body) {
     timers: serverState.timers || {},
     customTypes: serverState.customTypes || [],
     handover: serverState.handover || { text: '', author: '', done: false, updatedAt: 0 },
-    purgeMeta: newPurgeMeta
+    purgeMeta: newPurgeMeta,
+    babyProfile: serverState.babyProfile || { birthDate: '', sex: 'boy', updatedAt: 0 },
+    bagChecklist: serverState.bagChecklist || null
   });
 
   var keptList = Object.keys(keptMap).map(function (k) { return keptMap[k]; });
@@ -533,6 +581,21 @@ function handleCloudBackup_(body) {
     updatedAt: backupInfo.updatedAt,
     recordCount: backupInfo.recordCount,
     growthCount: backupInfo.growthCount
+  });
+}
+
+function handleGetCloudBackup_() {
+  var folder = getOrCreateFolderByName_(CLOUD_DB_FOLDER_NAME);
+  var parsed = readJsonFileInFolder_(folder, BACKUP_FILE_NAME);
+  if (!parsed || !Array.isArray(parsed.records)) {
+    return jsonOut({ ok: false, error: 'Google Drive「' + CLOUD_DB_FOLDER_NAME + '」內尚未有 ' + BACKUP_FILE_NAME + ' 備份檔' });
+  }
+  return jsonOut({
+    ok: true,
+    version: APP_BACKEND_VERSION,
+    folderName: CLOUD_DB_FOLDER_NAME,
+    fileName: BACKUP_FILE_NAME,
+    snapshot: parsed
   });
 }
 
@@ -767,7 +830,9 @@ function readState_(sheet) {
     timers: {},
     customTypes: [],
     handover: { text: '', author: '', done: false, updatedAt: 0 },
-    purgeMeta: { purgedAt: 0, cutoffMs: 0 }
+    purgeMeta: { purgedAt: 0, cutoffMs: 0 },
+    babyProfile: { birthDate: '', sex: 'boy', updatedAt: 0 },
+    bagChecklist: null
   };
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return result;
@@ -778,20 +843,47 @@ function readState_(sheet) {
       if (vals[i][0] === 'customTypes' && vals[i][1]) result.customTypes = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'handover' && vals[i][1]) result.handover = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'purgeMeta' && vals[i][1]) result.purgeMeta = JSON.parse(vals[i][1]);
+      if (vals[i][0] === 'babyProfile' && vals[i][1]) result.babyProfile = JSON.parse(vals[i][1]);
+      if (vals[i][0] === 'bagChecklist' && vals[i][1]) result.bagChecklist = JSON.parse(vals[i][1]);
     } catch (_) {}
   }
   return result;
 }
 
+function serializeStateRows_(state) {
+  return [
+    ['timers', JSON.stringify((state && state.timers) || {})],
+    ['customTypes', JSON.stringify((state && state.customTypes) || [])],
+    ['handover', JSON.stringify((state && state.handover) || { text: '', author: '', done: false, updatedAt: 0 })],
+    ['purgeMeta', JSON.stringify((state && state.purgeMeta) || { purgedAt: 0, cutoffMs: 0 })],
+    ['babyProfile', JSON.stringify((state && state.babyProfile) || { birthDate: '', sex: 'boy', updatedAt: 0 })],
+    ['bagChecklist', JSON.stringify((state && state.bagChecklist) || null)]
+  ];
+}
+
+function isStateEqual_(prev, next) {
+  var a = serializeStateRows_(prev);
+  var b = serializeStateRows_(next);
+  for (var i = 0; i < a.length; i++) {
+    if (a[i][1] !== b[i][1]) return false;
+  }
+  return true;
+}
+
 function writeState_(sheet, state) {
+  var rows = serializeStateRows_(state);
   sheet.clearContents();
   sheet.appendRow(['key', 'json']);
-  sheet.getRange(2, 1, 4, 2).setValues([
-    ['timers', JSON.stringify(state.timers || {})],
-    ['customTypes', JSON.stringify(state.customTypes || [])],
-    ['handover', JSON.stringify(state.handover || { text: '', author: '', done: false, updatedAt: 0 })],
-    ['purgeMeta', JSON.stringify(state.purgeMeta || { purgedAt: 0, cutoffMs: 0 })]
-  ]);
+  sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+}
+
+function mergeTimestampedObj_(serverObj, clientObj) {
+  var sOk = serverObj && typeof serverObj === 'object';
+  var cOk = clientObj && typeof clientObj === 'object';
+  if (!sOk && !cOk) return null;
+  if (!sOk) return clientObj;
+  if (!cOk) return serverObj;
+  return (Number(clientObj.updatedAt) || 0) > (Number(serverObj.updatedAt) || 0) ? clientObj : serverObj;
 }
 
 function mergeHandover_(serverH, clientH) {

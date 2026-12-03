@@ -40,6 +40,7 @@ function initAppShell() {
   const { announce, toast, triggerUndo } = createToastManager(ui);
   const modals = createModalStack({
     doc: document,
+    appShell: ui.appShell,
     confirmModal: ui.modalConfirm,
     confirmTitle: ui.modalConfirmTitle,
     confirmDesc: ui.modalConfirmDesc,
@@ -64,6 +65,8 @@ function initAppShell() {
     timers: Utils.createDefaultTimers(),
     customTypes: [],
     handover: Utils.createEmptyHandover(0),
+    babyProfile: Utils.normalizeBabyProfile(null),
+    bagChecklist: Utils.normalizeBagChecklist(null),
     theme: 'light',
     activeTab: 'record',
     selectedDateKey: Utils.toLocalDateKey(Date.now())
@@ -232,6 +235,7 @@ function initAppShell() {
     }
     if (!ui.wnBlackoutOverlay) return;
     ui.wnBlackoutOverlay.hidden = false;
+    if (ui.appShell) ui.appShell.inert = true;
     lastBlackoutTapMs = 0;
     renderGlobalWhiteNoiseStrip(wn);
     await WhiteNoise.requestBlackoutWakeLock();
@@ -240,6 +244,7 @@ function initAppShell() {
 
   function closeWhiteNoiseBlackout() {
     if (ui.wnBlackoutOverlay) ui.wnBlackoutOverlay.hidden = true;
+    if (ui.appShell && !modals.hasOpenModals()) ui.appShell.inert = false;
     WhiteNoise.releaseBlackoutWakeLock();
   }
 
@@ -286,13 +291,8 @@ function initAppShell() {
     if (clean.growthId) {
       const gIdx = state.growth.findIndex((g) => g.id === clean.growthId);
       if (gIdx >= 0) {
-        const updatedG = await db.putGrowthItem({
-          ...state.growth[gIdx],
-          date: Utils.toLocalDateKey(clean.timestamp),
-          time: Utils.formatTimeHM(clean.timestamp),
-          note: clean.note || '',
-          updatedAt: clean.updatedAt
-        });
+        const patchedGrowth = Utils.applyLinkedRecordEditToGrowth(state.growth[gIdx], clean);
+        const updatedG = patchedGrowth ? await db.putGrowthItem(patchedGrowth) : null;
         if (updatedG) {
           const nextG = state.growth.slice();
           nextG[gIdx] = updatedG;
@@ -310,19 +310,56 @@ function initAppShell() {
   }
 
   async function deleteRecordWithUndo(recordId) {
-    const res = Utils.softDeleteRecord(state.records, recordId, Date.now());
+    const now = Date.now();
+    const res = Utils.softDeleteRecord(state.records, recordId, now);
     if (!res.deleted) return false;
     state.records = res.records;
     await db.putRecord(res.deleted);
+
+    let prevGrowthSnapshot = null;
+    if (res.deleted.growthId) {
+      const gIdx = state.growth.findIndex((g) => g.id === res.deleted.growthId);
+      if (gIdx >= 0) {
+        prevGrowthSnapshot = { ...state.growth[gIdx] };
+        const deletedG = Utils.applyLinkedRecordDeleteToGrowth(state.growth[gIdx], now);
+        if (deletedG) {
+          const savedDelG = await db.putGrowthItem(deletedG);
+          if (savedDelG) {
+            const nextG = state.growth.slice();
+            nextG[gIdx] = savedDelG;
+            state.growth = nextG;
+            scheduleSync({ growth: true });
+          }
+        }
+      }
+    }
+
     notifyActiveModule('record_deleted');
     scheduleSync();
 
     toast('已刪除該筆記錄', async () => {
-      const restoredList = Utils.restoreSoftDeletedRecord(state.records, recordId, Date.now());
+      const restoreTs = Date.now();
+      const restoredList = Utils.restoreSoftDeletedRecord(state.records, recordId, restoreTs);
       const restoredItem = restoredList.find((r) => r.id === recordId);
       if (restoredItem) {
         state.records = restoredList;
         await db.putRecord(restoredItem);
+
+        if (prevGrowthSnapshot) {
+          const restoredG = await db.putGrowthItem({
+            ...prevGrowthSnapshot,
+            updatedAt: restoreTs
+          });
+          if (restoredG) {
+            const nextG = state.growth.slice();
+            const rIdx = nextG.findIndex((g) => g.id === restoredG.id);
+            if (rIdx >= 0) nextG[rIdx] = restoredG;
+            else nextG.push(restoredG);
+            state.growth = nextG;
+            scheduleSync({ growth: true });
+          }
+        }
+
         notifyActiveModule('record_restored');
         scheduleSync();
         toast('已復原記錄');
@@ -394,6 +431,53 @@ function initAppShell() {
     return state.handover;
   }
 
+  async function updateBabyProfile(nextProfile, msg) {
+    state.babyProfile = await db.saveBabyProfile({
+      ...nextProfile,
+      updatedAt: Date.now()
+    });
+    notifyActiveModule('baby_profile_updated');
+    if (msg) toast(msg);
+    scheduleSync({ skipPhotos: true });
+    return state.babyProfile;
+  }
+
+  async function updateBagChecklist(nextBag, msg) {
+    state.bagChecklist = await db.saveBagChecklist({
+      ...nextBag,
+      updatedAt: Date.now()
+    });
+    if (msg) toast(msg);
+    scheduleSync({ skipPhotos: true });
+    return state.bagChecklist;
+  }
+
+  async function restoreFromBackupJson(rawSnapshot) {
+    const merged = Utils.parseAndMergeBackupSnapshot({
+      records: state.records,
+      growth: state.growth,
+      customTypes: state.customTypes,
+      handover: state.handover,
+      babyProfile: state.babyProfile,
+      bagChecklist: state.bagChecklist
+    }, rawSnapshot, Date.now());
+
+    if (!merged.valid) return merged;
+
+    state.records = await db.replaceAllRecords(merged.records);
+    state.growth = await db.replaceAllGrowth(merged.growth);
+    state.customTypes = await db.saveCustomTypes(merged.customTypes);
+    state.handover = await db.saveHandover(merged.handover);
+    state.babyProfile = await db.saveBabyProfile(merged.babyProfile);
+    state.bagChecklist = await db.saveBagChecklist(merged.bagChecklist);
+    await ensureGrowthLinkedRecords();
+
+    notifyActiveModule('backup_restored');
+    scheduleSync({ growth: true });
+    scheduleSync();
+    return merged;
+  }
+
   async function fastSyncBeforeSave(timeoutMs = SHELL_CONSTANTS.FAST_SYNC_TIMEOUT_MS) {
     if (!syncReady || !sync || !sync.isConfigured()) {
       return { ok: false, skipped: true };
@@ -417,6 +501,8 @@ function initAppShell() {
       timers: state.timers,
       customTypes: state.customTypes,
       handover: state.handover,
+      babyProfile: state.babyProfile,
+      bagChecklist: state.bagChecklist,
       activeTab: state.activeTab,
       selectedDateKey: state.selectedDateKey,
       theme: state.theme
@@ -431,6 +517,9 @@ function initAppShell() {
     saveGrowthItem,
     updateTimers,
     updateCustomTypes,
+    updateBabyProfile,
+    updateBagChecklist,
+    restoreFromBackupJson,
     buildSessionRecordId,
     findCompletedSessionRecord,
     fastSyncBeforeSave,
@@ -462,6 +551,11 @@ function initAppShell() {
       btn.setAttribute('aria-selected', String(isSelected));
       btn.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
+
+    if (ui.moduleStage) {
+      const tabDomId = document.getElementById('tab-' + navTabId) ? ('tab-' + navTabId) : 'tab-record';
+      ui.moduleStage.setAttribute('aria-labelledby', tabDomId);
+    }
 
     if (ui.shellRecordHead) ui.shellRecordHead.hidden = tabId !== 'record';
     renderGlobalTimerStrip();
@@ -534,8 +628,23 @@ function initAppShell() {
      ======================================================================== */
 
   function bindShellEvents() {
-    document.querySelectorAll('.bottom-tab').forEach((btn) => {
+    const bottomTabs = Array.from(document.querySelectorAll('.bottom-tab'));
+    bottomTabs.forEach((btn, idx) => {
       btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+      btn.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+        e.preventDefault();
+        let nextIdx = idx;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % bottomTabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + bottomTabs.length) % bottomTabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = bottomTabs.length - 1;
+        const targetBtn = bottomTabs[nextIdx];
+        if (targetBtn) {
+          targetBtn.focus();
+          switchTab(targetBtn.getAttribute('data-tab'));
+        }
+      });
     });
 
     ui.btnOpenSync?.addEventListener('click', () => modalHub.openSyncModal());
@@ -622,13 +731,21 @@ function initAppShell() {
         growth: state.growth,
         timers: state.timers,
         customTypes: state.customTypes,
-        handover: state.handover
+        handover: state.handover,
+        babyProfile: state.babyProfile,
+        bagChecklist: state.bagChecklist
       }),
       onMerged: async (merged) => {
         state.records = Utils.sortRecordsDesc((merged.records || []).map(Utils.normalizeRecord).filter(Boolean));
         state.growth = (merged.growth || []).map(Utils.normalizeGrowthItem).filter(Boolean);
         state.customTypes = (merged.customTypes || []).map(Utils.normalizeCustomType).filter(Boolean);
         state.handover = Utils.normalizeHandover(merged.handover);
+        if (merged.babyProfile !== undefined) {
+          state.babyProfile = Utils.normalizeBabyProfile(merged.babyProfile);
+        }
+        if (merged.bagChecklist !== undefined) {
+          state.bagChecklist = Utils.normalizeBagChecklist(merged.bagChecklist);
+        }
         await persistTimerState(merged.timers, { schedule: false, notify: false });
         await ensureGrowthLinkedRecords();
         notifyActiveModule('sync_merged');
@@ -659,6 +776,7 @@ function initAppShell() {
         saveRecord,
         updateCustomTypes,
         updateHandover,
+        restoreFromBackupJson,
         switchTab,
         toast
       }
@@ -674,12 +792,14 @@ function initAppShell() {
     }
 
     const migRes = await db.migrateFromV09IfNeeded();
-    const [records, growth, timers, customTypes, handover, savedTheme] = await Promise.all([
+    const [records, growth, timers, customTypes, handover, babyProfile, bagChecklist, savedTheme] = await Promise.all([
       db.getAllRecords(),
       db.getAllGrowth(),
       db.getTimers(),
       db.getCustomTypes(),
       db.getHandover(),
+      db.getBabyProfile(),
+      db.getBagChecklist(),
       db.getTheme()
     ]);
 
@@ -687,6 +807,8 @@ function initAppShell() {
     state.growth = growth;
     state.customTypes = customTypes;
     state.handover = handover;
+    state.babyProfile = babyProfile;
+    state.bagChecklist = bagChecklist;
     await persistTimerState(timers, { schedule: false, notify: false });
     await ensureGrowthLinkedRecords();
 

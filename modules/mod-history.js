@@ -37,9 +37,11 @@ function captureScrollPos() {
 }
 
 function renderRecordCard(r, isReadOnly) {
-  const timeStr = (r.startTime && r.endTime)
-    ? ctx.utils.formatTimeHM(r.startTime) + '–' + ctx.utils.formatTimeHM(r.endTime)
-    : ctx.utils.formatTimeHM(r.timestamp);
+  let timeStr = ctx.utils.formatTimeHM(r.timestamp);
+  if (r.startTime && r.endTime) {
+    const isCrossMidnight = ctx.utils.toLocalDateKey(r.startTime) !== ctx.utils.toLocalDateKey(r.endTime);
+    timeStr = ctx.utils.formatTimeHM(r.startTime) + '–' + (isCrossMidnight ? '翌' : '') + ctx.utils.formatTimeHM(r.endTime);
+  }
 
   const actions = [];
   if (r.category === 'diaper' && r.photoId) {
@@ -140,12 +142,16 @@ function renderLocalHistory(fixedTop, scrollBody) {
     : (local.range === 'date' ? local.selectedDateKey : todayKey);
   const dayPhotosCount = ctx.utils.getDiaperPhotosForDate(records, targetPhotoDate).length;
 
+  const singleAnchorDate = (local.range === 'today' || local.range === 'yesterday' || local.range === 'date')
+    ? targetPhotoDate
+    : '';
+
   const filtered = ctx.utils.filterRecords(records, {
     category: local.category,
     range: local.range,
     selectedDateKey: local.selectedDateKey
   });
-  const groups = ctx.utils.groupHistoryByDay(filtered);
+  const groups = ctx.utils.groupHistoryByDay(filtered, { anchorDateKey: singleAnchorDate });
 
   const controls = el('div', { class: 'history-controls' }, [
     el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按類別篩選' }, [

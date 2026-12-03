@@ -126,9 +126,23 @@ async function resolveCurrentLocationName() {
   const lng = Math.round(pos.coords.longitude * 1000000) / 1000000;
   const coords = { lat, lng };
 
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { label: '', coords };
+  }
+
+  let controller = null;
+  let timerId = null;
+  if (typeof AbortController !== 'undefined') {
+    controller = new AbortController();
+    timerId = window.setTimeout(() => controller.abort(), 5000);
+  }
+
   try {
     const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + lat + '&lon=' + lng + '&zoom=18&accept-language=zh-HK';
-    const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller ? controller.signal : undefined
+    });
     if (resp.ok) {
       const data = await resp.json();
       const addr = data && data.address ? data.address : {};
@@ -141,7 +155,11 @@ async function resolveCurrentLocationName() {
         return { label: label.slice(0, 80), coords };
       }
     }
-  } catch (_) {}
+  } catch (_) {
+    // Non-fatal: still return raw GPS coordinates so Google Maps button works offline
+  } finally {
+    if (timerId) window.clearTimeout(timerId);
+  }
 
   return { label: '', coords };
 }
@@ -362,6 +380,7 @@ function openVaccineDetailModal({ item = null, isNewCustom = false } = {}) {
       el('label', { for: 'vac-modal-location', text: '接種地點（選填）' }),
       locationInput,
       el('div', { class: 'location-tools-row' }, [geoBtn, mapsBtn]),
+      el('span', { class: 'field-hint', text: '註：按「📍 自動定位」連網時會經 OpenStreetMap 轉換街道名（離線則只記座標）' }),
       locationChips
     ]),
 

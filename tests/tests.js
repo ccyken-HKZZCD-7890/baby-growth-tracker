@@ -6,6 +6,8 @@
 
 import * as Utils from '../core/utils.js';
 import { createUnifiedDB } from '../core/db.js';
+import { createPhotoManager } from '../core/photo.js';
+import { makeSeamlessAudioBuffer } from '../core/whitenoise-engine.js';
 import {
   buildSessionRecordId,
   findCompletedSessionRecord,
@@ -35,9 +37,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.3 (v1.3.0) 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.3');
-  assertEqual(Utils.CORE_BUILD, 'v1.3.0');
+test('01. 版本號必須正確為 v1.3.1 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.3.1');
+  assertEqual(Utils.CORE_BUILD, 'v1.3.1');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -133,15 +135,24 @@ test('07. 跨午夜計時食奶：兩日時間線均顯示色塊，但奶量 ml 
   assertEqual(d2.summary.totalMilkMl, 150);
 });
 
-test('08. 24H 統一時間線重疊事件自動左右並排，無重疊佔滿 100%', () => {
-  const laid = Utils.layoutTimelineEvents([
-    { hasDuration: true, startHour: 10, endHour: 11 },
-    { hasDuration: false, startHour: 10.5, endHour: 10.5 },
-    { hasDuration: false, startHour: 14, endHour: 14 }
-  ], 44);
-  assertEqual(laid[0].colCount, 2);
-  assertEqual(laid[1].colCount, 2);
-  assertEqual(laid[2].colCount, 1);
+test('08. 24H 時間線方案 B 按小時分桶：同鐘點多項活動順序排列且睡眠色帶精準覆蓋跨鐘點', () => {
+  const sStart = new Date(2026, 11, 2, 1, 20, 0).getTime();
+  const sEnd = new Date(2026, 11, 2, 3, 10, 0).getTime();
+  const recs = [
+    Utils.normalizeRecord({ id: 'tb_s', category: 'sleep', startTime: sStart, endTime: sEnd, timestamp: sEnd }),
+    Utils.normalizeRecord({ id: 'tb_f2', category: 'feed', amountMl: 120, timestamp: new Date(2026, 11, 2, 10, 35, 0).getTime() }),
+    Utils.normalizeRecord({ id: 'tb_f1', category: 'diaper', diaperType: 'wet', timestamp: new Date(2026, 11, 2, 10, 10, 0).getTime() })
+  ];
+  const tl = Utils.getTimelineDataForDate(recs, '2026-12-02');
+  const buckets = Utils.buildHourlyTimelineBuckets(tl);
+  assertEqual(buckets.length, 24);
+  assertEqual(buckets[1].sleepBands.length, 1);
+  assertEqual(buckets[2].sleepBands.length, 1);
+  assertEqual(buckets[3].sleepBands.length, 1);
+  assertEqual(buckets[4].sleepBands.length, 0);
+  assertEqual(buckets[10].events.length, 2);
+  assertEqual(buckets[10].events[0].record.id, 'tb_f1');
+  assertEqual(buckets[10].events[1].record.id, 'tb_f2');
 });
 
 /* ==================== 3. Dual-Timer Mutex & History Ordering ==================== */
@@ -474,12 +485,44 @@ test('24. 防殭屍計時器校正：另一部手機已完成儲存後，殘留�
 
 /* ==================== 9. v1.2 Additions: White Noise & Drive Audio Validation ==================== */
 
-test('25. v1.2 白噪音安撫聲預設清單完整（5 種離線合成聲＋4 個定時選項＋15 秒錄音上限）', () => {
-  assertEqual(Utils.WHITENOISE_PRESETS.length, 5);
-  const ids = Utils.WHITENOISE_PRESETS.map((p) => p.id);
-  assert(ids.includes('pink') && ids.includes('brown') && ids.includes('white') && ids.includes('womb') && ids.includes('shush'));
+test('25. 白噪音定時選項、雲端快取上限與自訂音檔等功率無縫循環 (makeSeamlessAudioBuffer)', () => {
   assertEqual(Utils.WHITENOISE_TIMERS.join(','), '0,15,30,60');
   assertEqual(Utils.AUDIO_MAX_RECORD_SEC, 15);
+  assertEqual(Utils.DRIVE_AUDIO_CACHE_LIMIT, 8);
+
+  // Fake lightweight AudioContext / AudioBuffer to test equal-power crossfade math
+  const sr = 1000;
+  const makeFakeBuf = (durSec) => {
+    const len = Math.floor(sr * durSec);
+    const ch = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) ch[i] = 1.0;
+    return {
+      sampleRate: sr,
+      length: len,
+      duration: durSec,
+      numberOfChannels: 1,
+      getChannelData: () => ch
+    };
+  };
+  const fakeCtx = {
+    createBuffer: (channels, len, sampleRate) => {
+      const data = new Float32Array(len);
+      return {
+        numberOfChannels: channels,
+        length: len,
+        duration: len / sampleRate,
+        sampleRate,
+        getChannelData: () => data
+      };
+    }
+  };
+
+  // Long ambient clip (>= 18s) uses 2.0s crossfade (20s -> 18s)
+  const longSeamless = makeSeamlessAudioBuffer(fakeCtx, makeFakeBuf(20));
+  assertEqual(longSeamless.length, 18000);
+  // Short parent voice clip (< 18s) uses 0.15s crossfade (10s -> 9.85s)
+  const shortSeamless = makeSeamlessAudioBuffer(fakeCtx, makeFakeBuf(10));
+  assertEqual(shortSeamless.length, 9850);
 });
 
 test('26. v1.2 音檔防呆驗證：接受常見音檔（≤6MB），拒絕超過上限或非音檔格式', () => {
@@ -511,7 +554,8 @@ test('27. v1.2 錄音中繼資料標準化與自動停機倒數格式化 (format
 
 /* ==================== 10. v1.2.1 Additions: Modal Stack, runAction & Timer Pipeline ==================== */
 
-test('28. v1.2.1 多層彈窗堆疊與確認框排隊：連續觸發確認框絕不互覆或懸掛', async () => {
+test('28. v1.3.1 多層彈窗堆疊、背景 inert 焦點鎖定與確認框排隊：絕不互覆或穿透底層', async () => {
+  const fakeShell = document.createElement('div');
   const mLayer1 = document.createElement('div');
   const mConfirm = document.createElement('div');
   const mTitle = document.createElement('h2');
@@ -522,6 +566,7 @@ test('28. v1.2.1 多層彈窗堆疊與確認框排隊：連續觸發確認框絕
   mConfirm.hidden = true;
 
   const stack = createModalStack({
+    appShell: fakeShell,
     confirmModal: mConfirm,
     confirmTitle: mTitle,
     confirmDesc: mDesc,
@@ -532,10 +577,14 @@ test('28. v1.2.1 多層彈窗堆疊與確認框排隊：連續觸發確認框絕
   stack.push(mLayer1);
   assertEqual(stack.size(), 1);
   assertEqual(mLayer1.hidden, false);
+  assertEqual(Boolean(fakeShell.inert), true, '開啟彈窗時主外殼必須設為 inert 防焦點穿透');
+  assertEqual(Boolean(mLayer1.inert), false);
 
   const p1 = stack.openConfirm({ title: '第一個確認', desc: '確認 A' });
   const p2 = stack.openConfirm({ title: '第二個確認', desc: '確認 B' });
   assertEqual(mTitle.textContent, '第一個確認');
+  assertEqual(Boolean(mLayer1.inert), true, '上層確認框開啟時底層彈窗應設為 inert');
+  assertEqual(Boolean(mConfirm.inert), false);
 
   await stack.resolveTopConfirm(true);
   assertEqual(await p1, true, '第一個確認框應正常返回 true');
@@ -545,10 +594,12 @@ test('28. v1.2.1 多層彈窗堆疊與確認框排隊：連續觸發確認框絕
   assertEqual(await p2, false, '第二個確認框應正常返回 false');
   assertEqual(stack.size(), 1, '關閉確認框後底層彈窗必須仍保持開啟');
   assertEqual(mLayer1.hidden, false);
+  assertEqual(Boolean(mLayer1.inert), false, '回到最上層嘅底層彈窗應恢復可互動');
 
   await stack.closeTop();
   assertEqual(stack.size(), 0);
   assertEqual(mLayer1.hidden, true);
+  assertEqual(Boolean(fakeShell.inert), false, '所有彈窗關閉後主外殼應解除 inert');
 });
 
 test('29. v1.2.1 統一非同步錯誤處理包裝 (runAction + AppError)', async () => {
@@ -568,28 +619,54 @@ test('29. v1.2.1 統一非同步錯誤處理包裝 (runAction + AppError)', asyn
   assertEqual(messages[1], '密碼格式錯誤');
 });
 
-test('30. v1.2.1 成長檔案 ↔ 日常記錄反向更新：修改連動記錄時間後保留 growthId 並可回寫', () => {
+test('30. v1.3.1 成長檔案 ↔ 日常記錄雙向更新與刪除同步：防 48H 反應重複疊加並同步取消／軟刪除', () => {
   const baseTs = new Date(2026, 11, 2, 10, 0, 0).getTime();
-  const linked = Utils.buildLinkedRecordFromGrowth({
+  const vacOrig = Utils.normalizeGrowthItem({
+    id: 'vac_dtap_1',
+    kind: 'vaccine',
+    stage: '2 個月',
+    title: '混合疫苗第一次',
+    done: true,
+    date: '2026-12-02',
+    time: '10:00',
+    reaction48h: '針口微紅',
+    note: '左大腿',
+    updatedAt: baseTs
+  });
+
+  const linkedVac = Utils.buildLinkedRecordFromGrowth(vacOrig, null, baseTs);
+  assertEqual(linkedVac.note, '48H反應：針口微紅 · 左大腿');
+
+  const editedTs = new Date(2026, 11, 2, 11, 30, 0).getTime();
+  const editedRec = Utils.normalizeRecord({
+    ...linkedVac,
+    timestamp: editedTs,
+    updatedAt: editedTs
+  });
+
+  const patchedVac = Utils.applyLinkedRecordEditToGrowth(vacOrig, editedRec);
+  assertEqual(patchedVac.time, '11:30');
+  assertEqual(patchedVac.reaction48h, '針口微紅', '往返編輯後應精準還原 reaction48h');
+  assertEqual(patchedVac.note, '左大腿', '往返編輯後不可將 48H反應： 重複寫入純備註');
+
+  const reLinked = Utils.buildLinkedRecordFromGrowth(patchedVac, editedRec, editedTs + 1000);
+  assertEqual(reLinked.note, '48H反應：針口微紅 · 左大腿');
+
+  // Deleting preset vaccine record unchecks done; deleting solid food soft-deletes growth item
+  const uncheckedVac = Utils.applyLinkedRecordDeleteToGrowth(patchedVac, editedTs + 2000);
+  assertEqual(uncheckedVac.done, false);
+  assertEqual(uncheckedVac.status, 'pending');
+
+  const solidOrig = Utils.normalizeGrowthItem({
     id: 'solid_pumpkin',
     kind: 'solid',
     foodName: '南瓜蓉',
     reaction: 'safe',
     date: '2026-12-02',
-    time: '10:00'
-  }, null, baseTs);
-
-  const editedTs = new Date(2026, 11, 2, 11, 45, 0).getTime();
-  const edited = Utils.normalizeRecord({
-    ...linked,
-    timestamp: editedTs,
-    note: '改回 11:45 食完半碗',
-    updatedAt: editedTs
+    time: '12:00'
   });
-
-  assertEqual(edited.growthId, 'solid_pumpkin');
-  assertEqual(Utils.formatTimeHM(edited.timestamp), '11:45');
-  assertEqual(edited.note, '改回 11:45 食完半碗');
+  const deletedSolid = Utils.applyLinkedRecordDeleteToGrowth(solidOrig, editedTs + 3000);
+  assert(deletedSolid && deletedSolid.deletedAt > 0, '刪除連動加固記錄必須同步軟刪除加固項目');
 });
 
 test('31. v1.2.1 統一計時收斂管線：同時處理雙開衝突與已完成區段歸零', () => {
@@ -816,6 +893,121 @@ test('41. v1.3 獨立百分位圖表數據運算：月齡視窗過濾、綁定�
   assertEqual(noDobChart.hasBirthDate, false);
   assertEqual(noDobChart.points.length, 3);
   assertEqual(noDobChart.points[0].zone, 'no_dob');
+});
+
+/* ==================== 13. v1.3.1 Additions: Synced Profile/Bag, Backup Restore & Single-Pass Photo ==================== */
+
+test('42. v1.3.1 BB 基本資料與媽媽袋 Checklist 標準化及跨機 LWW 合併（保留刻意清空場景）', () => {
+  const pLocal = { birthDate: '2026-06-01', sex: 'boy', updatedAt: 1000 };
+  const pRemote = { birthDate: '2026-06-02', sex: 'girl', updatedAt: 2000 };
+  const mergedP = Utils.mergeBabyProfile(pLocal, pRemote);
+  assertEqual(mergedP.birthDate, '2026-06-02');
+  assertEqual(mergedP.sex, 'girl');
+
+  const defBag = Utils.normalizeBagChecklist(null);
+  assertEqual(defBag.activeScenario, 'clinic');
+  assert(defBag.lists.clinic.length >= 10);
+
+  const customEmptyClinic = Utils.normalizeBagChecklist({
+    activeScenario: 'outing',
+    lists: { clinic: [], outing: [{ id: 'x1', title: '防蚊貼', checked: true, isCustom: true }], overnight: [] },
+    updatedAt: 5000
+  });
+  assertEqual(customEmptyClinic.lists.clinic.length, 0, '已有 updatedAt 嘅空清單不應被強制塞回預設項目');
+  assertEqual(customEmptyClinic.lists.outing[0].checked, true);
+
+  const mergedBag = Utils.mergeBagChecklist(defBag, customEmptyClinic);
+  assertEqual(mergedBag.activeScenario, 'outing');
+  assertEqual(mergedBag.lists.outing[0].title, '防蚊貼');
+});
+
+test('43. v1.3.1 全庫 JSON／雲端備份匯出與無損合併還原（復原誤刪記錄並保留本機較新資料）', () => {
+  const rDeletedLocally = Utils.normalizeRecord({
+    id: 'bak_r1',
+    category: 'feed',
+    amountMl: 120,
+    timestamp: 10000,
+    updatedAt: 20000,
+    deletedAt: 20000
+  });
+  const rLocalNew = Utils.normalizeRecord({
+    id: 'bak_r2',
+    category: 'diaper',
+    diaperType: 'wet',
+    timestamp: 30000,
+    updatedAt: 30000
+  });
+
+  const backupSnap = Utils.buildFullBackupPayload({
+    records: [{ id: 'bak_r1', category: 'feed', amountMl: 120, timestamp: 10000, updatedAt: 10000 }],
+    growth: [{ id: 'solid_apple', kind: 'solid', foodName: '蘋果蓉', reaction: 'safe', date: '2026-12-02', updatedAt: 10000 }],
+    babyProfile: { birthDate: '2026-05-10', sex: 'girl', updatedAt: 15000 },
+    bagChecklist: { activeScenario: 'overnight', lists: Utils.normalizeBagChecklist(null).lists, updatedAt: 15000 }
+  });
+
+  const restored = Utils.parseAndMergeBackupSnapshot({
+    records: [rDeletedLocally, rLocalNew],
+    growth: [],
+    babyProfile: { birthDate: '', sex: 'boy', updatedAt: 0 },
+    bagChecklist: null
+  }, JSON.stringify(backupSnap), 40000);
+
+  assertEqual(restored.valid, true);
+  assertEqual(Utils.getActiveRecords(restored.records).length, 2, '應復原備份內被誤刪記錄並保留本機新記錄');
+  assertEqual(restored.growth.length, 1);
+  assertEqual(restored.babyProfile.birthDate, '2026-05-10');
+  assertEqual(restored.bagChecklist.activeScenario, 'overnight');
+
+  assertEqual(Utils.parseAndMergeBackupSnapshot({}, '{bad json', 40000).valid, false);
+});
+
+test('44. v1.3.1 過往清單單日篩選錨定：跨午夜睡眠歸入所選日子，唔會彈出隔日標題', () => {
+  const sStart = new Date(2026, 11, 1, 23, 0, 0).getTime();
+  const sEnd = new Date(2026, 11, 2, 6, 30, 0).getTime();
+  const crossSleep = Utils.normalizeRecord({
+    id: 'hist_cross_1',
+    category: 'sleep',
+    startTime: sStart,
+    endTime: sEnd,
+    timestamp: sEnd
+  });
+  const nowNoon = new Date(2026, 11, 2, 12, 0, 0).getTime();
+  const yesterdayFiltered = Utils.filterRecords([crossSleep], { range: 'yesterday', nowMs: nowNoon });
+  assertEqual(yesterdayFiltered.length, 1);
+
+  const groups = Utils.groupHistoryByDay(yesterdayFiltered, { anchorDateKey: '2026-12-01' });
+  assertEqual(groups.length, 1);
+  assertEqual(groups[0].dateKey, '2026-12-01', '揀昨日時跨夜睡眠應歸入昨日群組而非顯示今日標題');
+});
+
+test('45. v1.3.1 IndexedDB deleteStateValue 實體移除孤兒鍵與單次相片壓縮直存', async () => {
+  const testDbName = 'baby-tracker-v131-' + Date.now();
+  const db = createUnifiedDB(testDbName);
+  await db.openDb();
+
+  await db.setStateValue('temp_audio_key', 'data:audio/mp4;base64,AAAA');
+  assertEqual(await db.getStateValue('temp_audio_key', ''), 'data:audio/mp4;base64,AAAA');
+  await db.deleteStateValue('temp_audio_key');
+  assertEqual(await db.getStateValue('temp_audio_key', 'GONE'), 'GONE');
+
+  await db.saveBabyProfile({ birthDate: '2026-08-15', sex: 'girl', updatedAt: 12345 });
+  const prof = await db.getBabyProfile();
+  assertEqual(prof.birthDate, '2026-08-15');
+  assertEqual(prof.sex, 'girl');
+
+  const photoMgr = createPhotoManager({ db, getSync: () => null });
+  const savedPh = await photoMgr.saveLocalDiaperPhoto({
+    dataUrl: 'data:image/jpeg;base64,QUFBQQ==',
+    mimeType: 'image/jpeg'
+  }, Date.now());
+  assert(savedPh.photoId.startsWith('dp_'));
+  const loadedPh = await photoMgr.loadPhotoDataUrl(savedPh.photoId);
+  assertEqual(loadedPh.ok, true);
+  assertEqual(loadedPh.dataUrl, 'data:image/jpeg;base64,QUFBQQ==');
+
+  if (typeof indexedDB !== 'undefined') {
+    try { indexedDB.deleteDatabase(testDbName); } catch (_) {}
+  }
 });
 
 /* ==================== Runner ==================== */

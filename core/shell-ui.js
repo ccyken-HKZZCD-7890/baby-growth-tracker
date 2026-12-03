@@ -44,6 +44,7 @@ export function createUiRefs(doc = document) {
 
   return {
     byId,
+    appShell: doc && typeof doc.querySelector === 'function' ? doc.querySelector('.app-shell') : null,
     // Announcer, Banner, Header
     srAnnouncer: byId('sr-announcer'),
     storageWarning: byId('storage-warning'),
@@ -120,6 +121,7 @@ export function createUiRefs(doc = document) {
     storageReportBox: byId('storage-report-box'),
     btnClearPhotoCache: byId('btn-clear-photo-cache'),
     btnCloudBackupNow: byId('btn-cloud-backup-now'),
+    btnCloudRestoreNow: byId('btn-cloud-restore-now'),
     btnArchivePurge: byId('btn-archive-purge'),
 
     // Modals: Share
@@ -130,6 +132,8 @@ export function createUiRefs(doc = document) {
     btnNativeShare: byId('btn-native-share'),
     btnExportCsv: byId('btn-export-csv'),
     btnShareGotoCloud: byId('btn-share-goto-cloud'),
+    btnExportJson: byId('btn-export-json'),
+    inputImportJson: byId('input-import-json'),
 
     // Modals: Handover & Custom
     modalHandover: byId('modal-handover'),
@@ -269,6 +273,7 @@ export function syncStaticDateDisplay(inputEl, displayEl, dateVal) {
 
 export function createModalStack({
   doc = document,
+  appShell = null,
   confirmModal = null,
   confirmTitle = null,
   confirmDesc = null,
@@ -281,6 +286,22 @@ export function createModalStack({
 } = {}) {
   const stack = [];
   const confirmQueue = [];
+
+  function syncInertLayers() {
+    const shellEl = appShell || (doc && typeof doc.querySelector === 'function' ? doc.querySelector('.app-shell') : null);
+    const hasOpen = stack.length > 0;
+    if (shellEl) {
+      shellEl.inert = hasOpen;
+      if (hasOpen) shellEl.setAttribute('aria-hidden', 'true');
+      else shellEl.removeAttribute('aria-hidden');
+    }
+    for (let i = 0; i < stack.length; i += 1) {
+      const isTop = i === stack.length - 1;
+      if (stack[i] && stack[i].el) {
+        stack[i].el.inert = !isTop;
+      }
+    }
+  }
 
   function restoreFocus(el) {
     if (el && typeof el.focus === 'function') {
@@ -306,6 +327,7 @@ export function createModalStack({
     }
     stack.push(entry);
     modalEl.hidden = false;
+    syncInertLayers();
 
     if (focusEl && typeof focusEl.focus === 'function') {
       window.setTimeout(() => restoreFocus(focusEl), 25);
@@ -318,6 +340,8 @@ export function createModalStack({
     const idx = stack.findIndex((entry) => entry.el === modalEl);
     const entry = idx !== -1 ? stack.splice(idx, 1)[0] : null;
     modalEl.hidden = true;
+    modalEl.inert = false;
+    syncInertLayers();
 
     try {
       if (entry) {

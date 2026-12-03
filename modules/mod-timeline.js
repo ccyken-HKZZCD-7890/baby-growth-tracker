@@ -1,8 +1,8 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — modules/mod-timeline.js（分頁 2：24H 時間線・方案 B 定案版）
+   BB成長記錄表 v1.3.1 — modules/mod-timeline.js（分頁 2：24H 時間線・方案 B 定案版）
    1. 定案採用方案 B：每小時自動垂直撐高、活動 100% 全闊逐行排開、0 省略號，左欄保留睡眠色帶
    2. 頂部固定（日期切換列＋全日總計＋匯出圖片＋圖例），只有下方 24H 時間線列表獨立滾動
-   3. 編輯記錄或背景同步後自動保持原本滾動位置，唔會無故彈返上 00:00
+   3. 全部樣式抽離至 styles.css 語意化 Class（支援電腦大芒適配與覆診列印保留事件）
    4. 離線 PNG 圖片匯出完全同步方案 B 清晰排版
    ========================================================================== */
 
@@ -21,7 +21,7 @@ function clear(node) {
 }
 
 /* ==========================================================================
-   Shared Label & Color Helpers (Light / Dark Mode Safe via CSS Variables)
+   Shared Label & Category Modifier Helpers
    ========================================================================== */
 
 function getEventIcon(ev) {
@@ -45,77 +45,24 @@ function formatReadableText(ev) {
   return getEventIcon(ev) + ' ' + ev.shortText;
 }
 
-function getCategoryStyleTokens(ev) {
+function getEventToneClass(ev) {
   const r = ev && ev.record;
-  if (!r) {
-    return { bg: 'var(--more-soft)', border: 'var(--more)', text: 'var(--text)' };
-  }
+  if (!r) return 'is-cat-more';
   if (ev.isSleep) {
-    return {
-      bg: 'var(--sleep-soft)',
-      border: ev.sleepKind === 'night' ? 'var(--sleep)' : 'var(--sleep-day)',
-      text: 'var(--text)'
-    };
+    return ev.sleepKind === 'night' ? 'is-cat-sleep-night' : 'is-cat-sleep-day';
   }
-  if (r.category === 'feed') {
-    return { bg: 'var(--milk-soft)', border: 'var(--milk)', text: 'var(--text)' };
-  }
-  if (r.category === 'diaper') {
-    return { bg: 'var(--diaper-soft)', border: 'var(--diaper)', text: 'var(--text)' };
-  }
-  if (r.category === 'health') {
-    return { bg: 'var(--health-soft)', border: 'var(--health)', text: 'var(--text)' };
-  }
-  return { bg: 'var(--more-soft)', border: 'var(--more)', text: 'var(--text)' };
+  if (r.category === 'feed') return 'is-cat-feed';
+  if (r.category === 'diaper') return 'is-cat-diaper';
+  if (r.category === 'health') return 'is-cat-health';
+  return 'is-cat-more';
 }
 
 /* ==========================================================================
-   Hourly Buckets Data Prep (Option B: Auto-Expanding Full-Width Rows)
-   ========================================================================== */
-
-function buildHourlyBuckets(tl) {
-  const buckets = [];
-  for (let h = 0; h < 24; h += 1) {
-    buckets.push({
-      hour: h,
-      sleepBands: [],
-      events: []
-    });
-  }
-
-  const sleepSegs = Array.isArray(tl.sleepSegments) ? tl.sleepSegments : [];
-  for (let i = 0; i < sleepSegs.length; i += 1) {
-    const seg = sleepSegs[i];
-    const startH = Math.max(0, Math.min(23, Math.floor(seg.startHour)));
-    const endH = Math.max(startH, Math.min(23, Math.floor(Math.max(seg.startHour, seg.endHour - 0.0001))));
-    for (let h = startH; h <= endH; h += 1) {
-      buckets[h].sleepBands.push(seg);
-    }
-  }
-
-  const events = Array.isArray(tl.events) ? tl.events : [];
-  for (let i = 0; i < events.length; i += 1) {
-    const ev = events[i];
-    const h = Math.max(0, Math.min(23, Math.floor(ev.startHour)));
-    buckets[h].events.push(ev);
-  }
-
-  for (let h = 0; h < 24; h += 1) {
-    buckets[h].events.sort((a, b) => {
-      if (a.startHour !== b.startHour) return a.startHour - b.startHour;
-      return (a.record.timestamp || 0) - (b.record.timestamp || 0);
-    });
-  }
-
-  return buckets;
-}
-
-/* ==========================================================================
-   Option B Renderer: Auto-Expanding Hourly Full-Width Schedule
+   Option B Renderer: Auto-Expanding Hourly Full-Width Schedule (Pure CSS Classes)
    ========================================================================== */
 
 function renderOptionBExpand(tl, isToday) {
-  const buckets = buildHourlyBuckets(tl);
+  const buckets = ctx.utils.buildHourlyTimelineBuckets(tl);
   const now = new Date();
   const nowHour = now.getHours();
   const nowMinStr = ctx.utils.formatTimeHM(now.getTime());
@@ -134,46 +81,32 @@ function renderOptionBExpand(tl, isToday) {
     ])
   ]);
 
-  const rowsWrap = el('div', { style: 'display:flex;flex-direction:column;' });
+  const rowsWrap = el('div', { class: 'tl-rows-wrap' });
 
   for (let h = 0; h < 24; h += 1) {
     const b = buckets[h];
     const hasSleep = b.sleepBands.length > 0;
     const isNightSleep = hasSleep && b.sleepBands.some((s) => s.sleepKind === 'night');
     const isNowRow = isToday && h === nowHour;
-    const borderTop = h === 0
-      ? 'none'
-      : (h % 3 === 0 ? '1.5px solid var(--border)' : '1px solid var(--border)');
 
-    const ribbonColor = hasSleep
-      ? (isNightSleep ? 'var(--sleep)' : 'var(--sleep-day)')
-      : 'transparent';
+    const rowClasses = ['tl-hour-row'];
+    if (h === 0) rowClasses.push('is-first-hour');
+    else if (h % 3 === 0) rowClasses.push('is-major-hour');
 
-    const leftCell = el('div', {
-      style:
-        'width:56px;flex-shrink:0;padding:6px 7px 6px 4px;display:flex;flex-direction:column;' +
-        'align-items:flex-end;justify-content:flex-start;gap:2px;position:relative;' +
-        'border-right:4px solid ' + ribbonColor + ';' +
-        'background:' + (hasSleep ? 'var(--sleep-soft)' : (isNowRow ? 'var(--danger-soft)' : 'transparent')) + ';'
-    }, [
+    const leftClasses = ['tl-hour-left'];
+    if (hasSleep) leftClasses.push(isNightSleep ? 'has-sleep-night' : 'has-sleep-day');
+    else if (isNowRow) leftClasses.push('is-now');
+
+    const leftCell = el('div', { class: leftClasses.join(' ') }, [
       el('span', {
-        style:
-          'font-family:var(--font-mono);font-size:0.72rem;font-weight:800;' +
-          'color:' + (isNowRow ? 'var(--danger)' : 'var(--text-muted)') + ';',
+        class: 'tl-hour-time' + (isNowRow ? ' is-now' : ''),
         text: ctx.utils.pad2(h) + ':00'
       }),
-      isNowRow ? el('span', {
-        style: 'font-size:0.62rem;font-weight:900;color:var(--danger);',
-        text: '現在'
-      }) : null
+      isNowRow ? el('span', { class: 'tl-now-tag', text: '現在' }) : null
     ]);
 
     const rightCell = el('div', {
-      style:
-        'flex:1;min-width:0;padding:' + (b.events.length > 0 ? '6px 8px' : '4px 8px') + ';' +
-        'display:flex;flex-direction:column;gap:5px;justify-content:center;' +
-        'min-height:' + (b.events.length > 0 ? '40px' : '28px') + ';' +
-        'border-left:1px solid var(--border);'
+      class: 'tl-hour-right' + (b.events.length > 0 ? ' has-events' : '')
     });
 
     if (b.events.length === 0) {
@@ -182,10 +115,7 @@ function renderOptionBExpand(tl, isToday) {
         const linkedSleepRec = sleepRecordById.get(seg.recordId) || null;
         rightCell.appendChild(el('button', {
           type: 'button',
-          style:
-            'width:100%;border:1px dashed ' + (isNightSleep ? 'var(--sleep)' : 'var(--sleep-day)') + ';' +
-            'border-radius:8px;background:var(--sleep-soft);color:var(--text-muted);' +
-            'padding:3px 8px;text-align:left;font-size:0.73rem;font-weight:700;',
+          class: 'tl-sleep-cont-btn' + (isNightSleep ? ' is-night' : ' is-day'),
           text: (isNightSleep ? '🌙' : '😴') + ' 續瞓中（' + seg.startLabel + '–' + seg.endLabel + '）',
           onClick: () => {
             if (linkedSleepRec) ctx.openEditModal({ record: linkedSleepRec });
@@ -193,46 +123,32 @@ function renderOptionBExpand(tl, isToday) {
         }));
       } else if (isNowRow) {
         rightCell.appendChild(el('span', {
-          style: 'font-size:0.72rem;font-weight:800;color:var(--danger);',
+          class: 'tl-now-line',
           text: '── 目前時間 ' + nowMinStr + ' ──'
         }));
       }
     } else {
       for (let i = 0; i < b.events.length; i += 1) {
         const ev = b.events[i];
-        const tok = getCategoryStyleTokens(ev);
         rightCell.appendChild(el('button', {
           type: 'button',
+          class: 'tl-event-btn ' + getEventToneClass(ev),
           'aria-label': '編輯 ' + ev.timeLabel + ' ' + ev.shortText,
-          style:
-            'width:100%;border:1.5px solid ' + tok.border + ';border-left:5px solid ' + tok.border + ';' +
-            'border-radius:9px;background:' + tok.bg + ';color:' + tok.text + ';' +
-            'padding:6px 9px;text-align:left;display:flex;flex-direction:column;gap:2px;',
           onClick: () => ctx.openEditModal({ record: ev.record })
         }, [
-          el('div', {
-            style: 'display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;'
-          }, [
-            el('span', {
-              style: 'font-family:var(--font-mono);font-size:0.76rem;font-weight:900;color:var(--text-muted);flex-shrink:0;',
-              text: ev.timeLabel
-            }),
-            el('span', {
-              style: 'font-size:0.84rem;font-weight:800;color:var(--text);overflow-wrap:anywhere;',
-              text: formatReadableText(ev)
-            })
+          el('div', { class: 'tl-event-top' }, [
+            el('span', { class: 'tl-event-time', text: ev.timeLabel }),
+            el('span', { class: 'tl-event-title', text: formatReadableText(ev) })
           ]),
           ev.record && ev.record.note ? el('span', {
-            style: 'font-size:0.74rem;color:var(--text-muted);overflow-wrap:anywhere;',
+            class: 'tl-event-note',
             text: '備註：' + ev.record.note
           }) : null
         ]));
       }
     }
 
-    rowsWrap.appendChild(el('div', {
-      style: 'display:flex;align-items:stretch;border-top:' + borderTop + ';'
-    }, [leftCell, rightCell]));
+    rowsWrap.appendChild(el('div', { class: rowClasses.join(' ') }, [leftCell, rightCell]));
   }
 
   gridCard.appendChild(rowsWrap);
@@ -263,7 +179,7 @@ function generateTimelinePng(tlData, dateKey) {
   const width = 760;
   const laneW = width - leftMargin - rightMargin;
 
-  const buckets = buildHourlyBuckets(tlData);
+  const buckets = ctx.utils.buildHourlyTimelineBuckets(tlData);
   const hourlyRows = [];
   let yCursor = headerH;
   for (let h = 0; h < 24; h += 1) {
@@ -389,7 +305,7 @@ function render(preserveScroll = false) {
 
   const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 
-  // Fixed Top: Date Nav + Summary + Legend (Always pinned so user can switch days anytime)
+  // Fixed Top: Date Nav + Summary + Legend
   const datePicker = ctx.utils.createUnifiedDateInput({
     id: 'input-tl-date',
     value: selectedDateKey,
@@ -484,7 +400,6 @@ function render(preserveScroll = false) {
     legendEl
   ]));
 
-  // Independently Scrollable Body: PNG Preview (if generated) + 24H Schedule
   const scrollBody = el('div', { class: 'panel-scroll-body' });
 
   if (pngPreviewUrl) {

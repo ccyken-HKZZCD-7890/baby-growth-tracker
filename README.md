@@ -1,6 +1,6 @@
 # 🍼 BB成長記錄表 v1.3（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.3`（2026-12-02｜新增獨立 **📈 BB 生長百分位曲線模組（WHO／香港母嬰健康院 P3・P50・P97 參考線＋精確月齡換算）**、**🎒 出街／去健康院媽媽袋 Checklist**、白噪音 Google Drive 私人音檔庫置頂＋2 秒自動無縫循環、單手首屏即記、方案 B 自動撐高時間線、五大長頁固定頂部獨立滾動及電腦 1040px 大芒放大適配）  
+> **目前版本**：`v1.3.1`（2026-12-04｜全面強化雙雲端增量省流同步與免重寫 `State`、跨手機同步 **BB 出生資料＋媽媽袋 Checklist**、新增 **Google Drive 雲端快照還原＋本機全庫 JSON 離線備份還原**、Service Worker 3.5 秒弱網快退、相片單次壓縮低記憶體解碼、彈窗 `inert` 焦點鎖定、雙向連動防疊加及覆診列印強化）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。
@@ -36,11 +36,11 @@
 
 BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本專案由架構設計起即奉行 **「零開發者伺服器・數據完全自控」** 原則：
 
-1. **零第三方伺服器與零追蹤**：本 App 為 100% 純前端靜態網頁（GitHub Pages），**無任何後台伺服器、無廣告、無 Google Analytics 或任何第三方數據收集腳本**。
-2. **純單機模式**：如不設定同步，所有文字、相片與清單只會保存在你手機瀏覽器嘅本機 **IndexedDB（`baby-tracker-unified.v1`）**，永不離開你部裝置。
-3. **私人 Google 雙雲端模式**：啟用同步後，所有數據只會經你親自部署嘅 Google Apps Script 直接傳送至**你自己私人 Google 帳號**下嘅 Google Sheets 與 Google Drive 資料夾，開發者及任何外人均無法讀取。
+1. **零開發者伺服器與零追蹤**：本 App 為 100% 純前端靜態網頁（GitHub Pages），**無任何開發者後台伺服器、無廣告、無 Google Analytics 或任何第三方追蹤腳本**。（唯一選用例外：於疫苗詳情手動點擊 `📍 自動定位` 且處於連網狀態時，瀏覽器會以當前經緯度向公開免費之 OpenStreetMap Nominatim 查詢街道名稱；不使用該按鈕或離線時絕不外發任何請求。）
+2. **純單機模式**：如不設定同步，所有文字、相片與清單只會保存在你手機瀏覽器嘅本機 **IndexedDB（`baby-tracker-unified.v1`）**，永不離開你部裝置，並支援匯出／匯入全庫 JSON 離線換機。
+3. **私人 Google 雙雲端模式**：啟用同步後，所有數據（含日常記錄、成長檔案、BB 出生資料及媽媽袋 Checklist）只會經你親自部署嘅 Google Apps Script 直接傳送至**你自己私人 Google 帳號**下嘅 Google Sheets 與 Google Drive 資料夾，開發者及任何外人均無法讀取。
 4. **安全守則**：
-   * 切勿將已填入真實 `FAMILY_SECRET` 家庭密碼嘅 `server/Code.gs` 上傳至公開 GitHub 專案（`.gitignore` 預設對 Git 工具生效；如用 GitHub 網頁版拖曳上傳，切記手動避開含真密碼嘅 `server/` 資料夾）。
+   * 切勿將已填入真實 `FAMILY_SECRET` 家庭密碼嘅 `server/Code.gs` 上傳至公開 GitHub 專案（上傳前端檔案時請手動避開含真密碼嘅 `server/` 資料夾）。
    * 如懷疑家庭密碼外洩，只需於 Google Apps Script 修改 `FAMILY_SECRET` 並部署「新版本」，舊密碼會即時徹底作廢。
 
 ---
@@ -54,16 +54,16 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 1. 建立一個新 GitHub Repository（例：`baby-growth-tracker`），按下方兩層資料夾結構上傳所有前端檔案（**切勿上傳含真實密碼嘅 `server/Code.gs`**，並確保檔名為 `manifest.webmanifest` 而非 `.md`）。
 2. 進入 Repository 的 **Settings → Pages**，喺 **Build and deployment → Branch** 選擇 **`main` / `/ (root)`** 並按 **Save**。
 3. 待 **Actions** 分頁出現綠色剔號後，開啟 `https://<你的用戶名>.github.io/<專案名>/` 即可使用。
-4. 建議開啟 `.../tests.html` 確認 **41 / 41 項自動化單元測試全數 PASS**，並於確認穩定後喺 GitHub **Releases** 打 Tag 封存留底。
+4. 建議開啟 `.../tests.html` 確認 **45 / 45 項自動化單元測試全數 PASS**，並於確認穩定後喺 GitHub **Releases** 打 Tag 封存留底。
 
 > **本機開發測試提醒**：本專案採用瀏覽器原生 ES Modules（`<script type="module">`），不可直接雙擊本機 `index.html`（`file://`）打開，請使用 GitHub Pages（`https://`）或本機 HTTP 伺服器（例如 `npx serve .` 或 `python3 -m http.server 8000`）。
 
 ### C. 啟用免費 Google 雙雲端多人同步、換片相簿與私人安撫音檔庫（選用）
 1. 開啟 [Google Sheets](https://sheets.google.com) 建立一份新空白試算表（例：`BB成長記錄表_資料庫`）。
-2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `v1.2` 版 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
+2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `v1.3.1` 版 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
 3. 按右上角 **「部署」→「新增部署作業」**（若由舊版升級，請於「管理部署作業 → 編輯 → 版本揀『新版本』→ 部署」）：類型選 **「網頁應用程式」**、執行身分 **「我」**、誰可以存取 **「所有人」**，完成授權並複製 **`https://script.google.com/macros/s/.../exec`** 網址。
 4. 打開 App 頂部 **`● 雲端同步`** → 貼上 `/exec` 網址、輸入家庭密碼與裝置名稱 → 按 **「儲存並立即同步」** 即完成！
-5. *(由 `v1.2` 升級至 `v1.3`：**完全無須修改或重新部署 `server/Code.gs`**；若你嘅 `/exec` 網址仍顯示 `v1.0`，請先升至 `v1.2` 方可讀取 `BB成長記錄_安撫音檔`。)*
+5. *(前端 `v1.3.1` 向下兼容既有 `v1.2` 後端；如將 `server/Code.gs` 同步升至 `v1.3.1` 並部署「新版本」，完全免重新授權、免改 `/exec` 網址，即可額外啟用增量極速省流同步、跨機同步 BB 出生資料＋媽媽袋 Checklist 及一鍵從 Drive 雲端快照還原！)*
 
 ### D. 家人一鍵連線與手機安裝成 App (PWA)
 * **家人連線**：主設定人喺「雲端同步」按 **「📩 複製家庭邀請碼」** 傳去 WhatsApp；另一半或陪月只需貼入「雲端同步 → 貼上家庭邀請碼」按 **「連線」**（自動兼容 WhatsApp 細楷 `bbsync1:` 與夾雜文字）。
@@ -89,7 +89,6 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 ├── UPDATE.md                        # 版本更新紀錄
 ├── BUGFIX.md                        # 實測除錯紀錄
 ├── LICENSE                          # MIT 授權條款
-├── .gitignore                       # Git 忽略規則（防意外提交含密碼之 Code.gs 與系統雜檔）
 ├── core/                            # 【系統共用大腦】
 │   ├── app-shell.js                 # 分階段啟動、統一計時收斂、動態 import() 與慳電定時器
 │   ├── shell-ui.js                  # DOM 參照快取、AppError/runAction、防重疊多層彈窗堆疊
@@ -113,9 +112,9 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 │   ├── mod-whitenoise.js            # 外掛模組：🌊 白噪音安撫機（Drive 私人音檔庫置頂＋15 秒錄音）
 │   └── mod-bag.js                   # [v1.3] 外掛模組：🎒 出街／健康院媽媽袋 Checklist
 ├── tests/                           # 【自動化測試】
-│   └── tests.js                     # 41 組自動化單元測試
-└── server/                          # 【後端參考範本】（⚠️ 由 .gitignore 保護，勿傳真密碼）
-    └── Code.gs                      # Google Apps Script v1.2 後端範本（免重新授權升級）
+│   └── tests.js                     # 45 組自動化單元測試
+└── server/                          # 【後端參考範本】（⚠️ 勿傳含真實密碼之 Code.gs）
+    └── Code.gs                      # Google Apps Script v1.3.1 後端範本（免重新授權升級）
 ```
 
 ---
@@ -137,4 +136,4 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 2. **CSV 與邀請碼安全**：CSV 匯出抵禦公式注入（含首部空白＋公式）與 Unicode 控制字元；邀請碼設網址／密碼長度上限並兼容 WhatsApp 自動轉細楷。
 3. **跨裝置與無障礙**：輸入框字體嚴格 `>= 16px` 防 iOS 縮放；按鈕沿用 `--on-accent` 保持 WCAG AA 對比度；版本封存建議於 GitHub **Releases** 打 Tag 留底。
 4. **免重新授權後端升級**：`Code.gs` 嚴格沿用既有 `SpreadsheetApp` 與 `DriveApp`，升級時只需於 Apps Script「管理部署作業 → 編輯 → 新版本 → 部署」，**不改 `/exec` 網址、家人手機免重連**。
-5. **自動化單元測試**：開啟 `.../tests.html` 可即時執行 **41 組自動化測試**（涵蓋奶量驗證、跨午夜拆段、計時互斥、固定 Session ID 防重覆、IndexedDB LRU 淘汰、成長雙向連動、DOM 白名單、O(N) 圖表索引、安全防護、BB 精確月齡換算與 WHO 百分位曲線插值）。
+5. **自動化單元測試**：開啟 `.../tests.html` 可即時執行 **45 組自動化測試**（涵蓋奶量驗證、跨午夜拆段與單日分組錨定、計時互斥、固定 Session ID 防重覆、IndexedDB LRU 與孤兒鍵清除、相片單次壓縮直存、成長雙向連動防疊加、彈窗 `inert` 焦點鎖定、全庫備份無損還原、BB 精確月齡換算與 WHO 百分位曲線插值）。

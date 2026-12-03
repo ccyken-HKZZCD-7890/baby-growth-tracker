@@ -29,7 +29,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.3">v1.3</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.3.1">v1.3.1</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -104,7 +104,7 @@
     </div>
 
     <!-- 動態模組單一掛載主區 -->
-    <main id="module-stage" class="main-content" role="tabpanel" aria-live="polite">
+    <main id="module-stage" class="main-content" role="tabpanel" aria-labelledby="tab-record" aria-live="polite">
       <div class="module-loading-state">正在啟動統一 IndexedDB 資料大腦…</div>
     </main>
 
@@ -276,13 +276,16 @@
         </div>
 
         <div class="share-section">
-          <span class="section-subtitle">3. 本機 IndexedDB 與相片快取保養</span>
+          <span class="section-subtitle">3. 本機 IndexedDB 與雲端快照備份／還原</span>
           <div id="storage-report-box" class="cloud-stat-card">正在計算統一 IndexedDB 容量…</div>
           <div class="share-btn-grid">
             <button id="btn-clear-photo-cache" type="button" class="btn-action">🧹 清空本機相片快取</button>
             <button id="btn-cloud-backup-now" type="button" class="btn-action">☁️ 立即雲端全庫備份</button>
           </div>
-          <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100% 保留；雲端備份會直接寫入 Google Drive「BB成長記錄_雲端資料庫/backup-latest.json」，無須佔用手機本機下載位。</p>
+          <button id="btn-cloud-restore-now" type="button" class="btn-secondary btn-full">
+            📥 從 Google Drive 雲端快照 (backup-latest.json) 還原資料
+          </button>
+          <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100% 保留；雲端備份與還原直接讀寫「BB成長記錄_雲端資料庫/backup-latest.json」（包含日常記錄、成長檔案、BB 出生資料及媽媽袋清單）。</p>
         </div>
 
         <div class="share-section">
@@ -328,7 +331,16 @@
             <button id="btn-export-csv" type="button" class="btn-action">📊 匯出 CSV</button>
             <button id="btn-share-goto-cloud" type="button" class="btn-action">☁️ 雲端備份/封存</button>
           </div>
-          <p class="helper-text">所有永久備份已改為直上 Google Drive「BB成長記錄_雲端資料庫」，可按「☁️ 雲端備份/封存」一鍵執行。</p>
+        </div>
+
+        <div class="share-section">
+          <span class="section-subtitle">3. 本機全庫 JSON 離線備份與換機還原</span>
+          <div class="share-btn-grid">
+            <button id="btn-export-json" type="button" class="btn-action">📦 匯出全庫 JSON</button>
+            <label for="input-import-json" class="btn-action photo-pick-label">📥 匯入 JSON 還原</label>
+          </div>
+          <input id="input-import-json" type="file" accept=".json,application/json" class="sr-only">
+          <p class="helper-text">純單機離線換電話時，可先匯出全庫 JSON（含記錄、成長檔案、BB 出生資料與媽媽袋清單），再於新機匯入無損合併還原。</p>
         </div>
       </div>
     </div>

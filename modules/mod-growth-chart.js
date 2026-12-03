@@ -11,7 +11,6 @@
 let ctx = null;
 let rootEl = null;
 
-const BABY_PROFILE_KEY = 'baby_profile_v1';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const METRIC_META = Object.freeze({
@@ -47,8 +46,8 @@ function svgEl(tag, attrs, text) {
   return node;
 }
 
-async function loadBabyProfile() {
-  const saved = await ctx.db.getStateValue(BABY_PROFILE_KEY, null);
+function syncBabyProfileFromState() {
+  const saved = ctx.getState().babyProfile;
   local.profile = ctx.utils.normalizeBabyProfile(saved);
   if (!local.windowAutoSet && local.profile.birthDate) {
     const age = ctx.utils.calculateBabyAge(local.profile.birthDate, Date.now());
@@ -63,12 +62,7 @@ async function loadBabyProfile() {
 }
 
 async function saveBabyProfile(nextProfile, toastMsg) {
-  local.profile = ctx.utils.normalizeBabyProfile({
-    ...nextProfile,
-    updatedAt: Date.now()
-  });
-  await ctx.db.setStateValue(BABY_PROFILE_KEY, local.profile);
-  if (toastMsg) ctx.toast(toastMsg);
+  local.profile = await ctx.updateBabyProfile(nextProfile, toastMsg);
 }
 
 function buildPercentileSvg(chartData, selectedIdx, onSelectPoint) {
@@ -345,7 +339,7 @@ function render(preserveScroll = true) {
       local.windowAutoSet = false;
       local.selectedPointIndex = -1;
       await saveBabyProfile({ ...local.profile, birthDate: nextDate }, '🎂 已更新 BB 出生日期並自動換算月齡');
-      await loadBabyProfile();
+      syncBabyProfileFromState();
       render(true);
     }
   });
@@ -408,8 +402,9 @@ function render(preserveScroll = true) {
   const windowBtns = [];
 
   function refreshChartInPlace() {
+    const latestSnap = ctx.getState();
     const chartData = ctx.utils.computeGrowthPercentileChart(
-      records,
+      latestSnap.records,
       local.profile,
       local.metric,
       local.windowMax
@@ -421,8 +416,9 @@ function render(preserveScroll = true) {
     }
 
     const activePt = local.selectedPointIndex >= 0 ? chartData.points[local.selectedPointIndex] : null;
+    const isLatestPt = Boolean(activePt && local.selectedPointIndex === chartData.points.length - 1);
     metricBadgeEl.textContent = activePt
-      ? ('最新：' + activePt.value + ' ' + meta.unit)
+      ? ((isLatestPt ? '最新：' : '所選：') + activePt.value + ' ' + meta.unit)
       : '未有記錄';
 
     metricBtns.forEach(({ key, btn }) => {
@@ -517,7 +513,7 @@ function render(preserveScroll = true) {
 
   scrollBody.appendChild(el('div', { class: 'card-block' }, [
     el('div', { class: 'chart-head' }, [
-      el('h2', { style: 'margin:0;font-size:0.94rem;font-weight:900;', text: '百分位對照曲線圖' }),
+      el('h2', { class: 'gc-card-heading', text: '百分位對照曲線圖' }),
       metricBadgeEl
     ]),
     metricSwitchEl,
@@ -546,22 +542,23 @@ function render(preserveScroll = true) {
 }
 
 export default {
-  async init(sharedCtx) {
+  init(sharedCtx) {
     ctx = sharedCtx;
-    await loadBabyProfile();
+    syncBabyProfileFromState();
   },
-  async mount(container, opts = {}) {
+  mount(container, opts = {}) {
     rootEl = container;
     if (opts && opts.from) local.fromTab = opts.from;
     if (opts && opts.metric && METRIC_META[opts.metric]) local.metric = opts.metric;
     local.selectedPointIndex = -1;
-    await loadBabyProfile();
+    syncBabyProfileFromState();
     render(false);
   },
   unmount() {
     rootEl = null;
   },
   onDataChange() {
+    syncBabyProfileFromState();
     render(true);
   }
 };

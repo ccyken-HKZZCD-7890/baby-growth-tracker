@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.0 — core/photo.js（換片相片壓縮・LRU 快取・存落相簿）
+   BB成長記錄表 v1.3.1 — core/photo.js（換片相片單次壓縮・低記憶體解碼・LRU 快取・存落相簿）
    ========================================================================== */
 
 import { generateId, toLocalDateKey, formatTimeHM } from './utils.js';
@@ -7,6 +7,7 @@ import { generateId, toLocalDateKey, formatTimeHM } from './utils.js';
 export function createPhotoManager({ db, getSync }) {
   /**
    * Compress image file client-side via Canvas (max side 1200px, JPEG 0.8)
+   * Uses URL.createObjectURL first to avoid allocating huge raw Base64 strings in mobile RAM
    */
   function compressImageFile(file, maxSide = 1200) {
     return new Promise((resolve, reject) => {
@@ -14,12 +15,9 @@ export function createPhotoManager({ db, getSync }) {
         reject(new Error('未選擇相片'));
         return;
       }
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('讀取相片失敗'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('無法解讀相片格式'));
-        img.onload = () => {
+
+      const renderImageToJpeg = (img, cleanupFn) => {
+        try {
           let w = img.naturalWidth || img.width || 1;
           let h = img.naturalHeight || img.height || 1;
           if (w > maxSide || h > maxSide) {
@@ -38,6 +36,7 @@ export function createPhotoManager({ db, getSync }) {
           ctx.drawImage(img, 0, 0, w, h);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
           const base64 = dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : '';
+          if (typeof cleanupFn === 'function') cleanupFn();
           resolve({
             dataUrl,
             base64,
@@ -45,7 +44,33 @@ export function createPhotoManager({ db, getSync }) {
             width: w,
             height: h
           });
+        } catch (err) {
+          if (typeof cleanupFn === 'function') cleanupFn();
+          reject(err instanceof Error ? err : new Error('壓縮相片失敗'));
+        }
+      };
+
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const objUrl = URL.createObjectURL(file);
+        const cleanup = () => {
+          try { URL.revokeObjectURL(objUrl); } catch (_) {}
         };
+        const img = new Image();
+        img.onerror = () => {
+          cleanup();
+          reject(new Error('無法解讀相片格式'));
+        };
+        img.onload = () => renderImageToJpeg(img, cleanup);
+        img.src = objUrl;
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取相片失敗'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('無法解讀相片格式'));
+        img.onload = () => renderImageToJpeg(img, null);
         img.src = String(reader.result || '');
       };
       reader.readAsDataURL(file);
@@ -53,10 +78,22 @@ export function createPhotoManager({ db, getSync }) {
   }
 
   /**
-   * Compress & save diaper photo to Unified IndexedDB photoCache (marked pendingUpload)
+   * Save diaper photo to Unified IndexedDB photoCache (marked pendingUpload).
+   * Accepts either an already-compressed { dataUrl, mimeType } object (zero double-compression) or a raw File.
    */
-  async function saveLocalDiaperPhoto(file, recordTimestamp) {
-    const compressed = await compressImageFile(file, 1200);
+  async function saveLocalDiaperPhoto(fileOrCompressed, recordTimestamp) {
+    if (!fileOrCompressed) throw new Error('未選擇相片');
+    const isPrecompressed = typeof fileOrCompressed === 'object' &&
+      typeof fileOrCompressed.dataUrl === 'string' &&
+      fileOrCompressed.dataUrl.startsWith('data:image/');
+
+    const compressed = isPrecompressed
+      ? {
+          dataUrl: fileOrCompressed.dataUrl,
+          mimeType: fileOrCompressed.mimeType || 'image/jpeg'
+        }
+      : await compressImageFile(fileOrCompressed, 1200);
+
     const ts = Number.isFinite(Number(recordTimestamp)) ? Number(recordTimestamp) : Date.now();
     const datePart = toLocalDateKey(ts) || 'date';
     const timePart = formatTimeHM(ts).replace(':', '');
@@ -133,7 +170,6 @@ export function createPhotoManager({ db, getSync }) {
         return { ok: true, method: 'share' };
       }
 
-      // Fallback anchor download
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

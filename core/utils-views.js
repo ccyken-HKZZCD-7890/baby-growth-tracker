@@ -9,6 +9,7 @@
    ========================================================================== */
 
 import {
+  APP_VERSION,
   LIMITS,
   CATEGORIES,
   BREAST_SIDES,
@@ -16,10 +17,14 @@ import {
   DIAPER_TYPES,
   URINE_COLORS,
   POOP_COLORS,
+  BAG_SCENARIOS,
+  BAG_DEFAULT_ITEMS,
   WHO_GROWTH_MONTHS,
   WHO_GROWTH_STANDARDS
 } from './utils-constants.js';
 import {
+  generateId,
+  sanitizeText,
   toLocalDateKey,
   parseLocalDateKey,
   getLocalDayBounds,
@@ -27,6 +32,12 @@ import {
   formatTimeHM,
   formatDurationLabel,
   formatSinceLabel,
+  normalizeRecord,
+  normalizeGrowthItem,
+  normalizeCustomType,
+  normalizeHandover,
+  mergeCustomTypes,
+  mergeHandover,
   getActiveRecords,
   sortRecordsDesc,
   sortRecordsAsc,
@@ -334,79 +345,45 @@ export function getTimelineDataForDate(allRecords, dateKey) {
   };
 }
 
-export function layoutTimelineEvents(events, hourPx) {
-  const pxPerHour = Number.isFinite(hourPx) && hourPx > 0 ? hourPx : 44;
-  const totalH = 24 * pxPerHour;
-  const MIN_PILL_H = 24;
+/**
+ * 24H 時間線方案 B 按小時分桶引擎（每小時自動撐高全闊排列＋左欄保留睡眠色帶）
+ */
+export function buildHourlyTimelineBuckets(tl) {
+  const buckets = [];
+  for (let h = 0; h < 24; h += 1) {
+    buckets.push({
+      hour: h,
+      sleepBands: [],
+      events: []
+    });
+  }
+  if (!tl || typeof tl !== 'object') return buckets;
 
-  const items = (Array.isArray(events) ? events : []).map((ev) => {
-    let topPx;
-    let heightPx;
-    if (ev.hasDuration) {
-      topPx = Math.round(ev.startHour * pxPerHour);
-      const exactH = Math.round((ev.endHour - ev.startHour) * pxPerHour);
-      heightPx = Math.max(MIN_PILL_H, exactH);
-      if (topPx + heightPx > totalH) topPx = Math.max(0, totalH - heightPx);
-    } else {
-      heightPx = MIN_PILL_H;
-      topPx = Math.max(0, Math.min(totalH - heightPx, Math.round(ev.startHour * pxPerHour) - Math.round(heightPx / 2)));
+  const sleepSegs = Array.isArray(tl.sleepSegments) ? tl.sleepSegments : [];
+  for (let i = 0; i < sleepSegs.length; i += 1) {
+    const seg = sleepSegs[i];
+    const startH = Math.max(0, Math.min(23, Math.floor(seg.startHour)));
+    const endH = Math.max(startH, Math.min(23, Math.floor(Math.max(seg.startHour, seg.endHour - 0.0001))));
+    for (let h = startH; h <= endH; h += 1) {
+      buckets[h].sleepBands.push(seg);
     }
-    return {
-      ev,
-      topPx,
-      heightPx,
-      bottomPx: topPx + heightPx,
-      colIndex: 0,
-      colCount: 1
-    };
-  });
-
-  items.sort((a, b) => (a.topPx !== b.topPx ? a.topPx - b.topPx : b.heightPx - a.heightPx));
-
-  let cluster = [];
-  let clusterEnd = -1;
-
-  function flushCluster() {
-    if (cluster.length === 0) return;
-    const colEnds = [];
-    for (let i = 0; i < cluster.length; i += 1) {
-      const it = cluster[i];
-      let placed = -1;
-      for (let c = 0; c < colEnds.length; c += 1) {
-        if (it.topPx >= colEnds[c] + 2) {
-          placed = c;
-          colEnds[c] = it.bottomPx;
-          break;
-        }
-      }
-      if (placed === -1) {
-        placed = colEnds.length;
-        colEnds.push(it.bottomPx);
-      }
-      it.colIndex = placed;
-    }
-    const maxCols = colEnds.length;
-    for (let i = 0; i < cluster.length; i += 1) {
-      cluster[i].colCount = maxCols;
-    }
-    cluster = [];
-    clusterEnd = -1;
   }
 
-  for (let i = 0; i < items.length; i += 1) {
-    const it = items[i];
-    if (cluster.length === 0 || it.topPx < clusterEnd + 2) {
-      cluster.push(it);
-      if (it.bottomPx > clusterEnd) clusterEnd = it.bottomPx;
-    } else {
-      flushCluster();
-      cluster.push(it);
-      clusterEnd = it.bottomPx;
-    }
+  const events = Array.isArray(tl.events) ? tl.events : [];
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    const h = Math.max(0, Math.min(23, Math.floor(ev.startHour)));
+    buckets[h].events.push(ev);
   }
-  flushCluster();
 
-  return items;
+  for (let h = 0; h < 24; h += 1) {
+    buckets[h].events.sort((a, b) => {
+      if (a.startHour !== b.startHour) return a.startHour - b.startHour;
+      return ((a.record && a.record.timestamp) || 0) - ((b.record && b.record.timestamp) || 0);
+    });
+  }
+
+  return buckets;
 }
 
 /* ==========================================================================
@@ -452,13 +429,19 @@ export function getDiaperPhotosForDate(allRecords, dateKey) {
   )));
 }
 
-export function groupHistoryByDay(filteredRecords) {
+export function groupHistoryByDay(filteredRecords, options = {}) {
   const map = new Map();
   const list = Array.isArray(filteredRecords) ? filteredRecords : [];
+  const anchorKey = options && typeof options.anchorDateKey === 'string' && parseLocalDateKey(options.anchorDateKey)
+    ? options.anchorDateKey
+    : '';
 
   for (let i = 0; i < list.length; i += 1) {
     const r = list[i];
-    const dayKey = toLocalDateKey(r.timestamp);
+    let dayKey = toLocalDateKey(r.timestamp);
+    if (anchorKey && dayKey !== anchorKey && r.startTime && toLocalDateKey(r.startTime) === anchorKey) {
+      dayKey = anchorKey;
+    }
     if (!map.has(dayKey)) map.set(dayKey, []);
     map.get(dayKey).push(r);
   }
@@ -645,6 +628,196 @@ export function normalizeBabyProfile(raw) {
   const sex = raw.sex === 'girl' ? 'girl' : 'boy';
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
   return { birthDate, sex, updatedAt };
+}
+
+export function mergeBabyProfile(localP, remoteP) {
+  const loc = normalizeBabyProfile(localP);
+  const rem = normalizeBabyProfile(remoteP);
+  if (rem.updatedAt > loc.updatedAt) return rem;
+  if (loc.updatedAt > rem.updatedAt) return loc;
+  if (!loc.birthDate && rem.birthDate) return rem;
+  return loc;
+}
+
+export function buildDefaultBagListFor(scenarioId) {
+  const src = BAG_DEFAULT_ITEMS[scenarioId] || [];
+  return src.map((it) => ({
+    id: it.id,
+    title: it.title,
+    note: it.note || '',
+    checked: false,
+    isCustom: false
+  }));
+}
+
+export function normalizeBagChecklist(raw) {
+  const validScenarioIds = BAG_SCENARIOS.map((s) => s.id);
+  const hasSavedObj = Boolean(raw && typeof raw === 'object');
+  const activeScenario = hasSavedObj && validScenarioIds.includes(raw.activeScenario)
+    ? raw.activeScenario
+    : 'clinic';
+  const updatedAt = hasSavedObj && Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
+  const srcLists = hasSavedObj && raw.lists && typeof raw.lists === 'object' ? raw.lists : {};
+  const lists = { clinic: [], outing: [], overnight: [] };
+
+  validScenarioIds.forEach((key) => {
+    const arr = srcLists[key];
+    if (Array.isArray(arr) && (arr.length > 0 || updatedAt > 0)) {
+      lists[key] = arr
+        .filter((it) => it && typeof it.title === 'string' && it.title.trim())
+        .map((it) => ({
+          id: typeof it.id === 'string' && it.id ? it.id.slice(0, LIMITS.maxIdLen) : generateId('bag'),
+          title: sanitizeText(it.title, 48),
+          note: sanitizeText(it.note || '', 60),
+          checked: Boolean(it.checked),
+          isCustom: Boolean(it.isCustom)
+        }));
+    } else {
+      lists[key] = buildDefaultBagListFor(key);
+    }
+  });
+
+  return { activeScenario, lists, updatedAt };
+}
+
+export function mergeBagChecklist(localBag, remoteBag) {
+  const loc = normalizeBagChecklist(localBag);
+  const rem = normalizeBagChecklist(remoteBag);
+  return rem.updatedAt > loc.updatedAt ? rem : loc;
+}
+
+/**
+ * 建立全庫 JSON 備份結構（與 Google Drive backup-latest.json 完全相容，可供離線匯出或還原）
+ */
+export function buildFullBackupPayload({
+  records = [],
+  growth = [],
+  timers = null,
+  customTypes = [],
+  handover = null,
+  babyProfile = null,
+  bagChecklist = null,
+  deviceName = ''
+} = {}) {
+  const activeRecords = getActiveRecords((Array.isArray(records) ? records : []).map(normalizeRecord).filter(Boolean));
+  const activeGrowth = (Array.isArray(growth) ? growth : [])
+    .map(normalizeGrowthItem)
+    .filter((g) => g && !g.deletedAt);
+  const now = Date.now();
+
+  return {
+    version: APP_VERSION,
+    exportedAt: now,
+    exportedBy: sanitizeText(deviceName || '本機備份', 24) || '本機備份',
+    recordCount: activeRecords.length,
+    growthCount: activeGrowth.length,
+    records: sortRecordsDesc(activeRecords),
+    growth: activeGrowth,
+    state: {
+      timers: timers || undefined,
+      customTypes: (Array.isArray(customTypes) ? customTypes : []).map(normalizeCustomType).filter(Boolean),
+      handover: normalizeHandover(handover),
+      babyProfile: normalizeBabyProfile(babyProfile),
+      bagChecklist: normalizeBagChecklist(bagChecklist)
+    }
+  };
+}
+
+/**
+ * 解析並無損合併雲端或本機 JSON 全庫備份（復原已誤刪項目，同時保留本機更新嘅新增記錄）
+ */
+export function parseAndMergeBackupSnapshot(current, rawSnapshot, nowMs) {
+  let parsed = rawSnapshot;
+  if (typeof rawSnapshot === 'string') {
+    try {
+      parsed = JSON.parse(rawSnapshot);
+    } catch (_) {
+      return { valid: false, error: '備份檔並非有效 JSON 格式' };
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { valid: false, error: '備份內容為空或格式無效' };
+  }
+
+  const inRecordsRaw = Array.isArray(parsed)
+    ? parsed
+    : (Array.isArray(parsed.records) ? parsed.records : null);
+  if (!inRecordsRaw) {
+    return { valid: false, error: '備份檔缺少 records 記錄清單' };
+  }
+
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const cur = current && typeof current === 'object' ? current : {};
+
+  // 1. Records: restore active backup items (even if locally soft-deleted earlier) while keeping newer active local items
+  const recMap = new Map();
+  const curRecords = Array.isArray(cur.records) ? cur.records : [];
+  for (let i = 0; i < curRecords.length; i += 1) {
+    const r = normalizeRecord(curRecords[i]);
+    if (r) recMap.set(r.id, r);
+  }
+
+  let restoredRecords = 0;
+  for (let i = 0; i < inRecordsRaw.length; i += 1) {
+    const r = normalizeRecord(inRecordsRaw[i]);
+    if (!r || r.deletedAt) continue;
+    const prev = recMap.get(r.id);
+    if (!prev) {
+      recMap.set(r.id, r);
+      restoredRecords += 1;
+    } else if (prev.deletedAt) {
+      recMap.set(r.id, { ...r, deletedAt: null, updatedAt: Math.max(now, r.updatedAt || 0, (prev.updatedAt || 0) + 1) });
+      restoredRecords += 1;
+    } else if ((r.updatedAt || 0) > (prev.updatedAt || 0)) {
+      recMap.set(r.id, r);
+      restoredRecords += 1;
+    }
+  }
+
+  // 2. Growth: restore active backup items similarly
+  const grMap = new Map();
+  const curGrowth = Array.isArray(cur.growth) ? cur.growth : [];
+  for (let i = 0; i < curGrowth.length; i += 1) {
+    const g = normalizeGrowthItem(curGrowth[i]);
+    if (g) grMap.set(g.id, g);
+  }
+
+  let restoredGrowth = 0;
+  const inGrowthRaw = Array.isArray(parsed.growth) ? parsed.growth : [];
+  for (let i = 0; i < inGrowthRaw.length; i += 1) {
+    const g = normalizeGrowthItem(inGrowthRaw[i]);
+    if (!g || g.deletedAt) continue;
+    const prev = grMap.get(g.id);
+    if (!prev) {
+      grMap.set(g.id, g);
+      restoredGrowth += 1;
+    } else if (prev.deletedAt) {
+      grMap.set(g.id, { ...g, deletedAt: null, updatedAt: Math.max(now, g.updatedAt || 0, (prev.updatedAt || 0) + 1) });
+      restoredGrowth += 1;
+    } else if ((g.updatedAt || 0) > (prev.updatedAt || 0)) {
+      grMap.set(g.id, g);
+      restoredGrowth += 1;
+    }
+  }
+
+  const snapState = parsed.state && typeof parsed.state === 'object' ? parsed.state : {};
+  const mergedCustom = mergeCustomTypes(cur.customTypes || [], snapState.customTypes || []);
+  const mergedHandover = mergeHandover(cur.handover, snapState.handover);
+  const mergedBabyProfile = mergeBabyProfile(cur.babyProfile, snapState.babyProfile);
+  const mergedBagChecklist = mergeBagChecklist(cur.bagChecklist, snapState.bagChecklist);
+
+  return {
+    valid: true,
+    error: '',
+    restoredRecords,
+    restoredGrowth,
+    records: sortRecordsDesc(Array.from(recMap.values())),
+    growth: Array.from(grMap.values()),
+    customTypes: mergedCustom,
+    handover: mergedHandover,
+    babyProfile: mergedBabyProfile,
+    bagChecklist: mergedBagChecklist
+  };
 }
 
 /**

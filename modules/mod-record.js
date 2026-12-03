@@ -19,7 +19,7 @@ const local = {
   diaperType: 'wet',
   urineColor: 'pale_yellow',
   poopColor: 'yellow',
-  pendingPhotoFile: null,
+  pendingPhotoCompressed: null,
   pendingPhotoThumbUrl: '',
   activeMoreId: '',
   feedAmountText: '',
@@ -675,7 +675,7 @@ function renderDiaperPanel() {
       if (!f) return;
       try {
         const comp = await ctx.photo.compressImageFile(f, 1200);
-        local.pendingPhotoFile = f;
+        local.pendingPhotoCompressed = comp;
         local.pendingPhotoThumbUrl = comp.dataUrl;
         render();
         ctx.toast('📷 已壓縮相片，儲存後會自動同步至 Google Drive');
@@ -696,8 +696,8 @@ function renderDiaperPanel() {
       try {
         const now = Date.now();
         let photoId = null;
-        if (local.pendingPhotoFile) {
-          const saved = await ctx.photo.saveLocalDiaperPhoto(local.pendingPhotoFile, now);
+        if (local.pendingPhotoCompressed) {
+          const saved = await ctx.photo.saveLocalDiaperPhoto(local.pendingPhotoCompressed, now);
           photoId = saved.photoId;
         }
         const rec = {
@@ -714,7 +714,7 @@ function renderDiaperPanel() {
           deletedAt: null
         };
         await ctx.saveRecord(rec, '✅ 已即時記錄換片' + (photoId ? '（附相片）' : ''));
-        local.pendingPhotoFile = null;
+        local.pendingPhotoCompressed = null;
         local.pendingPhotoThumbUrl = '';
         local.diaperNoteText = '';
         render();
@@ -794,12 +794,12 @@ function renderDiaperPanel() {
       el('div', { class: 'photo-attach-box' }, [
         el('label', { for: 'input-diaper-photo', class: 'btn-secondary photo-pick-label', text: '📷 影相／揀相存入 Google Drive' }),
         photoInput,
-        el('span', { class: 'helper-text', text: local.pendingPhotoFile ? '已揀選相片（離線暫存，有網即上 Drive）' : '未附相片（可選）' }),
-        local.pendingPhotoFile ? el('button', {
+        el('span', { class: 'helper-text', text: local.pendingPhotoCompressed ? '已揀選相片（離線暫存，有網即上 Drive）' : '未附相片（可選）' }),
+        local.pendingPhotoCompressed ? el('button', {
           type: 'button',
           class: 'btn-mini',
           text: '移除相片',
-          onClick: () => { local.pendingPhotoFile = null; local.pendingPhotoThumbUrl = ''; render(); }
+          onClick: () => { local.pendingPhotoCompressed = null; local.pendingPhotoThumbUrl = ''; render(); }
         }) : null
       ]),
 

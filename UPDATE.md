@@ -3,8 +3,27 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.3`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.3.1`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.3.1（2026-12-04）— 雙雲端增量極速同步、跨機同步出生資料與媽媽袋、雲端／JSON 全庫還原及全站體驗加固
+- **雙雲端增量省流同步與免無謂重寫 `State`（`server/Code.gs`、`core/sync.js`、`core/db.js`、`core/app-shell.js`）**：
+  - 後端 `Code.gs` 升至 `v1.3.1`（沿用既有 `SpreadsheetApp`＋`DriveApp`，免重新授權、向下兼容舊版前端）：比對合併前後 `State` 有變更先寫入，徹底消除每 8 秒輪詢無條件 `clearContents()` 重寫試算表問題。
+  - 新增 `recordsUnchanged` 摘要對數機制：背景輪詢若本機與雲端無變動，免除上下傳全量 `records` JSON 及免重寫本機 IndexedDB，並加入飛行期間本機異動防覆蓋保護。
+  - 將 **BB 出生日期與性別（`babyProfile`）** 及 **媽媽袋 Checklist（`bagChecklist`）** 納入跨手機雙雲端自動同步。
+- **補齊「雲端快照還原」與「本機全庫 JSON 離線備份／匯入還原」（`index.html`、`core/shell-modals.js`、`core/utils-views.js`）**：
+  - 於「雲端同步」新增 **「📥 從 Google Drive 雲端快照 (`backup-latest.json`) 還原資料」**；於「分享」新增 **「📦 匯出全庫 JSON」** 與 **「📥 匯入 JSON 還原」**，支援復原誤刪記錄並保留本機較新資料，單機換電話亦 100% 無損搬家。
+- **修復成長檔案 ↔ 日常記錄雙向連動邊界問題（`core/utils-domain.js`、`core/app-shell.js`）**：
+  - 新增 `applyLinkedRecordEditToGrowth()`，解決喺時間線／過往清單編輯疫苗記錄後往返儲存導致 `'48H反應：...'` 重複疊加問題。
+  - 新增 `applyLinkedRecordDeleteToGrowth()` 並整合 8 秒復原列，喺過往清單刪除（或復原）連動記錄時自動同步取消／軟刪除（或還原）成長檔案對應項目。
+- **離線弱網保護、記憶體優化、無障礙與程式碼瘦身**：
+  - **Service Worker 弱網快退（`sw.js`）**：升至 `baby-tracker-shell-v1.3.1`，加入 **3.5 秒 Network Timeout**，地鐵／健康院地庫「假連網」時即時回退離線快取零白屏。
+  - **換片相片單次壓縮（`core/photo.js`、`modules/mod-record.js`、`core/shell-modals.js`）**：改用 `URL.createObjectURL` 降低大相解碼記憶體峰值，並直接重用預覽壓縮結果，儲存時零二次壓縮。
+  - **白噪音與工具大堂優化（`core/whitenoise-engine.js`、`modules/mod-more.js`、`modules/mod-whitenoise.js`）**：移除引擎內約 420 行已停用合成器冗餘代碼；修復工具大堂播放時每 500ms 全頁重建 DOM 問題；雲端音檔快取改用 `deleteStateValue` 實體清鍵並設 8 首 LRU 上限。
+  - **清單跨夜分組、曲線標籤、時間線樣式與無障礙（`modules/mod-history.js`、`modules/mod-growth-chart.js`、`modules/mod-timeline.js`、`styles.css`、`manifest.webmanifest`）**：修正「昨日／指定日子」跨夜睡眠分組標題並標示 `翌HH:mm`；修正生長曲線點選舊點徽章為 `所選：`；開啟彈窗時自動為背景加上 `inert` 鎖定焦點並支援底欄方向鍵導覽；抽離時間線全部 inline style 至 `styles.css` 並確保 `@media print` 覆診列印完整保留時間線事件；拆分 `manifest.webmanifest` 圖示 `any` 與 `maskable`。
+  - **自動化測試擴充**：`tests/tests.js` 擴充至 **45 組單元測試全數 PASS**。
 
 ---
 

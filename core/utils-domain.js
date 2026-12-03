@@ -744,6 +744,83 @@ export function buildLinkedRecordFromGrowth(growthItem, existingRecord, nowMs) {
   });
 }
 
+/**
+ * 當用戶喺時間線／過往清單直接編輯由成長檔案連動生成嘅記錄時，安全反向提取欄位寫回 GrowthItem
+ * 避免疫苗「48H反應：…」前綴於多次往返儲存後重複疊加
+ */
+export function applyLinkedRecordEditToGrowth(growthItem, record) {
+  const cleanG = normalizeGrowthItem(growthItem);
+  const cleanR = normalizeRecord(record);
+  if (!cleanG || !cleanR) return null;
+
+  const date = toLocalDateKey(cleanR.timestamp);
+  const time = formatTimeHM(cleanR.timestamp);
+  const rawNote = cleanR.note || '';
+
+  if (cleanG.kind === 'vaccine') {
+    const prefix = '48H反應：';
+    let reaction48h = '';
+    let pureNote = rawNote;
+    if (rawNote.startsWith(prefix)) {
+      const rest = rawNote.slice(prefix.length);
+      const sepIdx = rest.indexOf(' · ');
+      if (sepIdx >= 0) {
+        reaction48h = rest.slice(0, sepIdx).trim();
+        pureNote = rest.slice(sepIdx + 3).trim();
+      } else {
+        reaction48h = rest.trim();
+        pureNote = '';
+      }
+    }
+    return normalizeGrowthItem({
+      ...cleanG,
+      date,
+      time,
+      vaccinatedAt: cleanR.timestamp,
+      reaction48h,
+      note: pureNote,
+      updatedAt: cleanR.updatedAt
+    });
+  }
+
+  return normalizeGrowthItem({
+    ...cleanG,
+    date,
+    time,
+    note: rawNote,
+    updatedAt: cleanR.updatedAt
+  });
+}
+
+/**
+ * 當用戶喺過往清單刪除由成長檔案連動生成嘅記錄時，同步軟刪除或取消對應 GrowthItem 完成標記
+ */
+export function applyLinkedRecordDeleteToGrowth(growthItem, nowMs) {
+  const cleanG = normalizeGrowthItem(growthItem);
+  if (!cleanG || cleanG.deletedAt) return null;
+  const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+
+  if (cleanG.kind === 'solid' || cleanG.isCustom) {
+    return normalizeGrowthItem({
+      ...cleanG,
+      deletedAt: t,
+      updatedAt: t
+    });
+  }
+
+  if (!cleanG.done) return null;
+  return normalizeGrowthItem({
+    ...cleanG,
+    done: false,
+    status: 'pending',
+    date: '',
+    time: '',
+    vaccinatedAt: null,
+    updatedAt: t,
+    deletedAt: null
+  });
+}
+
 export function getRecentVaccine48hAlerts(growthItems, nowMs) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const windowMs = 48 * 3600 * 1000;

@@ -9,6 +9,9 @@ import {
   mergeTimers,
   mergeCustomTypes,
   mergeHandover,
+  mergeBabyProfile,
+  mergeBagChecklist,
+  parseAndMergeBackupSnapshot,
   applyRemotePurgeMeta,
   pruneRecordsForArchive,
   createEmptyHandover,
@@ -19,6 +22,16 @@ import {
 const POLL_MS_ACTIVE_TIMER = 8000;
 const POLL_MS_IDLE = 15000;
 const DEFAULT_FETCH_TIMEOUT_MS = 15000;
+
+function computeMaxUpdatedAt(records) {
+  const list = Array.isArray(records) ? records : [];
+  let maxUpd = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const u = Number(list[i] && list[i].updatedAt) || 0;
+    if (u > maxUpd) maxUpd = u;
+  }
+  return maxUpd;
+}
 
 export function buildSessionRecordId(kind, startTime) {
   const safeKind = kind === 'sleep' ? 'sleep' : 'feed';
@@ -74,6 +87,15 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   let lastError = '';
   let lastSuccessfulPullAt = 0;
   let autoSyncStarted = false;
+  let knownServerRecordCount = -1;
+  let knownServerMaxUpdatedAt = -1;
+  let knownServerPurgedAt = -1;
+
+  function resetKnownServerDigest() {
+    knownServerRecordCount = -1;
+    knownServerMaxUpdatedAt = -1;
+    knownServerPurgedAt = -1;
+  }
 
   let cachedConfig = {
     url: '',
@@ -293,24 +315,60 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         }
 
         const snapshot = getState();
-        const data = await postGas({
+        const startLocalCount = Array.isArray(snapshot.records) ? snapshot.records.length : 0;
+        const startLocalMaxUpd = computeMaxUpdatedAt(snapshot.records);
+        const wasDirty = Boolean(cachedConfig.dirty);
+        const canUseIncremental = !wasDirty &&
+          lastSuccessfulPullAt > 0 &&
+          knownServerRecordCount >= 0 &&
+          knownServerMaxUpdatedAt >= 0;
+
+        const reqPayload = {
           deviceName: cachedConfig.deviceName || '未命名裝置',
           clientTime: Date.now(),
-          records: snapshot.records,
+          records: canUseIncremental ? [] : snapshot.records,
           timers: snapshot.timers,
           customTypes: snapshot.customTypes,
-          handover: snapshot.handover || createEmptyHandover(0)
-        }, reqTimeout);
+          handover: snapshot.handover || createEmptyHandover(0),
+          babyProfile: snapshot.babyProfile || null,
+          bagChecklist: snapshot.bagChecklist || null
+        };
+        if (canUseIncremental) {
+          reqPayload.knownRecordCount = knownServerRecordCount;
+          reqPayload.knownMaxUpdatedAt = knownServerMaxUpdatedAt;
+          reqPayload.knownPurgedAt = knownServerPurgedAt >= 0 ? knownServerPurgedAt : (Number(cachedConfig.lastPurgedAt) || 0);
+        }
+
+        const data = await postGas(reqPayload, reqTimeout);
 
         const latestLocal = getState();
+        const localMutatedDuringFlight =
+          (Array.isArray(latestLocal.records) ? latestLocal.records.length : 0) !== startLocalCount ||
+          computeMaxUpdatedAt(latestLocal.records) !== startLocalMaxUpd;
+
         let baseLocalRecords = latestLocal.records;
         const remotePurge = data && data.purgeMeta ? data.purgeMeta : null;
+        let purgedChangedLocal = false;
         if (remotePurge && Number(remotePurge.purgedAt) > (Number(cachedConfig.lastPurgedAt) || 0)) {
           baseLocalRecords = applyRemotePurgeMeta(baseLocalRecords, remotePurge);
           cachedConfig.lastPurgedAt = Number(remotePurge.purgedAt);
+          purgedChangedLocal = true;
+        }
+        knownServerPurgedAt = remotePurge ? (Number(remotePurge.purgedAt) || 0) : (Number(cachedConfig.lastPurgedAt) || 0);
+
+        const serverUnchanged = Boolean(data && data.recordsUnchanged === true);
+        const mergedRecs = serverUnchanged
+          ? { records: baseLocalRecords, added: 0, updated: 0, skipped: baseLocalRecords.length }
+          : mergeRecordsById(baseLocalRecords, data.records || []);
+
+        if (Number.isFinite(Number(data && data.serverRecordCount)) && Number.isFinite(Number(data && data.serverMaxUpdatedAt))) {
+          knownServerRecordCount = Number(data.serverRecordCount);
+          knownServerMaxUpdatedAt = Number(data.serverMaxUpdatedAt);
+        } else {
+          knownServerRecordCount = mergedRecs.records.length;
+          knownServerMaxUpdatedAt = computeMaxUpdatedAt(mergedRecs.records);
         }
 
-        const mergedRecs = mergeRecordsById(baseLocalRecords, data.records || []);
         const mergedTimers = mergeTimers(latestLocal.timers, data.timers || {});
         const reconciled = reconcileTimersWithRecords(
           { feed: mergedTimers.feed, sleep: mergedTimers.sleep },
@@ -320,6 +378,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const finalTimers = reconciled.timers;
         const mergedCustom = mergeCustomTypes(latestLocal.customTypes, data.customTypes || []);
         const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
+        const mergedBabyProfile = mergeBabyProfile(latestLocal.babyProfile, data.babyProfile || null);
+        const mergedBagChecklist = mergeBagChecklist(latestLocal.bagChecklist, data.bagChecklist || null);
 
         let mergedGrowth = latestLocal.growth || [];
         let growthSynced = false;
@@ -338,16 +398,20 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           }
         }
 
-        await db.replaceAllRecords(mergedRecs.records);
+        if (!serverUnchanged || purgedChangedLocal) {
+          await db.replaceAllRecords(mergedRecs.records);
+        }
         if (growthSynced) {
           await db.replaceAllGrowth(mergedGrowth);
         }
         await db.saveTimers(finalTimers);
         await db.saveCustomTypes(mergedCustom);
         await db.saveHandover(mergedHandover);
+        await db.saveBabyProfile(mergedBabyProfile);
+        await db.saveBagChecklist(mergedBagChecklist);
 
         cachedConfig.lastSyncAt = Date.now();
-        cachedConfig.dirty = reconciled.clearedKinds.length > 0;
+        cachedConfig.dirty = localMutatedDuringFlight || reconciled.clearedKinds.length > 0;
         if (growthSynced) cachedConfig.growthDirty = false;
         await db.saveSyncConfig(cachedConfig);
 
@@ -361,6 +425,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
             timers: finalTimers,
             customTypes: mergedCustom,
             handover: mergedHandover,
+            babyProfile: mergedBabyProfile,
+            bagChecklist: mergedBagChecklist,
             added: mergedRecs.added,
             updated: mergedRecs.updated,
             conflictWarning,
@@ -534,6 +600,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       }
       cachedConfig.lastSyncAt = Date.now();
       cachedConfig.dirty = false;
+      resetKnownServerDigest();
       await db.saveSyncConfig(cachedConfig);
 
       if (typeof onMerged === 'function') {
@@ -543,6 +610,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           timers: localSnapshot.timers,
           customTypes: localSnapshot.customTypes,
           handover: localSnapshot.handover,
+          babyProfile: localSnapshot.babyProfile,
+          bagChecklist: localSnapshot.bagChecklist,
           added: 0,
           updated: 0,
           conflictWarning: '',
@@ -564,7 +633,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
   }
 
-  /* ---- Instant Full Cloud Snapshot to Drive ---- */
+  /* ---- Instant Full Cloud Snapshot to Drive & Restore ---- */
   async function runCloudBackup() {
     await loadConfigFromDb();
     if (!isConfigured(cachedConfig)) {
@@ -588,6 +657,66 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : '雲端備份失敗' };
+    }
+  }
+
+  async function restoreFromCloudBackup() {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, error: '尚未設定 Google 同步，無法讀取 Google Drive 備份' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, error: '還原雲端備份需要連線網路' };
+    }
+    try {
+      const res = await postGas({ action: 'getCloudBackup' }, 25000);
+      if (!res || !res.snapshot) {
+        return { ok: false, error: '讀取雲端備份內容失敗（請確認已更新 Code.gs 至 v1.3.1 並部署新版本）' };
+      }
+      const merged = parseAndMergeBackupSnapshot(getState(), res.snapshot, Date.now());
+      if (!merged.valid) {
+        return { ok: false, error: merged.error || '雲端備份格式無效' };
+      }
+
+      await db.replaceAllRecords(merged.records);
+      await db.replaceAllGrowth(merged.growth);
+      await db.saveCustomTypes(merged.customTypes);
+      await db.saveHandover(merged.handover);
+      await db.saveBabyProfile(merged.babyProfile);
+      await db.saveBagChecklist(merged.bagChecklist);
+
+      cachedConfig.dirty = true;
+      cachedConfig.growthDirty = true;
+      resetKnownServerDigest();
+      await db.saveSyncConfig(cachedConfig);
+
+      const curTimers = getState().timers;
+      if (typeof onMerged === 'function') {
+        await onMerged({
+          records: merged.records,
+          growth: merged.growth,
+          timers: curTimers,
+          customTypes: merged.customTypes,
+          handover: merged.handover,
+          babyProfile: merged.babyProfile,
+          bagChecklist: merged.bagChecklist,
+          added: merged.restoredRecords,
+          updated: 0,
+          conflictWarning: '',
+          clearedZombieKinds: [],
+          silent: true
+        });
+      }
+
+      await syncNow({ silent: true, includeGrowth: true, skipPhotos: true });
+      return {
+        ok: true,
+        restoredRecords: merged.restoredRecords,
+        restoredGrowth: merged.restoredGrowth,
+        totalRecords: getActiveRecords(merged.records).length
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '從 Google Drive 還原備份失敗' };
     }
   }
 
@@ -663,6 +792,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     saveConfig: async (nextCfg) => {
       cachedConfig = await db.saveSyncConfig(nextCfg);
       lastError = '';
+      resetKnownServerDigest();
       refreshBadge();
       scheduleNextPoll();
     },
@@ -678,6 +808,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         growthDirty: false
       });
       lastError = '';
+      resetKnownServerDigest();
       if (pollTimerId) {
         window.clearTimeout(pollTimerId);
         pollTimerId = null;
@@ -695,6 +826,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     deleteDriveAudio,
     archiveToDriveAndPurge,
     runCloudBackup,
+    restoreFromCloudBackup,
     listDriveArchives,
     fetchDriveArchiveMonth,
     startAutoSync,

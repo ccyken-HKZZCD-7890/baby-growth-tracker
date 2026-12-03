@@ -18,7 +18,7 @@ const DRIVE_CACHE_INDEX_KEY = 'wn_drive_audio_index_v1';
 const local = {
   clips: [],
   driveFiles: [],
-  driveCachedIds: new Set(),
+  driveCachedIds: [], // Ordered LRU array (oldest -> newest)
   driveLoading: false,
   driveError: '',
   busyFileId: '',
@@ -67,7 +67,13 @@ async function loadLocalClipsMeta() {
   local.clips = list;
 
   const cachedIndex = await ctx.db.getStateValue(DRIVE_CACHE_INDEX_KEY, []);
-  local.driveCachedIds = new Set(Array.isArray(cachedIndex) ? cachedIndex : []);
+  const uniqueIds = [];
+  if (Array.isArray(cachedIndex)) {
+    cachedIndex.forEach((id) => {
+      if (typeof id === 'string' && id && !uniqueIds.includes(id)) uniqueIds.push(id);
+    });
+  }
+  local.driveCachedIds = uniqueIds;
 }
 
 async function saveLocalClipsMeta() {
@@ -78,26 +84,52 @@ async function saveClipAudioData(clipId, dataUrl) {
   await ctx.db.setStateValue(CLIP_DATA_PREFIX + clipId, dataUrl);
 }
 
+async function deleteClipAudioData(clipId) {
+  await ctx.db.deleteStateValue(CLIP_DATA_PREFIX + clipId);
+}
+
 async function getClipAudioData(clipId) {
   return ctx.db.getStateValue(CLIP_DATA_PREFIX + clipId, '');
 }
 
 async function saveDriveAudioCache(fileId, dataUrl) {
+  if (!fileId) return;
   await ctx.db.setStateValue(DRIVE_CACHE_PREFIX + fileId, dataUrl);
-  local.driveCachedIds.add(fileId);
-  await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, Array.from(local.driveCachedIds));
+  local.driveCachedIds = local.driveCachedIds.filter((id) => id !== fileId);
+  local.driveCachedIds.push(fileId);
+
+  const cap = ctx.utils.DRIVE_AUDIO_CACHE_LIMIT || 8;
+  while (local.driveCachedIds.length > cap) {
+    const oldestId = local.driveCachedIds.shift();
+    if (oldestId) {
+      await ctx.db.deleteStateValue(DRIVE_CACHE_PREFIX + oldestId);
+    }
+  }
+  await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, local.driveCachedIds.slice());
 }
 
 async function getDriveAudioCache(fileId) {
-  return ctx.db.getStateValue(DRIVE_CACHE_PREFIX + fileId, '');
+  const hit = await ctx.db.getStateValue(DRIVE_CACHE_PREFIX + fileId, '');
+  if (hit && local.driveCachedIds.includes(fileId)) {
+    local.driveCachedIds = local.driveCachedIds.filter((id) => id !== fileId);
+    local.driveCachedIds.push(fileId);
+    ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, local.driveCachedIds.slice());
+  }
+  return hit;
+}
+
+async function removeSingleDriveAudioCache(fileId) {
+  await ctx.db.deleteStateValue(DRIVE_CACHE_PREFIX + fileId);
+  local.driveCachedIds = local.driveCachedIds.filter((id) => id !== fileId);
+  await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, local.driveCachedIds.slice());
 }
 
 async function clearDriveAudioCaches() {
-  const ids = Array.from(local.driveCachedIds);
+  const ids = local.driveCachedIds.slice();
   for (let i = 0; i < ids.length; i += 1) {
-    await ctx.db.setStateValue(DRIVE_CACHE_PREFIX + ids[i], null);
+    await ctx.db.deleteStateValue(DRIVE_CACHE_PREFIX + ids[i]);
   }
-  local.driveCachedIds.clear();
+  local.driveCachedIds = [];
   await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, []);
   return ids.length;
 }
@@ -607,7 +639,7 @@ function render() {
     local.driveFiles.forEach((file) => {
       const playId = 'drive_' + file.fileId;
       const isPlayingDrive = wn.isPlaying && wn.sourceType === 'clip' && wn.activeId === playId;
-      const isCached = local.driveCachedIds.has(file.fileId);
+      const isCached = local.driveCachedIds.includes(file.fileId);
       const isBusy = local.busyFileId === file.fileId;
       const metaText = [formatSize(file.sizeBytes), isCached ? '💾 已離線快取' : '☁️ 雲端按需下載'].filter(Boolean).join(' · ');
 
@@ -644,9 +676,7 @@ function render() {
               if (isPlayingDrive) ctx.whitenoise.stopWhiteNoise();
               const res = await ctx.sync.deleteDriveAudio(file.fileId);
               if (res.ok) {
-                await ctx.db.setStateValue(DRIVE_CACHE_PREFIX + file.fileId, null);
-                local.driveCachedIds.delete(file.fileId);
-                await ctx.db.setStateValue(DRIVE_CACHE_INDEX_KEY, Array.from(local.driveCachedIds));
+                await removeSingleDriveAudioCache(file.fileId);
                 ctx.toast('已刪除雲端音檔');
                 await refreshDriveAudioList(true);
               } else {
@@ -660,11 +690,11 @@ function render() {
     driveCard.appendChild(driveList);
   }
 
-  if (local.driveCachedIds.size > 0) {
+  if (local.driveCachedIds.length > 0) {
     driveCard.appendChild(el('button', {
       type: 'button',
       class: 'btn-secondary btn-full',
-      text: '🧹 清空本機雲端音檔快取 (' + local.driveCachedIds.size + ' 個，Drive 原檔保留)',
+      text: '🧹 清空本機雲端音檔快取 (' + local.driveCachedIds.length + ' 個，Drive 原檔保留)',
       onClick: async () => {
         const cleared = await clearDriveAudioCaches();
         render();
@@ -762,7 +792,7 @@ function render() {
               if (isPlayingClip) ctx.whitenoise.stopWhiteNoise();
               local.clips = local.clips.filter((c) => c.id !== clip.id);
               await saveLocalClipsMeta();
-              await saveClipAudioData(clip.id, null);
+              await deleteClipAudioData(clip.id);
               render();
               ctx.toast('已刪除本機音檔');
             }

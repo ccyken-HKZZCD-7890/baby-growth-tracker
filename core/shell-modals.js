@@ -38,7 +38,7 @@ export function createShellModals({
   const editState = {
     id: '',
     existingPhotoId: null,
-    pendingNewPhotoFile: null,
+    pendingNewPhotoCompressed: null,
     pendingNewPhotoDataUrl: '',
     photoRemoved: false,
     feedMode: 'bottle',
@@ -51,13 +51,13 @@ export function createShellModals({
   };
 
   /* ========================================================================
-     Diaper Photo Actions (Unified Attach, Preview, Remove, Commit & Share)
+     Diaper Photo Actions (Unified Single-Pass Compress, Preview, Remove & Share)
      ======================================================================== */
 
   const diaperPhotoActions = {
     reset(existingPhotoId = null) {
       editState.existingPhotoId = existingPhotoId || null;
-      editState.pendingNewPhotoFile = null;
+      editState.pendingNewPhotoCompressed = null;
       editState.pendingNewPhotoDataUrl = '';
       editState.photoRemoved = false;
     },
@@ -72,7 +72,7 @@ export function createShellModals({
       if (!file || !photo) return;
       await runAction(async () => {
         const comp = await photo.compressImageFile(file, 1200);
-        editState.pendingNewPhotoFile = file;
+        editState.pendingNewPhotoCompressed = comp;
         editState.pendingNewPhotoDataUrl = comp.dataUrl;
         editState.photoRemoved = false;
         if (typeof onUpdated === 'function') onUpdated();
@@ -90,15 +90,15 @@ export function createShellModals({
       });
     },
     remove(onUpdated) {
-      editState.pendingNewPhotoFile = null;
+      editState.pendingNewPhotoCompressed = null;
       editState.pendingNewPhotoDataUrl = '';
       editState.photoRemoved = true;
       if (typeof onUpdated === 'function') onUpdated();
     },
     async commitForSave(ts) {
       const photo = getPhoto();
-      if (editState.pendingNewPhotoFile && photo) {
-        const savedPh = await photo.saveLocalDiaperPhoto(editState.pendingNewPhotoFile, ts);
+      if (editState.pendingNewPhotoCompressed && photo) {
+        const savedPh = await photo.saveLocalDiaperPhoto(editState.pendingNewPhotoCompressed, ts);
         return savedPh.photoId;
       }
       if (!editState.photoRemoved && editState.existingPhotoId) {
@@ -985,6 +985,32 @@ export function createShellModals({
       }
     });
 
+    ui.btnCloudRestoreNow?.addEventListener('click', async () => {
+      const yes = await modals.openConfirm({
+        title: '從 Google Drive 雲端快照還原？',
+        desc: '系統會讀取「BB成長記錄_雲端資料庫/backup-latest.json」，無損合併並復原誤刪記錄、成長檔案、BB 出生資料及媽媽袋清單（本機較新嘅記錄亦會保留）。確定繼續？',
+        okText: '開始還原',
+        cancelText: '取消',
+        danger: false
+      });
+      if (!yes) return;
+      const btn = ui.btnCloudRestoreNow;
+      btn.disabled = true;
+      actions.toast('📥 正在從 Google Drive 讀取雲端快照…');
+      try {
+        await runAction(async () => {
+          const sync = getSync();
+          if (!sync) throw new AppError('同步引擎尚未就緒');
+          const res = await sync.restoreFromCloudBackup();
+          await refreshSyncModalInfo();
+          if (!res.ok) throw new AppError('雲端還原失敗：' + (res.error || ''));
+          actions.toast('✅ 已從雲端快照還原！（復原／合併 ' + res.restoredRecords + ' 筆記錄・現共 ' + res.totalRecords + ' 筆）');
+        }, { toast: actions.toast });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     document.querySelectorAll('.archive-cutoff-pill').forEach((btn) => {
       btn.addEventListener('click', () => {
         archiveDays = Number(btn.getAttribute('data-days')) || SHELL_CONSTANTS.DEFAULT_ARCHIVE_DAYS;
@@ -1064,6 +1090,51 @@ export function createShellModals({
     ui.btnShareGotoCloud?.addEventListener('click', async () => {
       await modals.close(ui.modalShare);
       await openSyncModal();
+    });
+
+    ui.btnExportJson?.addEventListener('click', () => {
+      runAction(async () => {
+        const st = getState();
+        const sync = getSync();
+        const cfg = sync ? sync.getConfig() : { deviceName: '' };
+        const payload = Utils.buildFullBackupPayload({
+          records: st.records,
+          growth: st.growth,
+          timers: st.timers,
+          customTypes: st.customTypes,
+          handover: st.handover,
+          babyProfile: st.babyProfile,
+          bagChecklist: st.bagChecklist,
+          deviceName: cfg.deviceName || '本機匯出'
+        });
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        downloadBlobFile(blob, 'bb-full-backup-' + Utils.toLocalDateKey(Date.now()) + '.json');
+      }, { toast: actions.toast, successMessage: '📦 已匯出本機全庫 JSON 備份檔' });
+    });
+
+    ui.inputImportJson?.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      await runAction(async () => {
+        const rawText = await file.text();
+        const preview = Utils.parseAndMergeBackupSnapshot(getState(), rawText, Date.now());
+        if (!preview.valid) throw new AppError(preview.error || 'JSON 備份檔無效');
+
+        const yes = await modals.openConfirm({
+          title: '匯入 JSON 備份還原？',
+          desc: '即將無損合併此備份檔（可復原／新增 ' + preview.restoredRecords + ' 筆日常記錄及 ' + preview.restoredGrowth + ' 項成長檔案，同時保留本機現有較新資料）。確定匯入？',
+          okText: '確定匯入',
+          cancelText: '取消',
+          danger: false
+        });
+        if (!yes) return;
+
+        const res = await actions.restoreFromBackupJson(rawText);
+        if (!res || !res.valid) throw new AppError((res && res.error) || '匯入備份失敗');
+        await modals.close(ui.modalShare);
+        actions.toast('✅ 已成功匯入還原！（現共 ' + Utils.getActiveRecords(res.records).length + ' 筆有效記錄）');
+      }, { toast: actions.toast });
     });
 
     // Custom Types Modal

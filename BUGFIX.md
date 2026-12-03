@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
-> **用途**：記錄專案由 `v0.5` 到 `v1.3` 實測期間曾經出現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-02（對應版本 **`v1.3`**／快取 **`baby-tracker-shell-v1.3c`**）
+> **用途**：記錄專案由 `v0.5` 到 `v1.3.1` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
+> **最新更新日期**：2026-12-04（對應版本 **`v1.3.1`**／快取 **`baby-tracker-shell-v1.3.1`**）
 
 ---
 
@@ -102,3 +102,11 @@
 
 * **現象**：下載純文字設定檔後副檔名變成 `manifest.webmanifest.md`（且 Markdown 匯出有機會混入 `\[` 反斜線），導致瀏覽器搵唔到 PWA 設定檔。
 * **解決方法**：上傳 GitHub 前務必確認檔名為純 **`manifest.webmanifest`**（無 `.md`）且入面為標準 JSON（`"icons": [` 無反斜線）；授權檔亦建議命名為標準 **`LICENSE`**。
+
+## 18. 全面代碼審查加固：輪詢重寫試算表、雙向連動疊加、弱網白屏與列印漏事件（v1.3.1 已修復）
+
+* **審查發現與修復重點**：
+  1. **後端每 8 秒輪詢無條件清空重寫 `State` 分頁＋重複上下傳全量記錄**：`Code.gs` 加入 `isStateEqual_` 比對與 `recordsUnchanged` 摘要快篩；`sync.js` 本機無異動時免傳全量記錄陣列，大幅減省流量與 Apps Script 鎖定時間。
+  2. **疫苗連動記錄往返編輯疊加 `'48H反應：'`＋單邊刪除不同步**：新增 `applyLinkedRecordEditToGrowth()` 與 `applyLinkedRecordDeleteToGrowth()`（連 8 秒復原支援），確保成長檔案與時間線／過往清單雙向完全一致。
+  3. **弱網「假連網」卡白屏＋工具大堂播放時高頻重建 DOM**：`sw.js` 加入 3.5 秒 `AbortController` 逾時快退離線快取；`mod-more.js` 改為局部更新文字節點防吞掣；換片相片改為 `URL.createObjectURL` 單次壓縮直存。
+  4. **覆診列印隱藏時間線事件**：將 `mod-timeline.js` 全部 inline style 抽回 `styles.css`，並於 `@media print` 豁免 `.tl-event-btn` 與 `.tl-sleep-cont-btn`，確保列印 24H 時間線完整呈現全日記錄。

@@ -1638,6 +1638,182 @@ a:focus-visible {
   color: var(--text-muted);
 }
 
+/* Option B Semantic Hourly Schedule Rows (Extracted from inline styles) */
+.tl-rows-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.tl-hour-row {
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--border);
+}
+
+.tl-hour-row.is-first-hour {
+  border-top: none;
+}
+
+.tl-hour-row.is-major-hour {
+  border-top: 1.5px solid var(--border);
+}
+
+.tl-hour-left {
+  width: 56px;
+  flex-shrink: 0;
+  padding: 6px 7px 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 2px;
+  position: relative;
+  border-right: 4px solid transparent;
+  background: transparent;
+}
+
+.tl-hour-left.has-sleep-night {
+  border-right-color: var(--sleep);
+  background: var(--sleep-soft);
+}
+
+.tl-hour-left.has-sleep-day {
+  border-right-color: var(--sleep-day);
+  background: var(--sleep-soft);
+}
+
+.tl-hour-left.is-now {
+  background: var(--danger-soft);
+}
+
+.tl-hour-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.tl-hour-time.is-now {
+  color: var(--danger);
+}
+
+.tl-now-tag {
+  font-size: 0.62rem;
+  font-weight: 900;
+  color: var(--danger);
+}
+
+.tl-hour-right {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  justify-content: center;
+  min-height: 28px;
+  border-left: 1px solid var(--border);
+}
+
+.tl-hour-right.has-events {
+  padding: 6px 8px;
+  min-height: 40px;
+}
+
+.tl-sleep-cont-btn {
+  width: 100%;
+  border: 1px dashed var(--sleep-day);
+  border-radius: 8px;
+  background: var(--sleep-soft);
+  color: var(--text-muted);
+  padding: 3px 8px;
+  text-align: left;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.tl-sleep-cont-btn.is-night {
+  border-color: var(--sleep);
+}
+
+.tl-now-line {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--danger);
+}
+
+.tl-event-btn {
+  width: 100%;
+  border: 1.5px solid var(--more);
+  border-left: 5px solid var(--more);
+  border-radius: 9px;
+  background: var(--more-soft);
+  color: var(--text);
+  padding: 6px 9px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tl-event-btn.is-cat-feed {
+  border-color: var(--milk);
+  border-left-color: var(--milk);
+  background: var(--milk-soft);
+}
+
+.tl-event-btn.is-cat-sleep-night {
+  border-color: var(--sleep);
+  border-left-color: var(--sleep);
+  background: var(--sleep-soft);
+}
+
+.tl-event-btn.is-cat-sleep-day {
+  border-color: var(--sleep-day);
+  border-left-color: var(--sleep-day);
+  background: var(--sleep-soft);
+}
+
+.tl-event-btn.is-cat-diaper {
+  border-color: var(--diaper);
+  border-left-color: var(--diaper);
+  background: var(--diaper-soft);
+}
+
+.tl-event-btn.is-cat-health {
+  border-color: var(--health);
+  border-left-color: var(--health);
+  background: var(--health-soft);
+}
+
+.tl-event-top {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tl-event-time {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 900;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.tl-event-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tl-event-note {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* ==================== Tab 3: History & Drive Archive ==================== */
 .source-switch-bar {
   display: grid;
@@ -2069,6 +2245,21 @@ a:focus-visible {
 .gc-window-bar > button {
   padding: 4px 4px;
   font-size: 0.74rem;
+}
+
+.gc-card-heading {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 900;
+}
+
+.bag-item-clickable {
+  cursor: pointer;
+}
+
+.growth-item-title.is-checked-title {
+  text-decoration: line-through;
+  opacity: 0.78;
 }
 
 .gc-point-detail-card {
@@ -3285,7 +3476,7 @@ a:focus-visible {
   .wn-blackout-overlay,
   .toast,
   .source-switch-bar,
-  button {
+  button:not(.tl-event-btn):not(.tl-sleep-cont-btn) {
     display: none !important;
   }
 

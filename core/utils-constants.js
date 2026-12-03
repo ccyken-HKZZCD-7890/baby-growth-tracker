@@ -69,12 +69,13 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.3';
-export const CORE_BUILD = 'v1.3.0';
+export const APP_VERSION = 'v1.3.1';
+export const CORE_BUILD = 'v1.3.1';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
 export const PHOTO_CACHE_LIMIT = 30;
+export const DRIVE_AUDIO_CACHE_LIMIT = 8;
 
 /**
  * 集中驗證範圍與安全上限設定物件（消除散落硬編碼數字）
@@ -117,15 +118,53 @@ export const SUBMIT_LOCK_MS = LIMITS.submitLockMs;
 export const AUDIO_MAX_UPLOAD_BYTES = LIMITS.audioMaxUploadBytes;
 export const AUDIO_MAX_RECORD_SEC = LIMITS.audioMaxRecordSec;
 
-/* 白噪音安撫機預設選項 */
+/* 白噪音安撫機定時選項 */
 export const WHITENOISE_TIMERS = Object.freeze([0, 15, 30, 60]);
-export const WHITENOISE_PRESETS = Object.freeze([
-  { id: 'pink', emoji: '🌧️', label: '粉紅噪音', desc: '柔和落雨聲・最護耳推薦' },
-  { id: 'brown', emoji: '💨', label: '啡噪音', desc: '低頻風筒／機艙平穩聲' },
-  { id: 'white', emoji: '📻', label: '白噪音', desc: '均勻柔和沙沙安撫聲' },
-  { id: 'womb', emoji: '💓', label: '子宮心跳', desc: '模擬胎內低頻規律心跳' },
-  { id: 'shush', emoji: '🤫', label: '節奏噓聲', desc: '自動輕柔「噓～噓～」安撫' }
+
+/* 媽媽袋 Checklist 預設場景與建議物品 */
+export const BAG_SCENARIOS = Object.freeze([
+  { id: 'clinic', label: '🏥 健康院', fullTitle: '健康院／覆診 Checklist' },
+  { id: 'outing', label: '🚶 短途出街', fullTitle: '短途出街 Checklist' },
+  { id: 'overnight', label: '🌙 全日／過夜', fullTitle: '全日／過夜 Checklist' }
 ]);
+
+export const BAG_DEFAULT_ITEMS = Object.freeze({
+  clinic: [
+    { id: 'cl_1', title: '針卡（免疫接種記錄）', note: '必帶・母嬰健康院核對用' },
+    { id: 'cl_2', title: '出世紙／父母身份證', note: '登記及核實身分用' },
+    { id: 'cl_3', title: '預約紙／母嬰健康院手冊', note: '記錄覆診及生長數據' },
+    { id: 'cl_4', title: '尿片（3–4 片）', note: '預留足夠等候時間更換' },
+    { id: 'cl_5', title: '濕紙巾＋便攜換片墊', note: '健康院換片室使用' },
+    { id: 'cl_6', title: '紗巾／口水肩（2 條）', note: '掃風、抹嘴用' },
+    { id: 'cl_7', title: '後備衫一套＋防漏污衫膠袋', note: '防爆屎或嘔奶應急' },
+    { id: 'cl_8', title: '奶樽、奶粉格／母乳袋', note: '建議預多一餐份量' },
+    { id: 'cl_9', title: '暖水壺（＋凍滾水）', note: '隨時開奶用' },
+    { id: 'cl_10', title: '薄外套／包被', note: '診所及健康院冷氣較凍' }
+  ],
+  outing: [
+    { id: 'ou_1', title: '尿片（3–4 片）', note: '約每 2–3 小時換一片' },
+    { id: 'ou_2', title: '濕紙巾＋紙巾', note: '日常清潔用' },
+    { id: 'ou_3', title: '便攜換片墊', note: '商場育嬰室使用' },
+    { id: 'ou_4', title: '紗巾／口水肩（2 條）', note: '抹汗、抹嘴、掃風' },
+    { id: 'ou_5', title: '後備衫一套＋膠袋', note: '應急更換衣物' },
+    { id: 'ou_6', title: '奶樽、奶粉／母乳袋', note: '外出食奶必備' },
+    { id: 'ou_7', title: '暖水壺', note: '開奶用' },
+    { id: 'ou_8', title: '安撫奶嘴（連收納盒）', note: '車程及外出安撫用' },
+    { id: 'ou_9', title: '酒精搓手液／消毒噴霧', note: '餵奶換片前潔手' }
+  ],
+  overnight: [
+    { id: 'ov_1', title: '尿片（8–10 片）', note: '全日及過夜充足份量' },
+    { id: 'ov_2', title: '濕紙巾（大包）＋換片墊', note: '清潔及換片用' },
+    { id: 'ov_3', title: '後備衫（2–3 套）＋睡衣／睡袋', note: '日夜更換及保暖' },
+    { id: 'ov_4', title: '紗巾／口水肩（4 條）＋污衫袋', note: '備用替換' },
+    { id: 'ov_5', title: '奶樽（2–3 個）＋奶粉＋暖水壺', note: '可另備迷你奶樽刷／洗潔精' },
+    { id: 'ov_6', title: '沖涼液、潤膚膏＋護臀膏', note: '過夜基本護理' },
+    { id: 'ov_7', title: '體溫計＋平安藥（如有）', note: '以備不時之需' },
+    { id: 'ov_8', title: '加固食物／米糊＋匙羹圍兜', note: '如已開始加固適用' },
+    { id: 'ov_9', title: '安撫奶嘴／慣用安撫公仔', note: '幫 BB 適應新環境入睡' },
+    { id: 'ov_10', title: 'BB 車雨罩／蚊怕水／薄被', note: '應對戶外天氣變化' }
+  ]
+});
 
 export const HANDOVER_PRESETS = Object.freeze([
   '已食維他命D',

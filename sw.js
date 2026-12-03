@@ -1,9 +1,11 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3 — sw.js（離線優先 Service Worker）
-   安裝時預先快取全站 core/ 與 modules/ 檔案（含 mod-bag.js 與 mod-growth-chart.js），確保飛機模式首次切換分頁一樣秒開
+   BB成長記錄表 v1.3.1 — sw.js（離線優先＋弱網逾時快退 Service Worker）
+   1. 安裝時預先快取全站 core/ 與 modules/ 檔案，確保飛機模式首次切換分頁一樣秒開
+   2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時唔會白屏乾等，即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.3c';
+const CACHE_NAME = 'baby-tracker-shell-v1.3.1';
+const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
   './',
@@ -35,6 +37,15 @@ const PRECACHE_ASSETS = [
   './modules/mod-bag.js'
 ];
 
+function fetchWithTimeout(req, timeoutMs) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(req);
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(req, { signal: controller.signal }).finally(() => clearTimeout(timerId));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
@@ -62,7 +73,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
       .then((networkResp) => {
         if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
           const clone = networkResp.clone();
