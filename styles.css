@@ -98,6 +98,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  min-height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -186,6 +187,8 @@ a:focus-visible {
 .app-shell {
   width: 100%;
   max-width: 780px;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin-inline: auto;
   padding-block-start: max(4px, env(safe-area-inset-top));
   padding-inline: clamp(10px, 2.6vw, 24px);
@@ -193,7 +196,6 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--content-gap);
-  container-type: inline-size;
 }
 
 .storage-banner {
@@ -517,10 +519,12 @@ a:focus-visible {
 
 /* ==================== Main Content & Fixed-Header Scrollable Panels ==================== */
 .main-content {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--content-gap);
   min-height: 45vh;
+  container-type: inline-size;
 }
 
 .tab-panel {
@@ -3080,6 +3084,310 @@ a:focus-visible {
   font-size: 0.78rem;
   font-weight: 800;
   white-space: nowrap;
+}
+
+/* ==================== Modern iPhone Elderly Comfort Scale (15 Pro / Pro Max) ==================== */
+@media (min-width: 390px) and (max-width: 519px) and (min-height: 680px) {
+  :root {
+    --tap-size-sm: 36px;
+    --tap-size: 40px;
+    --tap-size-lg: 50px;
+    --content-gap: 6px;
+  }
+
+  .app-shell {
+    padding-block-end: calc(74px + env(safe-area-inset-bottom));
+  }
+
+  .card-block {
+    padding: 9px 10px;
+    gap: 7px;
+  }
+
+  .stat-item {
+    padding: 6px 4px;
+    gap: 2px;
+  }
+
+  .stat-label {
+    font-size: 0.74rem;
+  }
+
+  .stat-value {
+    font-size: 0.94rem;
+  }
+
+  .handover-bar {
+    padding: 6px 9px;
+  }
+
+  .handover-text {
+    font-size: 0.85rem;
+  }
+
+  .mode-btn {
+    min-height: 38px;
+    font-size: 0.88rem;
+  }
+
+  .field-label {
+    font-size: 0.88rem;
+  }
+
+  .form-field label {
+    font-size: 0.84rem;
+  }
+
+  .helper-text {
+    font-size: 0.82rem;
+  }
+
+  .timer-bar {
+    padding: 7px 10px;
+  }
+
+  .timer-digits {
+    font-size: 1.2rem;
+  }
+
+  .timer-meta {
+    font-size: 0.74rem;
+  }
+
+  .btn-timer {
+    min-height: 36px;
+    font-size: 0.86rem;
+    padding: 4px 12px;
+  }
+
+  .feed-mode-btn {
+    min-height: 38px;
+    font-size: 0.92rem;
+  }
+
+  .btn-step {
+    min-height: 42px;
+    font-size: 0.98rem;
+  }
+
+  .ml-input-wrap input {
+    min-height: 42px;
+    font-size: 1.32rem;
+  }
+
+  .quick-ml-grid {
+    gap: 6px;
+  }
+
+  .ml-chip {
+    min-height: 40px;
+    font-size: 1.02rem;
+  }
+
+  .breast-side-btn,
+  .milk-chip,
+  .diaper-type-btn,
+  .urine-color-btn,
+  .poop-color-btn {
+    min-height: 40px;
+    font-size: 0.9rem;
+  }
+
+  .swatch {
+    width: 14px;
+    height: 14px;
+  }
+
+  .photo-pick-label {
+    min-height: 44px;
+    font-size: 0.94rem;
+  }
+
+  .note-row input {
+    min-height: 40px;
+  }
+
+  .btn-primary-save {
+    min-height: 52px;
+    font-size: 1.08rem;
+  }
+
+  .last-preview-btn {
+    min-height: 40px;
+    padding: 8px 11px;
+    font-size: 0.88rem;
+  }
+
+  .bottom-tab {
+    min-height: 48px;
+    gap: 2px;
+  }
+
+  .tab-icon {
+    font-size: 1.2rem;
+  }
+
+  .tab-text {
+    font-size: 0.74rem;
+  }
+
+  .toast {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ==================== Large Flagship iPhone Standalone Scale (15 Pro Max PWA) ==================== */
+@media (min-width: 410px) and (max-width: 519px) and (min-height: 820px) {
+  :root {
+    --tap-size-sm: 38px;
+    --tap-size: 44px;
+    --tap-size-lg: 56px;
+    --content-gap: 8px;
+  }
+
+  .app-shell {
+    padding-block-end: calc(80px + env(safe-area-inset-bottom));
+  }
+
+  .card-block {
+    padding: 11px 12px;
+    gap: 8px;
+  }
+
+  .stat-item {
+    padding: 8px 5px;
+    gap: 3px;
+  }
+
+  .stat-label {
+    font-size: 0.78rem;
+  }
+
+  .stat-value {
+    font-size: 1.02rem;
+  }
+
+  .handover-bar {
+    padding: 8px 11px;
+  }
+
+  .handover-text {
+    font-size: 0.9rem;
+  }
+
+  .mode-btn {
+    min-height: 42px;
+    font-size: 0.94rem;
+  }
+
+  .field-label {
+    font-size: 0.94rem;
+  }
+
+  .form-field label {
+    font-size: 0.88rem;
+  }
+
+  .helper-text {
+    font-size: 0.86rem;
+  }
+
+  .timer-bar {
+    padding: 9px 11px;
+  }
+
+  .timer-digits {
+    font-size: 1.3rem;
+  }
+
+  .timer-meta {
+    font-size: 0.76rem;
+  }
+
+  .btn-timer {
+    min-height: 38px;
+    font-size: 0.9rem;
+  }
+
+  .feed-mode-btn {
+    min-height: 44px;
+    font-size: 0.98rem;
+  }
+
+  .btn-step {
+    min-height: 48px;
+    font-size: 1.05rem;
+  }
+
+  .ml-input-wrap input {
+    min-height: 48px;
+    font-size: 1.48rem;
+  }
+
+  .quick-ml-grid {
+    gap: 7px;
+  }
+
+  .ml-chip {
+    min-height: 48px;
+    font-size: 1.12rem;
+  }
+
+  .breast-side-btn,
+  .milk-chip,
+  .diaper-type-btn,
+  .urine-color-btn,
+  .poop-color-btn {
+    min-height: 46px;
+    font-size: 0.96rem;
+  }
+
+  .swatch {
+    width: 16px;
+    height: 16px;
+  }
+
+  .photo-attach-box {
+    padding: 10px;
+    gap: 7px;
+  }
+
+  .photo-pick-label {
+    min-height: 48px;
+    font-size: 0.98rem;
+  }
+
+  .note-row input {
+    min-height: 44px;
+  }
+
+  .btn-primary-save {
+    min-height: 58px;
+    font-size: 1.14rem;
+  }
+
+  .last-preview-btn {
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 0.92rem;
+  }
+
+  .bottom-tab {
+    min-height: 52px;
+    gap: 3px;
+  }
+
+  .tab-icon {
+    font-size: 1.28rem;
+  }
+
+  .tab-text {
+    font-size: 0.78rem;
+  }
+
+  .toast {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
 }
 
 /* ==================== Tablet / Foldable Open Comfort Scale (>= 520px) ==================== */

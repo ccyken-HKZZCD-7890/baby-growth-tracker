@@ -3,8 +3,14 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.4.3`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.4.4`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.4.4（2026-12-06）— 修復 iPhone 15 Pro 底欄唔貼底問題＋iPhone 15 Pro / Pro Max 老人家大字大掣適配
+- **修復 iPhone 15 Pro 底欄懸空唔貼底（`styles.css`）**：將 `container-type: inline-size` 由 `.app-shell` 移入 `.main-content`，並為 `.app-shell` 加上 `min-height: 100dvh`，解除 `.bottom-nav` `position: fixed` 被外層容器截斷嘅限制，確保喺 Safari 同主畫面 PWA 均穩固貼實畫面最底。
+- **大芒 iPhone 老人家大字大掣適配（`styles.css`）**：新增兩級高芒手機響應式比例（`390px+` 及 `410px+`），針對 iPhone 15 Pro 及 15 Pro Max 放大頂部統計數值、交更便條、奶量快捷掣、換片顏色按鈕、儲存主掣同底欄圖示文字，同時善用垂直空間減少底下大片空白，唔使放大鏡都一望即中（無須重部署 Google 試算表後端 `Code.gs`）。
 
 ---
 

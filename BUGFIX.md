@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-05（對應版本 **`v1.4.3`**／快取 **`baby-tracker-shell-v1.4.3`**）
+> **最新更新日期**：2026-12-06（對應版本 **`v1.4.4`**／快取 **`baby-tracker-shell-v1.4.4`**）
 
 ---
 
@@ -125,3 +125,9 @@
 * **現象**：喺尿片存貨倉撳「✏️ 直接改總片數」或格價表撳「🛒 按此價加存貨」時，彈窗得標題同關閉掣，中間內容空白冇反應。
 * **真正成因**：`core/shell-ui.js` 嘅 `openDynamic()` 預期接收 `content` 參數，但 `modules/mod-diaper.js` 誤傳 `bodyNode`，令表單節點未掛載入彈窗內。
 * **修復方法**：`modules/mod-diaper.js` 統一改傳 `content`，並於 `core/shell-ui.js` 內防禦性同時支援 `content || bodyNode`（已納入 `tests/tests.js` Test 53 防迴歸）。
+
+## 21. iPhone 15 Pro 底欄懸空唔貼底（v1.4.4 已修復）
+
+* **現象**：喺 iPhone 15 Pro（主畫面 PWA 或 Safari）打開「快記」等分頁時，底部 5 個分頁導覽列（`.bottom-nav`）會浮喺畫面半空，下面出現一條空白底邊。
+* **真正成因**：`.app-shell` 設定咗 `container-type: inline-size`；喺 CSS 規範下，容器查詢屬性會產生 layout containment，令 `.app-shell` 變成內部 `position: fixed` 元件（`.bottom-nav`）嘅定位基準。當內容高度未滿一屏時，`bottom: 0` 會貼喺 `.app-shell` 底部而唔係手機螢幕最底。
+* **修復方法**：將 `container-type: inline-size` 移落 `.main-content`（裡面冇 `position: fixed` 元件），並為 `.app-shell` 補上 `min-height: 100dvh`，`.bottom-nav` 即重新貼實手機螢幕最底。
