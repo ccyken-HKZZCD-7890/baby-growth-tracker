@@ -11,6 +11,7 @@ import {
   readClipboardImageBlob,
   recognizeByLocalOcr,
   recognizeByGeminiVision,
+  getGeminiDailyUsage,
   releaseLocalOcrWorker
 } from '../core/diaper-ocr.js';
 
@@ -812,7 +813,18 @@ function buildOcrIntakeCard() {
                     }
                   })
                 : null
-            ])
+            ]),
+            (() => {
+              const usage = getGeminiDailyUsage();
+              if (!usage || !usage.totalCalls) return null;
+              const breakdown = Object.keys(usage.byModel || {})
+                .map((m) => m + ': ' + usage.byModel[m] + '次')
+                .join('・');
+              return el('p', {
+                class: 'helper-text',
+                text: '📊 今日已用 AI 識圖 ' + usage.totalCalls + ' 次' + (breakdown ? '（' + breakdown + '）' : '')
+              });
+            })()
           ])
         : el('p', {
             class: 'helper-text',

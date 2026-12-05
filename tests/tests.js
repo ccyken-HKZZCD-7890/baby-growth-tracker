@@ -8,7 +8,7 @@ import * as Utils from '../core/utils.js';
 import { createUnifiedDB } from '../core/db.js';
 import { createPhotoManager } from '../core/photo.js';
 import { makeSeamlessAudioBuffer } from '../core/whitenoise-engine.js';
-import { parseDiaperOcrText } from '../core/diaper-ocr.js';
+import { parseDiaperOcrText, getGeminiDailyUsage } from '../core/diaper-ocr.js';
 import {
   buildSessionRecordId,
   findCompletedSessionRecord,
@@ -38,9 +38,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.4.2 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.4.2');
-  assertEqual(Utils.CORE_BUILD, 'v1.4.2');
+test('01. 版本號必須正確為 v1.4.3 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.4.3');
+  assertEqual(Utils.CORE_BUILD, 'v1.4.3');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -359,6 +359,14 @@ test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數'
   stack.openDynamic({ title: '測試B', bodyNode: n2 });
   assertEqual(dynBody.children.length, 1);
   assertEqual(dynBody.firstChild, n2);
+});
+
+test('54. getGeminiDailyUsage：回傳今日本地日期與預設零次用量結構', () => {
+  const usage = getGeminiDailyUsage();
+  assert(usage && typeof usage === 'object');
+  assertEqual(usage.date, Utils.toLocalDateKey(Date.now()));
+  assert(Number.isFinite(usage.totalCalls) && usage.totalCalls >= 0);
+  assert(usage.byModel && typeof usage.byModel === 'object');
 });
 
 /* ==================== 6. Growth Module, Rich Solid Food & Timeline/History Bridge ==================== */
@@ -1135,6 +1143,14 @@ test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數'
   assertEqual(dynBody.firstChild, n2);
 });
 
+test('54. getGeminiDailyUsage：回傳今日本地日期與預設零次用量結構', () => {
+  const usage = getGeminiDailyUsage();
+  assert(usage && typeof usage === 'object');
+  assertEqual(usage.date, Utils.toLocalDateKey(Date.now()));
+  assert(Number.isFinite(usage.totalCalls) && usage.totalCalls >= 0);
+  assert(usage.byModel && typeof usage.byModel === 'object');
+});
+
 /* ==================== 9. v1.4 Diaper Price Comparison, OCR Parser & Stock Warehouse ==================== */
 
 test('46. v1.4 尿片單價計算、同碼最抵／此牌最平排名及危險購物連結攔截', () => {
@@ -1459,6 +1475,14 @@ test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數'
   stack.openDynamic({ title: '測試B', bodyNode: n2 });
   assertEqual(dynBody.children.length, 1);
   assertEqual(dynBody.firstChild, n2);
+});
+
+test('54. getGeminiDailyUsage：回傳今日本地日期與預設零次用量結構', () => {
+  const usage = getGeminiDailyUsage();
+  assert(usage && typeof usage === 'object');
+  assertEqual(usage.date, Utils.toLocalDateKey(Date.now()));
+  assert(Number.isFinite(usage.totalCalls) && usage.totalCalls >= 0);
+  assert(usage.byModel && typeof usage.byModel === 'object');
 });
 
 /* ==================== Runner ==================== */

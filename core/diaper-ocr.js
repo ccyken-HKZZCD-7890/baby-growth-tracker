@@ -23,12 +23,13 @@ const TESSERACT_ESM_URLS = [
 
 const GEMINI_MODELS = [
   'gemini-3.8-flash',
-  'gemini-2.5-flash'
+  'gemini-4-hydrogen'
 ];
 
 const WORKER_IDLE_RELEASE_MS = 60000;
 const OCR_TIMEOUT_MS = 45000;
-const GEMINI_TIMEOUT_MS = 22000;
+const GEMINI_TIMEOUT_MS = 35000; // 配合 Gemini 4 Hydrogen 思考模式，放寬至 35 秒
+const GEMINI_USAGE_STORAGE_KEY = 'bb_gemini_ocr_usage_v1';
 
 let tesseractModPromise = null;
 let activeWorker = null;
@@ -622,6 +623,69 @@ function normalizeAiExtractedItem(raw) {
   };
 }
 
+function recordGeminiUsage(model, usageMetadata) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const today = toLocalDateKey(Date.now());
+    let store = null;
+    try {
+      store = JSON.parse(localStorage.getItem(GEMINI_USAGE_STORAGE_KEY) || 'null');
+    } catch (_) {}
+
+    if (!store || store.date !== today) {
+      store = { date: today, totalCalls: 0, inputTokens: 0, outputTokens: 0, byModel: {} };
+    }
+
+    const inTok = Number(usageMetadata && usageMetadata.promptTokenCount) || 0;
+    const outTok = Number(usageMetadata && usageMetadata.candidatesTokenCount) || 0;
+
+    store.totalCalls += 1;
+    store.inputTokens += inTok;
+    store.outputTokens += outTok;
+    store.byModel[model] = (store.byModel[model] || 0) + 1;
+
+    localStorage.setItem(GEMINI_USAGE_STORAGE_KEY, JSON.stringify(store));
+    return store;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function getGeminiDailyUsage() {
+  const today = toLocalDateKey(Date.now());
+  const empty = { date: today, totalCalls: 0, inputTokens: 0, outputTokens: 0, byModel: {} };
+  try {
+    if (typeof localStorage === 'undefined') return empty;
+    const store = JSON.parse(localStorage.getItem(GEMINI_USAGE_STORAGE_KEY) || 'null');
+    return store && store.date === today ? store : empty;
+  } catch (_) {
+    return empty;
+  }
+}
+
+function extractJsonFromAiText(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch (_) {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    const firstBracket = cleaned.indexOf('[');
+    const lastBracket = cleaned.lastIndexOf(']');
+    if (firstBracket >= 0 && lastBracket > firstBracket) {
+      return JSON.parse(cleaned.slice(firstBracket, lastBracket + 1));
+    }
+    throw new Error('AI 回傳格式無法解析，請重試');
+  }
+}
+
 export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress) {
   const key = String(apiKey || '').trim();
   if (!key) {
@@ -645,6 +709,7 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress) {
 
   for (let mIdx = 0; mIdx < GEMINI_MODELS.length; mIdx += 1) {
     const model = GEMINI_MODELS[mIdx];
+    const hasNextModel = mIdx < GEMINI_MODELS.length - 1;
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
       encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
 
@@ -683,54 +748,79 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress) {
             errDetail = errJson.error.message;
           }
         } catch (_) {}
-        if (resp.status === 404 && mIdx < GEMINI_MODELS.length - 1) {
+
+        // API Key 無效或無權限時直接中止，唔使浪費時間試下一個模型
+        if (
+          resp.status === 401 ||
+          resp.status === 403 ||
+          (resp.status === 400 && /api[\s_-]*key|invalid.*key|permission/i.test(errDetail))
+        ) {
+          const authErr = new Error('Gemini API Key 無效或無權限（請檢查鎖匙有冇貼錯）');
+          authErr.fatal = true;
+          throw authErr;
+        }
+
+        // 429 爆額、404 搵唔到模型、503 繁忙或 400 模型參數不合：有後備模型就自動切換
+        if ((resp.status === 429 || resp.status === 404 || resp.status === 503 || resp.status === 400) && hasNextModel) {
+          report('主模型暫時額滿或未能回應，正在自動切換至備用 AI 模型重試…');
           lastErr = new Error(errDetail);
           continue;
         }
-        if (resp.status === 400 || resp.status === 403) {
-          throw new Error('Gemini API Key 無效或無權限（請檢查鎖匙有冇貼錯）');
-        }
+
         if (resp.status === 429) {
-          throw new Error('免費 AI 識圖次數暫時爆額，請隔一陣再試或改用內置免費識字');
+          throw new Error('今日免費 AI 識圖額度（主＋備用模型）已暫時用完，請隔一陣再試或改用內置免費識字');
         }
         throw new Error('AI 識圖服務回應異常：' + errDetail);
       }
 
       const data = await resp.json();
-      const textPart = data &&
+      const parts = data &&
         data.candidates &&
         data.candidates[0] &&
         data.candidates[0].content &&
-        data.candidates[0].content.parts &&
-        data.candidates[0].content.parts[0]
-        ? data.candidates[0].content.parts[0].text
-        : '';
+        Array.isArray(data.candidates[0].content.parts)
+        ? data.candidates[0].content.parts
+        : [];
+
+      // 避開 thinking 模型（如 Gemini 4 Hydrogen）回傳嘅思考過程區塊，只拎最後一段正式 JSON 輸出
+      const answerParts = parts.filter((p) => p && !p.thought && typeof p.text === 'string' && p.text.trim());
+      const answerPart = answerParts.length > 0 ? answerParts[answerParts.length - 1] : parts[0];
+      const textPart = answerPart && typeof answerPart.text === 'string' ? answerPart.text : '';
 
       if (!textPart) {
         throw new Error('AI 未能從圖片讀到尿片資料');
       }
 
-      const cleanedJson = String(textPart).replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-      const parsedObj = JSON.parse(cleanedJson);
+      const parsedObj = extractJsonFromAiText(textPart);
       const rawArr = Array.isArray(parsedObj)
         ? parsedObj
         : (parsedObj && Array.isArray(parsedObj.items) ? parsedObj.items : [parsedObj]);
       const items = rawArr.map(normalizeAiExtractedItem).filter(Boolean);
+
+      const dailyUsage = recordGeminiUsage(model, data.usageMetadata);
 
       return {
         engine: 'gemini',
         model,
         previewUrl: prepared.previewUrl,
         rawText: '',
-        items
+        items,
+        dailyUsage
       };
     } catch (err) {
+      if (err && err.fatal) {
+        throw err;
+      }
       if (err && err.name === 'AbortError') {
         lastErr = new Error('AI 識圖連線逾時，請檢查網絡或改用內置免費識字');
+        if (hasNextModel) {
+          report('主模型回應逾時，正在切換至備用 AI 模型…');
+          continue;
+        }
         break;
       }
       lastErr = err;
-      if (mIdx === GEMINI_MODELS.length - 1) break;
+      if (!hasNextModel) break;
     } finally {
       if (timer) clearTimeout(timer);
     }
