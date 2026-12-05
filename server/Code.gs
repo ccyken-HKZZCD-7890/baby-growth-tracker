@@ -21,7 +21,7 @@
 
 const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿放上公開 GitHub）
 
-const APP_BACKEND_VERSION = 'v1.3.1';
+const APP_BACKEND_VERSION = 'v1.4';
 const SHEET_RECORDS = 'Records';
 const SHEET_STATE = 'State';
 const SHEET_GROWTH = 'Growth';
@@ -35,7 +35,7 @@ function doGet(e) {
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,
-    message: 'BB成長記錄表 v1.3.1 雙雲端同步服務運作中 (請透過 App POST 同步)'
+    message: 'BB成長記錄表 v1.4 雙雲端同步服務運作中 (請透過 App POST 同步)'
   });
 }
 
@@ -104,13 +104,14 @@ function doPost(e) {
       writeRecordsMap_(recSheet, serverMap);
     }
 
-    // 3. Merge timers, custom types, handover note, babyProfile & bagChecklist (only write State sheet if changed!)
+    // 3. Merge timers, custom types, handover note, babyProfile, bagChecklist & diaperTracker (only write State sheet if changed!)
     const timerMergeRes = mergeTimers_(serverState.timers, body.timers);
     const mergedTimers = timerMergeRes.timers;
     const mergedCustom = mergeCustomTypes_(serverState.customTypes, body.customTypes);
     const mergedHandover = mergeHandover_(serverState.handover, body.handover);
     const mergedBabyProfile = mergeTimestampedObj_(serverState.babyProfile, body.babyProfile);
     const mergedBagChecklist = mergeTimestampedObj_(serverState.bagChecklist, body.bagChecklist);
+    const mergedDiaperTracker = mergeDiaperTracker_(serverState.diaperTracker, body.diaperTracker);
 
     const nextState = {
       timers: mergedTimers,
@@ -118,7 +119,8 @@ function doPost(e) {
       handover: mergedHandover,
       purgeMeta: purgeMeta,
       babyProfile: mergedBabyProfile,
-      bagChecklist: mergedBagChecklist
+      bagChecklist: mergedBagChecklist,
+      diaperTracker: mergedDiaperTracker
     };
 
     if (!isStateEqual_(serverState, nextState)) {
@@ -153,6 +155,7 @@ function doPost(e) {
         handover: mergedHandover,
         babyProfile: mergedBabyProfile,
         bagChecklist: mergedBagChecklist,
+        diaperTracker: mergedDiaperTracker,
         purgeMeta: purgeMeta,
         conflictWarning: timerMergeRes.conflictWarning || ''
       });
@@ -172,6 +175,7 @@ function doPost(e) {
       handover: mergedHandover,
       babyProfile: mergedBabyProfile,
       bagChecklist: mergedBagChecklist,
+      diaperTracker: mergedDiaperTracker,
       purgeMeta: purgeMeta,
       conflictWarning: timerMergeRes.conflictWarning || ''
     });
@@ -547,13 +551,15 @@ function handleArchivePurge_(body) {
     cutoffMs: cutoffMs,
     by: String(body.deviceName || '未命名裝置').slice(0, 24)
   };
+  var mergedDiaperOnPurge = mergeDiaperTracker_(serverState.diaperTracker, body.diaperTracker);
   writeState_(stateSheet, {
     timers: serverState.timers || {},
     customTypes: serverState.customTypes || [],
     handover: serverState.handover || { text: '', author: '', done: false, updatedAt: 0 },
     purgeMeta: newPurgeMeta,
     babyProfile: serverState.babyProfile || { birthDate: '', sex: 'boy', updatedAt: 0 },
-    bagChecklist: serverState.bagChecklist || null
+    bagChecklist: serverState.bagChecklist || null,
+    diaperTracker: mergedDiaperOnPurge
   });
 
   var keptList = Object.keys(keptMap).map(function (k) { return keptMap[k]; });
@@ -562,6 +568,7 @@ function handleArchivePurge_(body) {
     version: APP_BACKEND_VERSION,
     serverTime: now,
     records: keptList,
+    diaperTracker: mergedDiaperOnPurge,
     purgeMeta: newPurgeMeta,
     removedOldCount: removedOld,
     removedDeletedCount: removedDeleted,
@@ -832,7 +839,8 @@ function readState_(sheet) {
     handover: { text: '', author: '', done: false, updatedAt: 0 },
     purgeMeta: { purgedAt: 0, cutoffMs: 0 },
     babyProfile: { birthDate: '', sex: 'boy', updatedAt: 0 },
-    bagChecklist: null
+    bagChecklist: null,
+    diaperTracker: null
   };
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return result;
@@ -845,6 +853,7 @@ function readState_(sheet) {
       if (vals[i][0] === 'purgeMeta' && vals[i][1]) result.purgeMeta = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'babyProfile' && vals[i][1]) result.babyProfile = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'bagChecklist' && vals[i][1]) result.bagChecklist = JSON.parse(vals[i][1]);
+      if (vals[i][0] === 'diaperTracker' && vals[i][1]) result.diaperTracker = JSON.parse(vals[i][1]);
     } catch (_) {}
   }
   return result;
@@ -857,7 +866,8 @@ function serializeStateRows_(state) {
     ['handover', JSON.stringify((state && state.handover) || { text: '', author: '', done: false, updatedAt: 0 })],
     ['purgeMeta', JSON.stringify((state && state.purgeMeta) || { purgedAt: 0, cutoffMs: 0 })],
     ['babyProfile', JSON.stringify((state && state.babyProfile) || { birthDate: '', sex: 'boy', updatedAt: 0 })],
-    ['bagChecklist', JSON.stringify((state && state.bagChecklist) || null)]
+    ['bagChecklist', JSON.stringify((state && state.bagChecklist) || null)],
+    ['diaperTracker', JSON.stringify((state && state.diaperTracker) || null)]
   ];
 }
 
@@ -929,6 +939,29 @@ function mergeCustomTypes_(serverList, clientList) {
     }
   }
   return Object.keys(map).map(function (k) { return map[k]; });
+}
+
+function mergeDiaperTracker_(serverObj, clientObj) {
+  var sOk = serverObj && typeof serverObj === 'object';
+  var cOk = clientObj && typeof clientObj === 'object';
+  if (!sOk && !cOk) return null;
+  if (!sOk) return clientObj;
+  if (!cOk) return serverObj;
+
+  var prices = mergeCustomTypes_(serverObj.prices, clientObj.prices);
+  var stocks = mergeCustomTypes_(serverObj.stocks, clientObj.stocks);
+  var sUpd = Number(serverObj.updatedAt) || 0;
+  var cUpd = Number(clientObj.updatedAt) || 0;
+  var useClientTop = cUpd > sUpd;
+
+  return {
+    version: 1,
+    autoDeduct: useClientTop ? clientObj.autoDeduct !== false : serverObj.autoDeduct !== false,
+    activeStockId: useClientTop ? String(clientObj.activeStockId || '') : String(serverObj.activeStockId || clientObj.activeStockId || ''),
+    updatedAt: Math.max(sUpd, cUpd),
+    prices: prices,
+    stocks: stocks
+  };
 }
 
 function jsonOut(obj) {

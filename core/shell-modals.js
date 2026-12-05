@@ -988,7 +988,7 @@ export function createShellModals({
     ui.btnCloudRestoreNow?.addEventListener('click', async () => {
       const yes = await modals.openConfirm({
         title: '從 Google Drive 雲端快照還原？',
-        desc: '系統會讀取「BB成長記錄_雲端資料庫/backup-latest.json」，無損合併並復原誤刪記錄、成長檔案、BB 出生資料及媽媽袋清單（本機較新嘅記錄亦會保留）。確定繼續？',
+        desc: '系統會讀取「BB成長記錄_雲端資料庫/backup-latest.json」，無損合併並復原誤刪記錄、成長檔案、BB 出生資料、媽媽袋清單及尿片格價存貨（本機較新嘅資料亦會保留）。確定繼續？',
         okText: '開始還原',
         cancelText: '取消',
         danger: false
@@ -1105,6 +1105,7 @@ export function createShellModals({
           handover: st.handover,
           babyProfile: st.babyProfile,
           bagChecklist: st.bagChecklist,
+          diaperTracker: st.diaperTracker,
           deviceName: cfg.deviceName || '本機匯出'
         });
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });

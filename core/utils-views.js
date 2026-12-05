@@ -45,6 +45,10 @@ import {
   createIdleTimer,
   getTimerElapsedMs
 } from './utils-domain.js';
+import {
+  normalizeDiaperTracker,
+  restoreDiaperTrackerFromBackup
+} from './utils-diaper.js';
 
 // Per-record cached interval splits (auto GC'd when record objects are replaced)
 const intervalSplitCache = new WeakMap();
@@ -697,6 +701,7 @@ export function buildFullBackupPayload({
   handover = null,
   babyProfile = null,
   bagChecklist = null,
+  diaperTracker = null,
   deviceName = ''
 } = {}) {
   const activeRecords = getActiveRecords((Array.isArray(records) ? records : []).map(normalizeRecord).filter(Boolean));
@@ -704,6 +709,7 @@ export function buildFullBackupPayload({
     .map(normalizeGrowthItem)
     .filter((g) => g && !g.deletedAt);
   const now = Date.now();
+  const cleanDiaper = normalizeDiaperTracker(diaperTracker);
 
   return {
     version: APP_VERSION,
@@ -718,7 +724,12 @@ export function buildFullBackupPayload({
       customTypes: (Array.isArray(customTypes) ? customTypes : []).map(normalizeCustomType).filter(Boolean),
       handover: normalizeHandover(handover),
       babyProfile: normalizeBabyProfile(babyProfile),
-      bagChecklist: normalizeBagChecklist(bagChecklist)
+      bagChecklist: normalizeBagChecklist(bagChecklist),
+      diaperTracker: {
+        ...cleanDiaper,
+        prices: cleanDiaper.prices.filter((p) => p && !p.deletedAt),
+        stocks: cleanDiaper.stocks.filter((s) => s && !s.deletedAt)
+      }
     }
   };
 }
@@ -805,6 +816,7 @@ export function parseAndMergeBackupSnapshot(current, rawSnapshot, nowMs) {
   const mergedHandover = mergeHandover(cur.handover, snapState.handover);
   const mergedBabyProfile = mergeBabyProfile(cur.babyProfile, snapState.babyProfile);
   const mergedBagChecklist = mergeBagChecklist(cur.bagChecklist, snapState.bagChecklist);
+  const mergedDiaperTracker = restoreDiaperTrackerFromBackup(cur.diaperTracker, snapState.diaperTracker, now);
 
   return {
     valid: true,
@@ -816,7 +828,8 @@ export function parseAndMergeBackupSnapshot(current, rawSnapshot, nowMs) {
     customTypes: mergedCustom,
     handover: mergedHandover,
     babyProfile: mergedBabyProfile,
-    bagChecklist: mergedBagChecklist
+    bagChecklist: mergedBagChecklist,
+    diaperTracker: mergedDiaperTracker
   };
 }
 

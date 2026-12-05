@@ -11,6 +11,8 @@ import {
   mergeHandover,
   mergeBabyProfile,
   mergeBagChecklist,
+  mergeDiaperTracker,
+  advanceDiaperStockCheckpoint,
   parseAndMergeBackupSnapshot,
   applyRemotePurgeMeta,
   pruneRecordsForArchive,
@@ -331,7 +333,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           customTypes: snapshot.customTypes,
           handover: snapshot.handover || createEmptyHandover(0),
           babyProfile: snapshot.babyProfile || null,
-          bagChecklist: snapshot.bagChecklist || null
+          bagChecklist: snapshot.bagChecklist || null,
+          diaperTracker: snapshot.diaperTracker || null
         };
         if (canUseIncremental) {
           reqPayload.knownRecordCount = knownServerRecordCount;
@@ -380,6 +383,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
         const mergedBabyProfile = mergeBabyProfile(latestLocal.babyProfile, data.babyProfile || null);
         const mergedBagChecklist = mergeBagChecklist(latestLocal.bagChecklist, data.bagChecklist || null);
+        const mergedDiaperTracker = mergeDiaperTracker(latestLocal.diaperTracker, data.diaperTracker || null);
 
         let mergedGrowth = latestLocal.growth || [];
         let growthSynced = false;
@@ -409,6 +413,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         await db.saveHandover(mergedHandover);
         await db.saveBabyProfile(mergedBabyProfile);
         await db.saveBagChecklist(mergedBagChecklist);
+        await db.saveDiaperTracker(mergedDiaperTracker);
 
         cachedConfig.lastSyncAt = Date.now();
         cachedConfig.dirty = localMutatedDuringFlight || reconciled.clearedKinds.length > 0;
@@ -427,6 +432,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
             handover: mergedHandover,
             babyProfile: mergedBabyProfile,
             bagChecklist: mergedBagChecklist,
+            diaperTracker: mergedDiaperTracker,
             added: mergedRecs.added,
             updated: mergedRecs.updated,
             conflictWarning,
@@ -577,19 +583,32 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
 
     try {
+      const cp = advanceDiaperStockCheckpoint(
+        localSnapshot.diaperTracker,
+        localSnapshot.records,
+        cutoffMs,
+        Date.now()
+      );
+      if (cp.changed) {
+        await db.saveDiaperTracker(cp.tracker);
+      }
+
       const res = await postGas({
         action: 'archivePurge',
         cutoffMs,
         saveToDrive: true,
         deviceName: cachedConfig.deviceName || '未命名裝置',
-        records: localSnapshot.records
+        records: localSnapshot.records,
+        diaperTracker: cp.tracker
       }, 25000);
 
       const serverKept = Array.isArray(res.records)
         ? res.records
         : pruneRecordsForArchive(localSnapshot.records, cutoffMs).kept;
+      const mergedDiaperAfterPurge = mergeDiaperTracker(cp.tracker, res.diaperTracker || null);
 
       await db.replaceAllRecords(serverKept);
+      await db.saveDiaperTracker(mergedDiaperAfterPurge);
       await db.clearArchiveCache();
 
       if (res.purgeMeta && res.purgeMeta.purgedAt) {
@@ -612,6 +631,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           handover: localSnapshot.handover,
           babyProfile: localSnapshot.babyProfile,
           bagChecklist: localSnapshot.bagChecklist,
+          diaperTracker: mergedDiaperAfterPurge,
           added: 0,
           updated: 0,
           conflictWarning: '',
@@ -684,6 +704,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       await db.saveHandover(merged.handover);
       await db.saveBabyProfile(merged.babyProfile);
       await db.saveBagChecklist(merged.bagChecklist);
+      await db.saveDiaperTracker(merged.diaperTracker);
 
       cachedConfig.dirty = true;
       cachedConfig.growthDirty = true;
@@ -700,6 +721,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           handover: merged.handover,
           babyProfile: merged.babyProfile,
           bagChecklist: merged.bagChecklist,
+          diaperTracker: merged.diaperTracker,
           added: merged.restoredRecords,
           updated: 0,
           conflictWarning: '',

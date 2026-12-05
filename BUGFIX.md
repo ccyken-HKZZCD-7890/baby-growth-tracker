@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
-> **用途**：記錄專案由 `v0.5` 到 `v1.3.1` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-04（對應版本 **`v1.3.1`**／快取 **`baby-tracker-shell-v1.3.1b`**）
+> **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
+> **最新更新日期**：2026-12-05（對應版本 **`v1.4`**／快取 **`baby-tracker-shell-v1.4`**）
 
 ---
 
@@ -26,7 +26,7 @@
 
 ## 4. Service Worker 舊快取導致新舊檔案混載（v0.5 → v0.6 已修復，v1.3 擴充預快取）
 
-* **修復方法**：`sw.js` 採用 **Network-First（有網優先下載最新檔案，斷網自動回退離線快取）**；每次更新必須遞增 `CACHE_NAME`（現為 `baby-tracker-shell-v1.3c`）並預快取全部 `core/` 與 `modules/` 檔案（含 `mod-growth-chart.js` 與 `mod-bag.js`）。
+* **修復方法**：`sw.js` 採用 **Network-First（有網優先下載最新檔案，斷網自動回退離線快取）**；每次更新必須遞增 `CACHE_NAME`（現為 `baby-tracker-shell-v1.4`）並預快取全部 `core/` 與 `modules/` 檔案（含 `mod-growth-chart.js`、`mod-bag.js` 與 `mod-diaper.js`）。
 
 ## 5. 編輯換片彈窗自動彈出縮圖＋多層彈窗誤關底層視窗（v0.8 已修復，v1.2.1 再強化）
 
@@ -110,4 +110,12 @@
   2. **疫苗連動記錄往返編輯疊加 `'48H反應：'`＋單邊刪除不同步**：新增 `applyLinkedRecordEditToGrowth()` 與 `applyLinkedRecordDeleteToGrowth()`（連 8 秒復原支援），確保成長檔案與時間線／過往清單雙向完全一致。
   3. **弱網「假連網」卡白屏＋工具大堂播放時高頻重建 DOM**：`sw.js` 加入 3.5 秒 `AbortController` 逾時快退離線快取；`mod-more.js` 改為局部更新文字節點防吞掣；換片相片改為 `URL.createObjectURL` 單次壓縮直存。
   4. **覆診列印隱藏時間線事件**：將 `mod-timeline.js` 全部 inline style 抽回 `styles.css`，並於 `@media print` 豁免 `.tl-event-btn` 與 `.tl-sleep-cont-btn`，確保列印 24H 時間線完整呈現全日記錄。
-  5. **防升級瞬間「新 JS ＋ 舊 CSS」混載（Version Skew）＋ 未設出生日曲線置中**：`index.html` 與動態 `import()` 統一加上 `?v=1.3.1` 參數，配合 `sw.js` 安裝時 `new Request(url, { cache: 'reload' })` 繞過舊 HTTP 快取；同時修正 `mod-growth-chart.js` 未設出生日時只按實測數據置中計算 Y 軸範圍，防止單一數據點跌出可視範圍。
+  5. **防升級瞬間「新 JS ＋ 舊 CSS」混載（Version Skew）＋ 未設出生日曲線置中**：`index.html` 與動態 `import()` 統一加上 `?v=` 版本參數，配合 `sw.js` 安裝時 `new Request(url, { cache: 'reload' })` 繞過舊 HTTP 快取；同時修正 `mod-growth-chart.js` 未設出生日時只按實測數據置中計算 Y 軸範圍，防止單一數據點跌出可視範圍。
+
+## 19. 尿片存貨雙機離線同時換片撞數、改備註誤扣與 60 日封存跳數預防（v1.4 架構內建防禦）
+
+* **潛在風險**：若存貨直接以 `pieces = pieces - 1` 儲數，兩部電話離線各記一次換片再同步時會互相覆蓋漏扣 1 片；修改舊換片相片／備註亦會誤扣多次；而以時間戳對數時若執行 60 日舊記錄封存清理，舊換片被移走會令剩餘片數無故彈高。
+* **根治方案（`core/utils-diaper.js`＋`core/sync.js`）**：
+  1. 採用 **`basePieces`（基準片數）＋`baseAnchorMs`（基準時間戳）** 即時計算剩餘片數：無論幾多部電話離線記換片、改備註、刪記錄或按 8 秒復原，對數結果永遠 100% 一致且零重覆扣。
+  2. `mergeDiaperTracker` 對格價清單同存貨清單採取 **逐項 ID 獨立合併**，A 機入格價與 B 機改存貨互不覆蓋。
+  3. 於執行 60 日雲端封存（`archiveToDriveAndPurge`）前自動呼叫 `advanceDiaperStockCheckpoint()`，先將封存線前已用片數結算寫入 `basePieces` 並推進基準時間，確保封存後片數分毫不差。

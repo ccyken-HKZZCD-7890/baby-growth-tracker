@@ -2498,6 +2498,11 @@ a:focus-visible {
   background: var(--diaper-soft);
 }
 
+.hub-card.is-warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
 .hub-card-left {
   display: flex;
   align-items: center;
@@ -3335,6 +3340,17 @@ a:focus-visible {
     max-width: 740px;
   }
 
+  .dp-size-kind-grid {
+    grid-template-columns: 1.15fr 1fr;
+  }
+
+  .dp-price-list,
+  .dp-stock-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
   .toast {
     bottom: 84px;
   }
@@ -3396,7 +3412,10 @@ a:focus-visible {
   }
 
   .modal-grid-2,
-  .archive-cutoff-3 {
+  .archive-cutoff-3,
+  .dp-ocr-btn-grid,
+  .dp-price-math-grid,
+  .dp-stock-quick-btns {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -3432,6 +3451,8 @@ a:focus-visible {
   .chart-card,
   .growth-stage-card,
   .gc-point-detail-card,
+  .dp-price-card,
+  .dp-stock-card,
   .mode-btn,
   .unified-date-wrap {
     border: 1px solid ButtonText;
@@ -3446,6 +3467,591 @@ a:focus-visible {
     color: GrayText;
     border-color: GrayText;
   }
+}
+
+/* ==================== v1.4 Diaper Price & Stock Warehouse Plugin ==================== */
+.dp-tabs-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dp-section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-ocr-dropzone {
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 2px dashed var(--diaper);
+  background: var(--diaper-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dp-ocr-dropzone.is-dragover {
+  border-color: var(--milk);
+  background: var(--milk-soft);
+}
+
+.dp-ocr-dropzone.is-busy {
+  opacity: 0.78;
+}
+
+.dp-ocr-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dp-ocr-main-btn {
+  min-height: 40px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 6px 6px;
+  white-space: nowrap;
+}
+
+.dp-ocr-tip {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.dp-ocr-progress {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--sleep-soft);
+  border: 1px solid var(--sleep);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.dp-ocr-error-box {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-ocr-filled-banner {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.dp-ocr-settings {
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+
+.dp-ocr-settings-summary {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.dp-ocr-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.dp-ocr-settings-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dp-ai-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.dp-key-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dp-key-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dp-ext-link {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--milk);
+  text-decoration: underline;
+}
+
+.dp-batch-box {
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--ok-soft);
+  border: 1.5px solid var(--ok);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dp-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dp-batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.dp-batch-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.dp-batch-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.dp-live-unit-badge {
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.dp-live-unit-badge.is-ready {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+  color: var(--ok);
+  font-size: 0.84rem;
+}
+
+.dp-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dp-sub-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.dp-size-kind-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.dp-size-pills {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.dp-size-btn {
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 900;
+  padding: 2px 4px;
+}
+
+.dp-size-btn[aria-pressed="true"] {
+  background: var(--diaper);
+  border-color: var(--diaper);
+  color: var(--on-accent);
+}
+
+.dp-price-math-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dp-form-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.dp-btn-buy-save {
+  border-color: var(--diaper);
+  color: var(--diaper);
+  background: var(--diaper-soft);
+  font-weight: 900;
+}
+
+.dp-filter-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dp-sort-select {
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.dp-price-list,
+.dp-stock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-price-card,
+.dp-stock-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 10px 11px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-price-card.is-best,
+.dp-stock-card.is-active {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.dp-stock-card.is-low {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.dp-price-main,
+.dp-stock-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dp-price-info,
+.dp-stock-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dp-badges-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.dp-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.dp-tag-best {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--on-accent);
+}
+
+.dp-tag-brandlow {
+  background: var(--milk-soft);
+  border-color: var(--milk);
+  color: var(--milk);
+}
+
+.dp-tag-size {
+  background: var(--diaper-soft);
+  border-color: var(--diaper);
+  color: var(--diaper);
+}
+
+.dp-tag-store {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.dp-tag-warn {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--on-accent);
+}
+
+.dp-price-title {
+  font-size: 0.94rem;
+  font-weight: 900;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.dp-price-pack {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.dp-price-promo {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--ok);
+}
+
+.dp-price-date {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.dp-price-unit-box {
+  flex-shrink: 0;
+  min-width: 74px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.dp-unit-big {
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--milk);
+  line-height: 1.15;
+}
+
+.dp-price-card.is-best .dp-unit-big {
+  color: var(--ok);
+}
+
+.dp-unit-per {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.dp-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.dp-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.dp-stock-hero {
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  background: var(--diaper-soft);
+  border: 1.5px solid var(--diaper);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dp-stock-hero.is-low {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+
+.dp-stock-hero.is-empty {
+  background: var(--surface-alt);
+  border-color: var(--border);
+}
+
+.dp-stock-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-stock-hero-brand {
+  font-size: 0.96rem;
+  font-weight: 900;
+}
+
+.dp-stock-hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dp-hero-metric {
+  padding: 8px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dp-hero-big {
+  font-size: 1.16rem;
+  font-weight: 900;
+  color: var(--diaper);
+}
+
+.dp-stock-hero.is-low .dp-hero-big {
+  color: var(--warn);
+}
+
+.dp-hero-metric small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.dp-autodeduct-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.dp-autodeduct-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dp-autodeduct-text strong {
+  font-size: 0.84rem;
+}
+
+.dp-autodeduct-text small {
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.dp-stock-quick-btns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.dp-adj-btn {
+  min-height: 36px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 4px 4px;
+  white-space: nowrap;
+}
+
+.dp-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dp-qty-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+}
+
+.dp-step-btn {
+  width: 44px;
+  min-height: 40px;
+  font-size: 1.2rem;
+  font-weight: 900;
+}
+
+.dp-step-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.dp-buy-preview-num {
+  font-size: 1rem;
+  color: var(--ok);
+  font-weight: 900;
 }
 
 /* ==================== Clinic / MCHC Print Support ==================== */
@@ -3472,6 +4078,11 @@ a:focus-visible {
   .header-actions,
   .record-actions,
   .growth-item-actions,
+  .dp-ocr-card,
+  .dp-form-card,
+  .dp-card-actions,
+  .dp-stock-quick-btns,
+  .dp-add-stock-details,
   .modal-backdrop,
   .wn-blackout-overlay,
   .toast,
@@ -3496,6 +4107,8 @@ a:focus-visible {
   .chart-card,
   .growth-stage-card,
   .gc-point-detail-card,
+  .dp-price-card,
+  .dp-stock-card,
   .day-group {
     break-inside: avoid;
     box-shadow: none;

@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.3.1';
-export const CORE_BUILD = 'v1.3.1';
+export const APP_VERSION = 'v1.4';
+export const CORE_BUILD = 'v1.4';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -106,7 +106,12 @@ export const LIMITS = Object.freeze({
   audioMaxRecordSec: 15,
   inviteMaxCodeLen: 1024,
   inviteMaxUrlLen: 300,
-  inviteMaxSecretLen: 64
+  inviteMaxSecretLen: 64,
+  maxDiaperPrice: 99999,
+  maxDiaperPieces: 9999,
+  maxDiaperPacks: 99,
+  maxDiaperStockPieces: 99999,
+  maxDiaperUrlLen: 500
 });
 
 // Backward-compatible named limit constants

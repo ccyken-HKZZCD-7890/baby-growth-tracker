@@ -1,13 +1,14 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
-   共 41 組單元測試：涵蓋核心驗證、跨午夜拆段、雙機計時防重覆、統一 IndexedDB、
-   成長雙向連動、安全白名單、CSV/邀請碼防護及 v1.3 WHO 生長百分位與精確月齡換算
+   BB成長記錄表 v1.4 — tests/tests.js（原生 ES Module 瀏覽器自動化測試套件）
+   共 51 組單元測試：涵蓋核心驗證、跨午夜拆段、雙機計時防重覆、統一 IndexedDB、
+   成長雙向連動、安全白名單、WHO 生長百分位，以及 v1.4 尿片格價、Cap 圖解析與防撞數存貨倉
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
 import { createUnifiedDB } from '../core/db.js';
 import { createPhotoManager } from '../core/photo.js';
 import { makeSeamlessAudioBuffer } from '../core/whitenoise-engine.js';
+import { parseDiaperOcrText } from '../core/diaper-ocr.js';
 import {
   buildSessionRecordId,
   findCompletedSessionRecord,
@@ -37,9 +38,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.3.1 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.3.1');
-  assertEqual(Utils.CORE_BUILD, 'v1.3.1');
+test('01. 版本號必須正確為 v1.4 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.4');
+  assertEqual(Utils.CORE_BUILD, 'v1.4');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1004,6 +1005,270 @@ test('45. v1.3.1 IndexedDB deleteStateValue 實體移除孤兒鍵與單次相片
   const loadedPh = await photoMgr.loadPhotoDataUrl(savedPh.photoId);
   assertEqual(loadedPh.ok, true);
   assertEqual(loadedPh.dataUrl, 'data:image/jpeg;base64,QUFBQQ==');
+
+  if (typeof indexedDB !== 'undefined') {
+    try { indexedDB.deleteDatabase(testDbName); } catch (_) {}
+  }
+});
+
+/* ==================== 9. v1.4 Diaper Price Comparison, OCR Parser & Stock Warehouse ==================== */
+
+test('46. v1.4 尿片單價計算、同碼最抵／此牌最平排名及危險購物連結攔截', () => {
+  const c1 = Utils.validateDiaperPriceInput({
+    brand: 'Merries 花王',
+    series: '日本版',
+    size: 'M',
+    diaperKind: 'tape',
+    totalPrice: '369',
+    piecesPerPack: '64',
+    packCount: '3',
+    sourceName: 'HKTVmall',
+    sourceUrl: 'https://www.hktvmall.com/p/H0888001'
+  });
+  assertEqual(c1.valid, true);
+  assertEqual(c1.value.totalPieces, 192);
+  assertEqual(c1.value.unitPrice, 1.922);
+
+  const c2 = Utils.validateDiaperPriceInput({
+    brand: 'Pampers 幫寶適',
+    series: '一級幫',
+    size: 'M',
+    diaperKind: 'tape',
+    totalPrice: '145',
+    piecesPerPack: '60',
+    packCount: '1',
+    sourceName: '萬寧'
+  });
+  const c3 = Utils.validateDiaperPriceInput({
+    brand: 'Pampers 幫寶適',
+    series: '一級幫',
+    size: 'M',
+    diaperKind: 'tape',
+    totalPrice: '264',
+    piecesPerPack: '60',
+    packCount: '2',
+    sourceName: '藥房'
+  });
+
+  const ranked = Utils.rankDiaperPrices([c2.value, c1.value, c3.value], { size: 'M', diaperKind: 'tape' });
+  assertEqual(ranked.length, 3);
+  assertEqual(ranked[0].sourceName, 'HKTVmall', '最平 $1.92/片 應排第一');
+  assertEqual(ranked[0].isBestInSize, true);
+  assertEqual(ranked[1].sourceName, '藥房', '$2.20/片 應排第二且標示為 Pampers 同牌最平');
+  assertEqual(ranked[1].isBrandHistoricalLow, true);
+
+  assertEqual(Utils.sanitizeExternalHttpUrl('javascript:alert(1)'), '');
+  assertEqual(Utils.validateDiaperPriceInput({
+    brand: 'Merries 花王',
+    size: 'M',
+    totalPrice: '120',
+    piecesPerPack: '64',
+    sourceUrl: 'javascript:evil()'
+  }).valid, false);
+});
+
+test('47. v1.4 香港尿片 Cap 圖文字解析器：支援 M64x3包、拉拉褲、折實價優先與免運門檻過濾', () => {
+  const sampleA = [
+    'HKTVmall 超級市場',
+    'Merries 花王 日本版 嬰兒紙尿片 M64 x 3包 原箱優惠',
+    '買滿 $500 免運費 | 原價 $450.00 | 折實價 HK$369.00'
+  ].join('\n');
+  const parsedA = parseDiaperOcrText(sampleA);
+  assertEqual(parsedA.brand, 'Merries 花王');
+  assertEqual(parsedA.series, '日本版');
+  assertEqual(parsedA.diaperKind, 'tape');
+  assertEqual(parsedA.size, 'M');
+  assertEqual(parsedA.piecesPerPack, 64);
+  assertEqual(parsedA.packCount, 3);
+  assertEqual(parsedA.totalPieces, 192);
+  assertEqual(parsedA.totalPrice, 369);
+  assertEqual(parsedA.sourceName, 'HKTVmall');
+
+  const sampleB = '萬寧 Mannings 獨家：Pampers 幫寶適 一級幫拉拉褲 L碼 44片 會員價 $139 原價 $179';
+  const parsedB = parseDiaperOcrText(sampleB);
+  assertEqual(parsedB.brand, 'Pampers 幫寶適');
+  assertEqual(parsedB.series, '一級幫');
+  assertEqual(parsedB.diaperKind, 'pant');
+  assertEqual(parsedB.size, 'L');
+  assertEqual(parsedB.piecesPerPack, 44);
+  assertEqual(parsedB.totalPrice, 139);
+  assertEqual(parsedB.sourceName, '萬寧');
+});
+
+test('48. v1.4 存貨 Baseline Anchor 自動扣減：新換片 -1、改備註零誤扣、刪記錄 +1、補錄舊片不誤扣', () => {
+  const anchor = new Date(2026, 11, 5, 10, 0, 0).getTime();
+  let tracker = Utils.normalizeDiaperTracker({
+    autoDeduct: true,
+    activeStockId: 'ds_m1',
+    updatedAt: anchor,
+    stocks: [{
+      id: 'ds_m1',
+      brand: 'Merries 花王',
+      size: 'M',
+      diaperKind: 'tape',
+      piecesPerPack: 64,
+      basePieces: 100,
+      baseAnchorMs: anchor,
+      updatedAt: anchor
+    }]
+  });
+
+  // 1. Backdated diaper BEFORE anchor -> should NOT deduct
+  const oldDiaper = Utils.normalizeRecord({
+    id: 'dp_old',
+    category: 'diaper',
+    diaperType: 'wet',
+    timestamp: anchor - 3600000
+  });
+  // 2. Two new diapers AFTER anchor -> should deduct 2
+  const newD1 = Utils.normalizeRecord({
+    id: 'dp_n1',
+    category: 'diaper',
+    diaperType: 'wet',
+    timestamp: anchor + 1800000
+  });
+  const newD2 = Utils.normalizeRecord({
+    id: 'dp_n2',
+    category: 'diaper',
+    diaperType: 'dirty',
+    timestamp: anchor + 5400000
+  });
+
+  let snap = Utils.computeDiaperStockStatus(tracker, [oldDiaper, newD1, newD2], anchor + 7200000);
+  assertEqual(snap.activeItem.remainingPieces, 98, '基準後 2 次換片應剩 98 片，舊補錄不扣數');
+
+  // 3. Editing note on newD1 keeps same record count -> still 98!
+  const editedD1 = Utils.normalizeRecord({ ...newD1, note: '已搽護臀膏', updatedAt: anchor + 8000000 });
+  snap = Utils.computeDiaperStockStatus(tracker, [oldDiaper, editedD1, newD2], anchor + 8000000);
+  assertEqual(snap.activeItem.remainingPieces, 98, '修改換片備註絕不可重覆扣片');
+
+  // 4. Soft-deleting newD2 restores 1 piece -> 99!
+  const afterDel = Utils.softDeleteRecord([oldDiaper, editedD1, newD2], 'dp_n2', anchor + 9000000).records;
+  snap = Utils.computeDiaperStockStatus(tracker, afterDel, anchor + 9000000);
+  assertEqual(snap.activeItem.remainingPieces, 99, '刪除換片記錄應自動加返 1 片');
+
+  // 5. Restoring (8s Undo) deducts again -> 98!
+  const afterUndo = Utils.restoreSoftDeletedRecord(afterDel, 'dp_n2', anchor + 9005000);
+  snap = Utils.computeDiaperStockStatus(tracker, afterUndo, anchor + 9005000);
+  assertEqual(snap.activeItem.remainingPieces, 98, '復原換片記錄應同步扣返 1 片');
+});
+
+test('49. v1.4 雙裝置併發 mergeDiaperTracker 逐項合併零覆蓋與舊後端兼容', () => {
+  const phoneA = Utils.normalizeDiaperTracker({
+    autoDeduct: true,
+    activeStockId: 'ds_1',
+    updatedAt: 1000,
+    prices: [{ id: 'p_a', brand: 'Merries 花王', size: 'M', totalPrice: 125, piecesPerPack: 64, packCount: 1, updatedAt: 2000 }],
+    stocks: [{ id: 'ds_1', brand: 'Merries 花王', size: 'M', piecesPerPack: 64, basePieces: 64, baseAnchorMs: 1000, updatedAt: 1000 }]
+  });
+
+  const phoneB = Utils.normalizeDiaperTracker({
+    autoDeduct: true,
+    activeStockId: 'ds_1',
+    updatedAt: 2500,
+    prices: [{ id: 'p_b', brand: 'Huggies 好奇', size: 'M', totalPrice: 118, piecesPerPack: 60, packCount: 1, updatedAt: 2500 }],
+    stocks: [{ id: 'ds_1', brand: 'Merries 花王', size: 'M', piecesPerPack: 64, basePieces: 128, baseAnchorMs: 2500, updatedAt: 2500 }]
+  });
+
+  const merged = Utils.mergeDiaperTracker(phoneA, phoneB);
+  assertEqual(merged.prices.length, 2, '兩部電話各自新增嘅格價必須同時保留');
+  assertEqual(merged.stocks[0].basePieces, 128, '較新調整嘅存貨片數應勝出');
+
+  // Old backend returning null must NOT wipe local tracker
+  const safeWithOldGas = Utils.mergeDiaperTracker(merged, null);
+  assertEqual(safeWithOldGas.prices.length, 2);
+  assertEqual(safeWithOldGas.stocks[0].basePieces, 128);
+});
+
+test('50. v1.4 60 日雲端封存基準點結算防跳數與一鍵「買入加存貨」合併', () => {
+  const t0 = 1000000;
+  const cutoff = 5000000;
+  const now = 9000000;
+
+  let tracker = Utils.normalizeDiaperTracker({
+    autoDeduct: true,
+    activeStockId: 'ds_active',
+    updatedAt: t0,
+    stocks: [{
+      id: 'ds_active',
+      brand: 'Moony',
+      size: 'S',
+      diaperKind: 'tape',
+      piecesPerPack: 80,
+      basePieces: 160,
+      baseAnchorMs: t0,
+      updatedAt: t0
+    }]
+  });
+
+  const recs = [
+    Utils.normalizeRecord({ id: 'old_1', category: 'diaper', diaperType: 'wet', timestamp: 2000000 }),
+    Utils.normalizeRecord({ id: 'old_2', category: 'diaper', diaperType: 'dirty', timestamp: 3000000 }),
+    Utils.normalizeRecord({ id: 'recent_1', category: 'diaper', diaperType: 'wet', timestamp: 6000000 })
+  ];
+
+  assertEqual(Utils.computeDiaperStockStatus(tracker, recs, now).activeItem.remainingPieces, 157);
+
+  // Advance checkpoint before purging records < cutoff
+  const cp = Utils.advanceDiaperStockCheckpoint(tracker, recs, cutoff, now);
+  assertEqual(cp.changed, true);
+  const keptAfterPurge = recs.filter((r) => r.timestamp >= cutoff);
+  assertEqual(Utils.computeDiaperStockStatus(cp.tracker, keptAfterPurge, now).activeItem.remainingPieces, 157, '封存舊記錄後剩餘片數必須維持 157 不變');
+
+  // Buy 2 packs of Moony S via price item -> adds 160 -> 317!
+  const priceMoony = Utils.normalizeDiaperPriceItem({
+    brand: 'Moony',
+    size: 'S',
+    diaperKind: 'tape',
+    totalPrice: 120,
+    piecesPerPack: 80,
+    packCount: 1
+  });
+  const afterBuy = Utils.addStockFromPriceItem(cp.tracker, priceMoony, 2, keptAfterPurge, now + 1000, 'pack');
+  assertEqual(Utils.computeDiaperStockStatus(afterBuy.tracker, keptAfterPurge, now + 1000).activeItem.remainingPieces, 317);
+});
+
+test('51. v1.4 全庫 JSON 備份包含尿片格價存貨，且本機 AI 鎖匙獨立隔離不外洩', async () => {
+  const testDbName = 'baby-tracker-v14-' + Date.now();
+  const db = createUnifiedDB(testDbName);
+  await db.openDb();
+
+  await db.saveDiaperOcrConfig({ mode: 'gemini', geminiApiKey: 'AIzaSecretLocalOnlyKey' });
+  const ocrCfg = await db.getDiaperOcrConfig();
+  assertEqual(ocrCfg.mode, 'gemini');
+  assertEqual(ocrCfg.geminiApiKey, 'AIzaSecretLocalOnlyKey');
+
+  const dt = Utils.normalizeDiaperTracker({
+    autoDeduct: true,
+    activeStockId: 'ds_bk1',
+    updatedAt: 5000,
+    prices: [{ id: 'dp_bk1', brand: 'Goo.N 大王', size: 'L', diaperKind: 'pant', totalPrice: 115, piecesPerPack: 44, packCount: 1, updatedAt: 5000 }],
+    stocks: [{ id: 'ds_bk1', brand: 'Goo.N 大王', size: 'L', diaperKind: 'pant', piecesPerPack: 44, basePieces: 88, baseAnchorMs: 5000, updatedAt: 5000 }]
+  });
+
+  const backupPayload = Utils.buildFullBackupPayload({
+    records: [],
+    growth: [],
+    diaperTracker: dt,
+    deviceName: '測試機'
+  });
+  const backupJsonStr = JSON.stringify(backupPayload);
+  assert(!backupJsonStr.includes('AIzaSecretLocalOnlyKey'), '匯出之 JSON 備份絕不可包含本機 Gemini API Key');
+
+  // Simulate local soft-deleted price item being restored from backup
+  const localDeleted = Utils.normalizeDiaperTracker({
+    ...dt,
+    prices: [{ ...dt.prices[0], deletedAt: 6000, updatedAt: 6000 }]
+  });
+  const restored = Utils.parseAndMergeBackupSnapshot({
+    records: [],
+    growth: [],
+    diaperTracker: localDeleted
+  }, backupJsonStr, 7000);
+
+  assertEqual(restored.valid, true);
+  assertEqual(restored.diaperTracker.prices.filter((p) => !p.deletedAt).length, 1, '應從備份復原被誤刪嘅格價項目');
+  assertEqual(restored.diaperTracker.stocks[0].basePieces, 88);
 
   if (typeof indexedDB !== 'undefined') {
     try { indexedDB.deleteDatabase(testDbName); } catch (_) {}

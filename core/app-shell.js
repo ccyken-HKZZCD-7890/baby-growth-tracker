@@ -30,7 +30,8 @@ const MODULE_MAP = {
   'growth-chart': '../modules/mod-growth-chart.js',
   more: '../modules/mod-more.js',
   whitenoise: '../modules/mod-whitenoise.js',
-  bag: '../modules/mod-bag.js'
+  bag: '../modules/mod-bag.js',
+  diaper: '../modules/mod-diaper.js'
 };
 
 const { el, clearEl } = Utils;
@@ -67,6 +68,7 @@ function initAppShell() {
     handover: Utils.createEmptyHandover(0),
     babyProfile: Utils.normalizeBabyProfile(null),
     bagChecklist: Utils.normalizeBagChecklist(null),
+    diaperTracker: Utils.normalizeDiaperTracker(null),
     theme: 'light',
     activeTab: 'record',
     selectedDateKey: Utils.toLocalDateKey(Date.now())
@@ -452,6 +454,14 @@ function initAppShell() {
     return state.bagChecklist;
   }
 
+  async function updateDiaperTracker(nextTracker, msg, undoFn) {
+    state.diaperTracker = await db.saveDiaperTracker(nextTracker);
+    notifyActiveModule('diaper_tracker_updated');
+    if (msg) toast(msg, typeof undoFn === 'function' ? undoFn : undefined);
+    scheduleSync({ skipPhotos: true });
+    return state.diaperTracker;
+  }
+
   async function restoreFromBackupJson(rawSnapshot) {
     const merged = Utils.parseAndMergeBackupSnapshot({
       records: state.records,
@@ -459,7 +469,8 @@ function initAppShell() {
       customTypes: state.customTypes,
       handover: state.handover,
       babyProfile: state.babyProfile,
-      bagChecklist: state.bagChecklist
+      bagChecklist: state.bagChecklist,
+      diaperTracker: state.diaperTracker
     }, rawSnapshot, Date.now());
 
     if (!merged.valid) return merged;
@@ -470,6 +481,7 @@ function initAppShell() {
     state.handover = await db.saveHandover(merged.handover);
     state.babyProfile = await db.saveBabyProfile(merged.babyProfile);
     state.bagChecklist = await db.saveBagChecklist(merged.bagChecklist);
+    state.diaperTracker = await db.saveDiaperTracker(merged.diaperTracker);
     await ensureGrowthLinkedRecords();
 
     notifyActiveModule('backup_restored');
@@ -503,6 +515,7 @@ function initAppShell() {
       handover: state.handover,
       babyProfile: state.babyProfile,
       bagChecklist: state.bagChecklist,
+      diaperTracker: state.diaperTracker,
       activeTab: state.activeTab,
       selectedDateKey: state.selectedDateKey,
       theme: state.theme
@@ -519,6 +532,7 @@ function initAppShell() {
     updateCustomTypes,
     updateBabyProfile,
     updateBagChecklist,
+    updateDiaperTracker,
     restoreFromBackupJson,
     buildSessionRecordId,
     findCompletedSessionRecord,
@@ -542,7 +556,7 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    const navTabId = (tabId === 'whitenoise' || tabId === 'bag')
+    const navTabId = (tabId === 'whitenoise' || tabId === 'bag' || tabId === 'diaper')
       ? 'more'
       : (tabId === 'growth-chart' && opts && opts.from === 'charts' ? 'charts' : tabId);
 
@@ -734,7 +748,8 @@ function initAppShell() {
         customTypes: state.customTypes,
         handover: state.handover,
         babyProfile: state.babyProfile,
-        bagChecklist: state.bagChecklist
+        bagChecklist: state.bagChecklist,
+        diaperTracker: state.diaperTracker
       }),
       onMerged: async (merged) => {
         state.records = Utils.sortRecordsDesc((merged.records || []).map(Utils.normalizeRecord).filter(Boolean));
@@ -746,6 +761,9 @@ function initAppShell() {
         }
         if (merged.bagChecklist !== undefined) {
           state.bagChecklist = Utils.normalizeBagChecklist(merged.bagChecklist);
+        }
+        if (merged.diaperTracker !== undefined) {
+          state.diaperTracker = Utils.normalizeDiaperTracker(merged.diaperTracker);
         }
         await persistTimerState(merged.timers, { schedule: false, notify: false });
         await ensureGrowthLinkedRecords();
@@ -793,7 +811,7 @@ function initAppShell() {
     }
 
     const migRes = await db.migrateFromV09IfNeeded();
-    const [records, growth, timers, customTypes, handover, babyProfile, bagChecklist, savedTheme] = await Promise.all([
+    const [records, growth, timers, customTypes, handover, babyProfile, bagChecklist, diaperTracker, savedTheme] = await Promise.all([
       db.getAllRecords(),
       db.getAllGrowth(),
       db.getTimers(),
@@ -801,6 +819,7 @@ function initAppShell() {
       db.getHandover(),
       db.getBabyProfile(),
       db.getBagChecklist(),
+      db.getDiaperTracker(),
       db.getTheme()
     ]);
 
@@ -810,6 +829,7 @@ function initAppShell() {
     state.handover = handover;
     state.babyProfile = babyProfile;
     state.bagChecklist = bagChecklist;
+    state.diaperTracker = diaperTracker;
     await persistTimerState(timers, { schedule: false, notify: false });
     await ensureGrowthLinkedRecords();
 

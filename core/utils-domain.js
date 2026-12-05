@@ -30,7 +30,8 @@ const WEEKDAYS_ZH = Object.freeze(['日', '一', '二', '三', '四', '五', '�
 const ALLOWED_DOM_EVENTS = new Set([
   'click', 'input', 'change', 'submit', 'keydown', 'keyup',
   'focus', 'blur', 'toggle', 'pointerdown', 'pointerup',
-  'touchstart', 'touchend', 'error', 'load'
+  'touchstart', 'touchend', 'error', 'load',
+  'paste', 'dragover', 'dragenter', 'dragleave', 'drop'
 ]);
 
 const ALLOWED_DOM_ATTRS = new Set([

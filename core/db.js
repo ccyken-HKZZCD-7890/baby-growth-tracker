@@ -14,6 +14,7 @@ import {
   normalizeHandover,
   normalizeBabyProfile,
   normalizeBagChecklist,
+  normalizeDiaperTracker,
   sanitizeTimersBundle,
   createDefaultTimers,
   createEmptyHandover,
@@ -330,6 +331,38 @@ export function createUnifiedDB(customDbName) {
     const clean = normalizeBagChecklist(bag);
     await setStateValue('mama_bag_checklist_v1', clean);
     return clean;
+  }
+
+  async function getDiaperTracker() {
+    const v = await getStateValue('diaper_tracker_v1', null);
+    return normalizeDiaperTracker(v);
+  }
+
+  async function saveDiaperTracker(tracker) {
+    const clean = normalizeDiaperTracker(tracker);
+    await setStateValue('diaper_tracker_v1', clean);
+    return clean;
+  }
+
+  async function getDiaperOcrConfig() {
+    const v = await getStateValue('diaper_ocr_config_v1', null);
+    if (!v || typeof v !== 'object') {
+      return { mode: 'local', geminiApiKey: '' };
+    }
+    return {
+      mode: v.mode === 'gemini' ? 'gemini' : 'local',
+      geminiApiKey: typeof v.geminiApiKey === 'string' ? v.geminiApiKey.trim().slice(0, 200) : ''
+    };
+  }
+
+  async function saveDiaperOcrConfig(cfg) {
+    const c = cfg && typeof cfg === 'object' ? cfg : {};
+    const safe = {
+      mode: c.mode === 'gemini' ? 'gemini' : 'local',
+      geminiApiKey: typeof c.geminiApiKey === 'string' ? c.geminiApiKey.trim().slice(0, 200) : ''
+    };
+    await setStateValue('diaper_ocr_config_v1', safe);
+    return safe;
   }
 
   async function getTheme() {
@@ -729,6 +762,10 @@ export function createUnifiedDB(customDbName) {
     saveBabyProfile,
     getBagChecklist,
     saveBagChecklist,
+    getDiaperTracker,
+    saveDiaperTracker,
+    getDiaperOcrConfig,
+    saveDiaperOcrConfig,
     getTheme,
     saveTheme,
     getSyncConfig,

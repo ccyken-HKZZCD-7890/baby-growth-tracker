@@ -1,9 +1,10 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3.1 — modules/mod-more.js（底部第 5 分頁：育兒工具大堂 Plugin Hub）
+   BB成長記錄表 v1.4 — modules/mod-more.js（底部第 5 分頁：育兒工具大堂 Plugin Hub）
    掛載獨立懶加載工具：
    1. 🌊 白噪音安撫機（Google Drive 私人音檔庫＋15 秒爸媽錄音＋漸弱停機＋純黑防誤觸）
    2. 🎒 出街／去健康院媽媽袋 Checklist（3 種常用場景＋雙雲端同步＋一鍵重設＋自訂物品）
-   效能強化：白噪音播放倒數時只局部更新文字與樣式，零全頁 DOM 重建防吞掣
+   3. 🧷 尿片格價與存貨倉（電話電腦 Cap 圖自動入數＋計每片幾錢＋換片自動扣存貨）
+   效能強化：高頻狀態與資料同步只局部更新目標節點文字與樣式，零全頁 DOM 重建防吞掣
    ========================================================================== */
 
 let ctx = null;
@@ -12,6 +13,8 @@ let unsubscribeWn = null;
 let wnCardEl = null;
 let wnSubEl = null;
 let wnArrowEl = null;
+let dpCardEl = null;
+let dpSubEl = null;
 
 function formatWnCardStatus(wn) {
   if (wn && wn.isPlaying) {
@@ -20,12 +23,54 @@ function formatWnCardStatus(wn) {
   return 'Google Drive 私人音檔庫 · 15 秒爸媽錄音 · 漸弱停機';
 }
 
+function formatDiaperHubStatus() {
+  if (!ctx) return 'Cap 圖自動入價 · 自動計每片幾錢 · 換片自動扣存貨';
+  const st = ctx.getState();
+  const tracker = st.diaperTracker;
+  const stockSnap = ctx.utils.computeDiaperStockStatus(tracker, st.records, Date.now());
+  const quoteCount = tracker && Array.isArray(tracker.prices)
+    ? tracker.prices.filter((p) => p && !p.deletedAt).length
+    : 0;
+
+  const parts = [];
+  if (stockSnap.activeItem) {
+    const a = stockSnap.activeItem;
+    const lowPrefix = a.isLowStock ? '⚠️ 存貨偏低：' : '現用：';
+    const dayStr = a.daysLeft !== null ? ('（約夠 ' + Math.floor(a.daysLeft) + ' 日）') : '';
+    parts.push(lowPrefix + a.brand + ' ' + a.size + '碼 剩 ' + a.remainingPieces + ' 片' + dayStr);
+  } else if (stockSnap.totalPiecesAll > 0) {
+    parts.push('屋企存貨共 ' + stockSnap.totalPiecesAll + ' 片');
+  }
+
+  if (quoteCount > 0) {
+    parts.push('已記 ' + quoteCount + ' 筆格價');
+  }
+
+  return parts.length > 0
+    ? parts.join(' · ')
+    : 'Cap 圖自動入價 · 自動計每片幾錢 · 換片自動扣存貨';
+}
+
+function isDiaperLowStockNow() {
+  if (!ctx) return false;
+  const st = ctx.getState();
+  const stockSnap = ctx.utils.computeDiaperStockStatus(st.diaperTracker, st.records, Date.now());
+  return Boolean(stockSnap.activeItem && stockSnap.activeItem.isLowStock);
+}
+
 function updateWnCardLive(wnState) {
   if (!wnCardEl || !wnSubEl || !wnArrowEl) return;
   const wn = wnState || (ctx.whitenoise ? ctx.whitenoise.getEngineState() : { isPlaying: false });
   wnCardEl.className = 'hub-card' + (wn.isPlaying ? ' is-active' : '');
   wnSubEl.textContent = formatWnCardStatus(wn);
   wnArrowEl.textContent = wn.isPlaying ? '● ›' : '›';
+}
+
+function updateDiaperCardLive() {
+  if (!dpCardEl || !dpSubEl) return;
+  const low = isDiaperLowStockNow();
+  dpCardEl.className = 'hub-card' + (low ? ' is-warn' : '');
+  dpSubEl.textContent = formatDiaperHubStatus();
 }
 
 function render() {
@@ -52,6 +97,24 @@ function render() {
     wnArrowEl
   ]);
 
+  const dpLow = isDiaperLowStockNow();
+  dpSubEl = el('small', { text: formatDiaperHubStatus() });
+  dpCardEl = el('button', {
+    type: 'button',
+    class: 'hub-card' + (dpLow ? ' is-warn' : ''),
+    'aria-label': '開啟尿片格價與存貨倉',
+    onClick: () => ctx.switchTab('diaper')
+  }, [
+    el('div', { class: 'hub-card-left' }, [
+      el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🧷' }),
+      el('div', { class: 'hub-card-text' }, [
+        el('strong', { text: '尿片格價與存貨倉' }),
+        dpSubEl
+      ])
+    ]),
+    el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
+  ]);
+
   const panel = el('section', { class: 'tab-panel' }, [
     el('div', { class: 'card-block' }, [
       el('div', { class: 'amount-header' }, [
@@ -59,6 +122,7 @@ function render() {
         el('span', { class: 'field-hint', text: '撳到先載入・零拖慢主頁' })
       ]),
       el('div', { class: 'hub-grid' }, [
+        dpCardEl,
         wnCardEl,
 
         el('button', {
@@ -112,9 +176,11 @@ export default {
     wnCardEl = null;
     wnSubEl = null;
     wnArrowEl = null;
+    dpCardEl = null;
+    dpSubEl = null;
     rootEl = null;
   },
   onDataChange() {
-    // Hub does not depend on daily record mutations
+    updateDiaperCardLive();
   }
 };
