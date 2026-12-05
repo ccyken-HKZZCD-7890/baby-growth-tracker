@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-05（對應版本 **`v1.4`**／快取 **`baby-tracker-shell-v1.4`**）
+> **最新更新日期**：2026-12-05（對應版本 **`v1.4.1`**／快取 **`baby-tracker-shell-v1.4.1`**）
 
 ---
 
@@ -119,3 +119,9 @@
   1. 採用 **`basePieces`（基準片數）＋`baseAnchorMs`（基準時間戳）** 即時計算剩餘片數：無論幾多部電話離線記換片、改備註、刪記錄或按 8 秒復原，對數結果永遠 100% 一致且零重覆扣。
   2. `mergeDiaperTracker` 對格價清單同存貨清單採取 **逐項 ID 獨立合併**，A 機入格價與 B 機改存貨互不覆蓋。
   3. 於執行 60 日雲端封存（`archiveToDriveAndPurge`）前自動呼叫 `advanceDiaperStockCheckpoint()`，先將封存線前已用片數結算寫入 `basePieces` 並推進基準時間，確保封存後片數分毫不差。
+
+## 20. 尿片「直接改總片數」與「按此價加存貨」彈窗空白無內容（v1.4.1 已修復）
+
+* **現象**：喺尿片存貨倉撳「✏️ 直接改總片數」或格價表撳「🛒 按此價加存貨」時，彈窗得標題同關閉掣，中間內容空白冇反應。
+* **真正成因**：`core/shell-ui.js` 嘅 `openDynamic()` 預期接收 `content` 參數，但 `modules/mod-diaper.js` 誤傳 `bodyNode`，令表單節點未掛載入彈窗內。
+* **修復方法**：`modules/mod-diaper.js` 統一改傳 `content`，並於 `core/shell-ui.js` 內防禦性同時支援 `content || bodyNode`（已納入 `tests/tests.js` Test 53 防迴歸）。

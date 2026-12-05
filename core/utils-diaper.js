@@ -853,3 +853,91 @@ export function formatUnitPriceHKD(unitPrice) {
   if (!Number.isFinite(n) || n <= 0) return '$0.00';
   return '$' + n.toFixed(2);
 }
+
+/**
+ * 即時將輸入中／Cap圖填入嘅尿片格價同過往同尺碼款式比較，直接回傳差價與最優方案
+ */
+export function compareDraftDiaperPrice(rawPrices, draft, excludeId = '') {
+  const d = draft && typeof draft === 'object' ? draft : {};
+  const size = normalizeDiaperSize(d.size);
+  const diaperKind = normalizeDiaperKind(d.diaperKind);
+  const brandKey = String(d.brand || '').trim().toLowerCase();
+
+  const price = Number(String(d.totalPrice ?? '').replace(/[$,\sHKDhkd＄]/g, ''));
+  const ppp = Math.round(Number(d.piecesPerPack) || 0);
+  const packs = Math.max(1, Math.round(Number(d.packCount) || 1));
+  const totalPieces = ppp > 0 ? ppp * packs : 0;
+
+  if (!Number.isFinite(price) || price <= 0 || totalPieces <= 0) {
+    return {
+      ready: false,
+      totalPieces,
+      unitPrice: 0,
+      size,
+      diaperKind,
+      peerCount: 0,
+      bestPeer: null,
+      brandBestPeer: null,
+      status: 'incomplete',
+      diffVsBest: 0,
+      pctVsBest: 0
+    };
+  }
+
+  const unitPrice = Math.round((price / totalPieces) * 1000) / 1000;
+  const exclude = String(excludeId || '').trim();
+
+  const peers = (Array.isArray(rawPrices) ? rawPrices : [])
+    .map(normalizeDiaperPriceItem)
+    .filter((p) =>
+      p &&
+      !p.deletedAt &&
+      p.id !== exclude &&
+      p.totalPieces > 0 &&
+      p.totalPrice > 0 &&
+      p.size === size &&
+      p.diaperKind === diaperKind
+    )
+    .sort((a, b) => {
+      if (Math.abs(a.unitPrice - b.unitPrice) > 0.0005) {
+        return a.unitPrice - b.unitPrice;
+      }
+      return b.updatedAt - a.updatedAt;
+    });
+
+  const bestPeer = peers[0] || null;
+  const brandPeers = brandKey
+    ? peers.filter((p) => p.brand.trim().toLowerCase() === brandKey)
+    : [];
+  const brandBestPeer = brandPeers[0] || null;
+
+  let status = 'first';
+  let diffVsBest = 0;
+  let pctVsBest = 0;
+
+  if (bestPeer) {
+    const rawDiff = unitPrice - bestPeer.unitPrice;
+    if (rawDiff < -0.0005) status = 'cheaper';
+    else if (Math.abs(rawDiff) <= 0.0005) status = 'tied';
+    else status = 'pricier';
+
+    diffVsBest = Math.round(rawDiff * 100) / 100;
+    pctVsBest = bestPeer.unitPrice > 0
+      ? Math.round((rawDiff / bestPeer.unitPrice) * 100)
+      : 0;
+  }
+
+  return {
+    ready: true,
+    totalPieces,
+    unitPrice,
+    size,
+    diaperKind,
+    peerCount: peers.length,
+    bestPeer,
+    brandBestPeer,
+    status,
+    diffVsBest,
+    pctVsBest
+  };
+}

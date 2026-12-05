@@ -418,7 +418,7 @@ function openBuyFromPriceModal(priceItem) {
 
   ctx.openDynamicModal({
     title: '🛒 按此款買入加存貨',
-    bodyNode: container
+    content: container
   });
 }
 
@@ -507,7 +507,7 @@ function openEditExactStockModal(stockView) {
 
   ctx.openDynamicModal({
     title: '✏️ 直接修改現存片數',
-    bodyNode: form,
+    content: form,
     focusEl: inputExact
   });
 }
@@ -914,24 +914,128 @@ function buildOcrIntakeCard() {
   ]);
 }
 
-function buildPriceEntryFormCard() {
+function renderLiveVerdictInto(container, tracker) {
+  if (!container) return;
+  clear(container);
+
+  const cmp = ctx.utils.compareDraftDiaperPrice(
+    tracker && tracker.prices ? tracker.prices : [],
+    local.priceForm,
+    local.editingPriceId
+  );
+
+  if (!cmp.ready) {
+    container.className = 'dp-live-verdict';
+    container.appendChild(el('p', {
+      class: 'dp-verdict-placeholder',
+      text: '💡 輸入總價同片數後，會即時顯示每片幾錢，並自動同過往同尺碼記錄比較最抵方案。'
+    }));
+    return;
+  }
+
+  const kindLabel = ctx.utils.DIAPER_KINDS[cmp.diaperKind] || '貼片';
+  const rawPrice = Number(String(local.priceForm.totalPrice || '').replace(/[$,\sHKDhkd＄]/g, ''));
+  const priceTxt = Number.isFinite(rawPrice) ? ('$' + rawPrice.toFixed(rawPrice % 1 === 0 ? 0 : 1)) : '';
+  const breakdownTxt = '合共 ' + cmp.totalPieces + ' 片 · ' + priceTxt + ' ÷ ' + cmp.totalPieces;
+
+  let cardModifier = 'is-ready';
+  let headlineText = '✨ 呢個尺碼款式（' + cmp.size + '碼·' + kindLabel + '）嘅第 1 筆記錄！';
+  let subCompareText = '';
+  let optimalBox = null;
+  let brandLowNote = null;
+
+  const best = cmp.bestPeer;
+  if (cmp.status === 'cheaper' && best) {
+    cardModifier = 'is-best';
+    const absDiff = Math.abs(cmp.diffVsBest).toFixed(2);
+    const pctTxt = Math.abs(cmp.pctVsBest) >= 1 ? ('（平咗 ' + Math.abs(cmp.pctVsBest) + '%）') : '';
+    headlineText = '🏆 今次最抵！比之前同碼最平仲平 $' + absDiff + '/片' + pctTxt;
+    subCompareText = '原本同碼最平：' + best.brand + (best.series ? ' · ' + best.series : '') +
+      ' $' + best.unitPrice.toFixed(2) + '/片' + (best.sourceName ? '（' + best.sourceName + '）' : '');
+  } else if (cmp.status === 'tied' && best) {
+    cardModifier = 'is-best';
+    headlineText = '🤝 同現有同碼最平打和（$' + best.unitPrice.toFixed(2) + '/片）';
+    subCompareText = '同級最平：' + best.brand + (best.series ? ' · ' + best.series : '') +
+      (best.sourceName ? '（' + best.sourceName + '）' : '');
+  } else if (cmp.status === 'pricier' && best) {
+    cardModifier = 'is-pricier';
+    const absDiff = Math.abs(cmp.diffVsBest).toFixed(2);
+    const pctTxt = Math.abs(cmp.pctVsBest) >= 1 ? ('（貴 ' + Math.abs(cmp.pctVsBest) + '%）') : '';
+    headlineText = '⚠️ 比同碼最平貴 $' + absDiff + '/片' + pctTxt;
+
+    optimalBox = el('div', { class: 'dp-verdict-optimal' }, [
+      el('div', { class: 'dp-verdict-optimal-row' }, [
+        el('div', { class: 'dp-verdict-optimal-info' }, [
+          el('strong', {
+            class: 'dp-verdict-optimal-title',
+            text: '🏆 同碼最優方案：' + best.brand + (best.series ? ' · ' + best.series : '')
+          }),
+          el('span', {
+            class: 'dp-verdict-optimal-meta',
+            text: (best.sourceName ? ('📍 ' + best.sourceName + ' · ') : '') +
+              '$' + best.totalPrice + ' / ' + best.totalPieces + '片'
+          })
+        ]),
+        el('div', { class: 'dp-verdict-optimal-right' }, [
+          el('strong', { class: 'dp-verdict-optimal-price', text: '$' + best.unitPrice.toFixed(2) + '/片' }),
+          best.sourceUrl
+            ? el('a', {
+                class: 'btn-mini dp-link-btn',
+                href: best.sourceUrl,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                text: '🔗 開網頁'
+              })
+            : null
+        ])
+      ])
+    ]);
+
+    if (cmp.brandBestPeer && cmp.unitPrice < cmp.brandBestPeer.unitPrice - 0.0005) {
+      brandLowNote = el('p', {
+        class: 'dp-verdict-brand-note',
+        text: '🔥 但係「' + String(local.priceForm.brand || '').trim() + '」呢個牌子嘅新低價（之前最平 $' + cmp.brandBestPeer.unitPrice.toFixed(2) + '/片）'
+      });
+    }
+  }
+
+  container.className = 'dp-live-verdict ' + cardModifier;
+  container.appendChild(el('div', { class: 'dp-verdict-top' }, [
+    el('strong', { class: 'dp-verdict-price', text: 'HK$' + cmp.unitPrice.toFixed(2) + ' / 片' }),
+    el('span', { class: 'dp-verdict-sub', text: breakdownTxt })
+  ]));
+  container.appendChild(el('p', { class: 'dp-verdict-headline', text: headlineText }));
+  if (subCompareText) {
+    container.appendChild(el('p', { class: 'dp-verdict-sub', text: subCompareText }));
+  }
+  if (brandLowNote) {
+    container.appendChild(brandLowNote);
+  }
+  if (optimalBox) {
+    container.appendChild(optimalBox);
+  }
+}
+
+function buildPriceEntryFormCard(tracker) {
   const f = local.priceForm;
   const live = computeLiveFormPreview();
 
-  const unitBadgeEl = el('span', {
-    class: 'dp-live-unit-badge' + (live.ready ? ' is-ready' : ''),
-    text: live.unitLabel
-  });
   const totalPcsHintEl = el('span', {
     class: 'field-hint',
     text: live.subLabel
   });
 
+  const liveVerdictBox = el('div', {
+    class: 'dp-live-verdict',
+    role: 'status',
+    'aria-live': 'polite'
+  });
+  renderLiveVerdictInto(liveVerdictBox, tracker);
+
   const refreshLivePreviewOnly = () => {
     const nextLive = computeLiveFormPreview();
-    unitBadgeEl.textContent = nextLive.unitLabel;
-    unitBadgeEl.className = 'dp-live-unit-badge' + (nextLive.ready ? ' is-ready' : '');
     totalPcsHintEl.textContent = nextLive.subLabel;
+    renderLiveVerdictInto(liveVerdictBox, tracker);
   };
 
   const brandInput = el('input', {
@@ -940,7 +1044,10 @@ function buildPriceEntryFormCard() {
     maxlength: '36',
     placeholder: '例：Merries 花王、Pampers 幫寶適…',
     value: f.brand,
-    onInput: (e) => { f.brand = e.target.value; }
+    onInput: (e) => {
+      f.brand = e.target.value;
+      refreshLivePreviewOnly();
+    }
   });
 
   const storeInput = el('input', {
@@ -964,8 +1071,7 @@ function buildPriceEntryFormCard() {
       el('strong', {
         class: 'field-label',
         text: local.editingPriceId ? '✏️ 修改格價記錄' : '📝 核對／輸入格價資料'
-      }),
-      unitBadgeEl
+      })
     ]),
 
     local.ocrFilledBanner
@@ -1089,6 +1195,8 @@ function buildPriceEntryFormCard() {
         ])
       ])
     ]),
+
+    liveVerdictBox,
 
     // Store / Website / Promo note
     el('div', { class: 'form-field' }, [
@@ -1734,7 +1842,7 @@ function render(preserveScroll = true) {
   if (local.subTab === 'price') {
     scrollBody.appendChild(el('div', { class: 'dp-section-stack' }, [
       buildOcrIntakeCard(),
-      buildPriceEntryFormCard(),
+      buildPriceEntryFormCard(tracker),
       buildPriceRankingSection(tracker)
     ]));
   } else {

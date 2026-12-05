@@ -3650,21 +3650,130 @@ a:focus-visible {
   flex-shrink: 0;
 }
 
-.dp-live-unit-badge {
-  font-size: 0.78rem;
-  font-weight: 900;
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
+.dp-live-verdict {
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dp-live-verdict.is-ready {
+  background: var(--diaper-soft);
+  border-color: var(--diaper);
+}
+
+.dp-live-verdict.is-best {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+}
+
+.dp-live-verdict.is-pricier {
+  background: var(--warn-soft);
+  border-color: var(--warn);
+}
+
+.dp-verdict-placeholder {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
   color: var(--text-muted);
 }
 
-.dp-live-unit-badge.is-ready {
-  background: var(--ok-soft);
-  border-color: var(--ok);
+.dp-verdict-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-verdict-price {
+  font-size: 1.55rem;
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--milk);
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-live-verdict.is-best .dp-verdict-price {
   color: var(--ok);
-  font-size: 0.84rem;
+}
+
+.dp-live-verdict.is-pricier .dp-verdict-price {
+  color: var(--warn);
+}
+
+.dp-verdict-sub {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dp-verdict-headline {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.dp-verdict-brand-note {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--milk);
+}
+
+.dp-verdict-optimal {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1.5px solid var(--ok);
+}
+
+.dp-verdict-optimal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dp-verdict-optimal-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dp-verdict-optimal-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--ok);
+}
+
+.dp-verdict-optimal-meta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dp-verdict-optimal-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dp-verdict-optimal-price {
+  font-size: 1.24rem;
+  font-weight: 900;
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
 }
 
 .dp-chip-row {
@@ -3841,7 +3950,7 @@ a:focus-visible {
 }
 
 .dp-price-title {
-  font-size: 0.94rem;
+  font-size: 1rem;
   font-weight: 900;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -3880,10 +3989,11 @@ a:focus-visible {
 }
 
 .dp-unit-big {
-  font-size: 1.08rem;
+  font-size: 1.32rem;
   font-weight: 900;
   color: var(--milk);
   line-height: 1.15;
+  font-variant-numeric: tabular-nums;
 }
 
 .dp-price-card.is-best .dp-unit-big {
@@ -3962,9 +4072,10 @@ a:focus-visible {
 }
 
 .dp-hero-big {
-  font-size: 1.16rem;
+  font-size: 1.48rem;
   font-weight: 900;
   color: var(--diaper);
+  font-variant-numeric: tabular-nums;
 }
 
 .dp-stock-hero.is-low .dp-hero-big {

@@ -38,9 +38,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.4 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.4');
-  assertEqual(Utils.CORE_BUILD, 'v1.4');
+test('01. 版本號必須正確為 v1.4.1 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.4.1');
+  assertEqual(Utils.CORE_BUILD, 'v1.4.1');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -297,6 +297,68 @@ test('16. 統一 IndexedDB：讀寫日常記錄、成長檔案、相片 30 張 L
   if (typeof indexedDB !== 'undefined') {
     try { indexedDB.deleteDatabase(testDbName); } catch (_) {}
   }
+});
+
+test('52. compareDraftDiaperPrice：即時計算單價並同過往最平方案自動對比（含編輯排除自身）', () => {
+  const incomplete = Utils.compareDraftDiaperPrice([], { size: 'M', diaperKind: 'tape', totalPrice: '', piecesPerPack: '64' });
+  assertEqual(incomplete.ready, false);
+  assertEqual(incomplete.status, 'incomplete');
+
+  const first = Utils.compareDraftDiaperPrice([], { brand: 'Merries', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' });
+  assertEqual(first.ready, true);
+  assertEqual(first.status, 'first');
+  assertEqual(first.unitPrice, 2);
+
+  const history = [
+    { id: 'p1', brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: 128, piecesPerPack: 64, packCount: 1, updatedAt: 1000 }, // $2.00
+    { id: 'p2', brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: 120, piecesPerPack: 50, packCount: 1, updatedAt: 1100 } // $2.40
+  ];
+
+  const cheaper = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '90', piecesPerPack: '50', packCount: '1' });
+  assertEqual(cheaper.status, 'cheaper');
+  assertEqual(cheaper.bestPeer.id, 'p1');
+  assertEqual(cheaper.diffVsBest, -0.2);
+
+  const tied = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '100', piecesPerPack: '50', packCount: '1' });
+  assertEqual(tied.status, 'tied');
+
+  const pricier = Utils.compareDraftDiaperPrice(history, { brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: '110', piecesPerPack: '50', packCount: '1' });
+  assertEqual(pricier.status, 'pricier');
+  assertEqual(pricier.bestPeer.id, 'p1');
+  assertEqual(pricier.diffVsBest, 0.2);
+  assert(pricier.brandBestPeer && pricier.brandBestPeer.id === 'p2', '應識別同牌子歷史最平以判斷是否牌子新低');
+
+  const editingP1 = Utils.compareDraftDiaperPrice(history, { brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' }, 'p1');
+  assertEqual(editingP1.status, 'cheaper', '編輯 p1 時應排除自身，只同 p2 ($2.40) 比較');
+  assertEqual(editingP1.bestPeer.id, 'p2');
+});
+
+test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數', () => {
+  const dynModal = document.createElement('div');
+  dynModal.hidden = true;
+  const dynTitle = document.createElement('div');
+  const dynBody = document.createElement('div');
+  const dynClose = document.createElement('button');
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: dynModal,
+    dynamicTitle: dynTitle,
+    dynamicBody: dynBody,
+    dynamicClose: dynClose
+  });
+
+  const n1 = document.createElement('span');
+  n1.textContent = '內容A';
+  stack.openDynamic({ title: '測試A', content: n1 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n1);
+
+  const n2 = document.createElement('span');
+  n2.textContent = '內容B';
+  stack.openDynamic({ title: '測試B', bodyNode: n2 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n2);
 });
 
 /* ==================== 6. Growth Module, Rich Solid Food & Timeline/History Bridge ==================== */
@@ -1011,6 +1073,68 @@ test('45. v1.3.1 IndexedDB deleteStateValue 實體移除孤兒鍵與單次相片
   }
 });
 
+test('52. compareDraftDiaperPrice：即時計算單價並同過往最平方案自動對比（含編輯排除自身）', () => {
+  const incomplete = Utils.compareDraftDiaperPrice([], { size: 'M', diaperKind: 'tape', totalPrice: '', piecesPerPack: '64' });
+  assertEqual(incomplete.ready, false);
+  assertEqual(incomplete.status, 'incomplete');
+
+  const first = Utils.compareDraftDiaperPrice([], { brand: 'Merries', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' });
+  assertEqual(first.ready, true);
+  assertEqual(first.status, 'first');
+  assertEqual(first.unitPrice, 2);
+
+  const history = [
+    { id: 'p1', brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: 128, piecesPerPack: 64, packCount: 1, updatedAt: 1000 }, // $2.00
+    { id: 'p2', brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: 120, piecesPerPack: 50, packCount: 1, updatedAt: 1100 } // $2.40
+  ];
+
+  const cheaper = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '90', piecesPerPack: '50', packCount: '1' });
+  assertEqual(cheaper.status, 'cheaper');
+  assertEqual(cheaper.bestPeer.id, 'p1');
+  assertEqual(cheaper.diffVsBest, -0.2);
+
+  const tied = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '100', piecesPerPack: '50', packCount: '1' });
+  assertEqual(tied.status, 'tied');
+
+  const pricier = Utils.compareDraftDiaperPrice(history, { brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: '110', piecesPerPack: '50', packCount: '1' });
+  assertEqual(pricier.status, 'pricier');
+  assertEqual(pricier.bestPeer.id, 'p1');
+  assertEqual(pricier.diffVsBest, 0.2);
+  assert(pricier.brandBestPeer && pricier.brandBestPeer.id === 'p2', '應識別同牌子歷史最平以判斷是否牌子新低');
+
+  const editingP1 = Utils.compareDraftDiaperPrice(history, { brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' }, 'p1');
+  assertEqual(editingP1.status, 'cheaper', '編輯 p1 時應排除自身，只同 p2 ($2.40) 比較');
+  assertEqual(editingP1.bestPeer.id, 'p2');
+});
+
+test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數', () => {
+  const dynModal = document.createElement('div');
+  dynModal.hidden = true;
+  const dynTitle = document.createElement('div');
+  const dynBody = document.createElement('div');
+  const dynClose = document.createElement('button');
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: dynModal,
+    dynamicTitle: dynTitle,
+    dynamicBody: dynBody,
+    dynamicClose: dynClose
+  });
+
+  const n1 = document.createElement('span');
+  n1.textContent = '內容A';
+  stack.openDynamic({ title: '測試A', content: n1 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n1);
+
+  const n2 = document.createElement('span');
+  n2.textContent = '內容B';
+  stack.openDynamic({ title: '測試B', bodyNode: n2 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n2);
+});
+
 /* ==================== 9. v1.4 Diaper Price Comparison, OCR Parser & Stock Warehouse ==================== */
 
 test('46. v1.4 尿片單價計算、同碼最抵／此牌最平排名及危險購物連結攔截', () => {
@@ -1273,6 +1397,68 @@ test('51. v1.4 全庫 JSON 備份包含尿片格價存貨，且本機 AI 鎖匙�
   if (typeof indexedDB !== 'undefined') {
     try { indexedDB.deleteDatabase(testDbName); } catch (_) {}
   }
+});
+
+test('52. compareDraftDiaperPrice：即時計算單價並同過往最平方案自動對比（含編輯排除自身）', () => {
+  const incomplete = Utils.compareDraftDiaperPrice([], { size: 'M', diaperKind: 'tape', totalPrice: '', piecesPerPack: '64' });
+  assertEqual(incomplete.ready, false);
+  assertEqual(incomplete.status, 'incomplete');
+
+  const first = Utils.compareDraftDiaperPrice([], { brand: 'Merries', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' });
+  assertEqual(first.ready, true);
+  assertEqual(first.status, 'first');
+  assertEqual(first.unitPrice, 2);
+
+  const history = [
+    { id: 'p1', brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: 128, piecesPerPack: 64, packCount: 1, updatedAt: 1000 }, // $2.00
+    { id: 'p2', brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: 120, piecesPerPack: 50, packCount: 1, updatedAt: 1100 } // $2.40
+  ];
+
+  const cheaper = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '90', piecesPerPack: '50', packCount: '1' });
+  assertEqual(cheaper.status, 'cheaper');
+  assertEqual(cheaper.bestPeer.id, 'p1');
+  assertEqual(cheaper.diffVsBest, -0.2);
+
+  const tied = Utils.compareDraftDiaperPrice(history, { brand: 'Huggies', size: 'M', diaperKind: 'tape', totalPrice: '100', piecesPerPack: '50', packCount: '1' });
+  assertEqual(tied.status, 'tied');
+
+  const pricier = Utils.compareDraftDiaperPrice(history, { brand: 'Pampers', size: 'M', diaperKind: 'tape', totalPrice: '110', piecesPerPack: '50', packCount: '1' });
+  assertEqual(pricier.status, 'pricier');
+  assertEqual(pricier.bestPeer.id, 'p1');
+  assertEqual(pricier.diffVsBest, 0.2);
+  assert(pricier.brandBestPeer && pricier.brandBestPeer.id === 'p2', '應識別同牌子歷史最平以判斷是否牌子新低');
+
+  const editingP1 = Utils.compareDraftDiaperPrice(history, { brand: 'Merries 花王', size: 'M', diaperKind: 'tape', totalPrice: '128', piecesPerPack: '64', packCount: '1' }, 'p1');
+  assertEqual(editingP1.status, 'cheaper', '編輯 p1 時應排除自身，只同 p2 ($2.40) 比較');
+  assertEqual(editingP1.bestPeer.id, 'p2');
+});
+
+test('53. createModalStack.openDynamic 同時支援 content 與 bodyNode 參數', () => {
+  const dynModal = document.createElement('div');
+  dynModal.hidden = true;
+  const dynTitle = document.createElement('div');
+  const dynBody = document.createElement('div');
+  const dynClose = document.createElement('button');
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: dynModal,
+    dynamicTitle: dynTitle,
+    dynamicBody: dynBody,
+    dynamicClose: dynClose
+  });
+
+  const n1 = document.createElement('span');
+  n1.textContent = '內容A';
+  stack.openDynamic({ title: '測試A', content: n1 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n1);
+
+  const n2 = document.createElement('span');
+  n2.textContent = '內容B';
+  stack.openDynamic({ title: '測試B', bodyNode: n2 });
+  assertEqual(dynBody.children.length, 1);
+  assertEqual(dynBody.firstChild, n2);
 });
 
 /* ==================== Runner ==================== */
