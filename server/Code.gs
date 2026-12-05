@@ -1,5 +1,5 @@
 /**
- * BB成長記錄表 v1.2 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
+ * BB成長記錄表 v1.4 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
  *
  * 核心能力：
  * 1. 日常熱資料同步（Records 分頁）＋雙計時互斥＋交更便條（State 分頁）
