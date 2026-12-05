@@ -22,8 +22,8 @@ const TESSERACT_ESM_URLS = [
 ];
 
 const GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash'
+  'gemini-3.8-flash',
+  'gemini-2.5-flash'
 ];
 
 const WORKER_IDLE_RELEASE_MS = 60000;
