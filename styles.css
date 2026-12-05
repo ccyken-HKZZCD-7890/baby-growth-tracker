@@ -4,12 +4,12 @@
    ========================================================================== */
 
 :root {
-  --bg: #fff7f0;
+  --bg: #f8f6f2;
   --surface: #ffffff;
   --surface-alt: #fdf1e6;
-  --text: #2a1f1a;
-  --text-muted: #5c493f;
-  --border: #e7d5c6;
+  --text: #1a1a1a;
+  --text-muted: #3d3530;
+  --border: #bfa897;
 
   --milk: #b34d1c;
   --milk-soft: #fff0e5;
@@ -50,19 +50,19 @@
 }
 
 [data-theme="dark"] {
-  --bg: #161210;
-  --surface: #211a17;
-  --surface-alt: #2b221e;
-  --text: #f5ebe4;
-  --text-muted: #c2b0a4;
-  --border: #3d312a;
+  --bg: #141518;
+  --surface: #1e2024;
+  --surface-alt: #282b30;
+  --text: #eef0f3;
+  --text-muted: #d5dce4;
+  --border: #5a616d;
 
-  --milk: #e88c56;
-  --milk-soft: #3a261c;
+  --milk: #f09a68;
+  --milk-soft: #36251c;
   --sleep: #859ce8;
   --sleep-day: #a2b4f2;
   --sleep-soft: #222940;
-  --diaper: #48b8aa;
+  --diaper: #5cd0c2;
   --diaper-soft: #1a3330;
   --health: #e682a1;
   --health-soft: #381e28;
@@ -74,9 +74,9 @@
   --ok: #4ec285;
   --ok-soft: #193627;
   --warn: #ebb354;
-  --warn-soft: #3a2b14;
+  --warn-soft: #332917;
 
-  --on-accent: #18110d;
+  --on-accent: #141518;
   --strip-badge-bg: rgba(24, 17, 13, 0.16);
 
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
@@ -167,7 +167,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 2.5px solid var(--milk);
+  outline: 3px solid var(--milk);
   outline-offset: 2px;
 }
 
@@ -383,7 +383,7 @@ a:focus-visible {
 
 .stat-item {
   background: var(--surface);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   border-radius: 10px;
   padding: 4px 3px;
   text-align: center;
@@ -424,7 +424,7 @@ a:focus-visible {
   padding: 4px 8px;
   border-radius: 10px;
   background: var(--warn-soft);
-  border: 1.5px solid var(--warn);
+  border: 2px solid var(--warn);
   box-shadow: var(--shadow-sm);
 }
 
@@ -715,7 +715,7 @@ a:focus-visible {
 /* ==================== Common Cards, Labels & Buttons ==================== */
 .card-block {
   background: var(--surface);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 7px 9px;
   box-shadow: var(--shadow-sm);
@@ -842,11 +842,11 @@ a:focus-visible {
 
 .btn-primary-save {
   width: 100%;
-  min-height: var(--tap-size-lg);
+  min-height: 40px;
   border: 0;
   background: var(--milk);
   color: var(--on-accent);
-  font-size: 0.96rem;
+  font-size: 1.1rem;
   box-shadow: var(--shadow-sm);
 }
 
@@ -968,7 +968,7 @@ a:focus-visible {
   padding: 3px;
   border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
 
@@ -978,7 +978,7 @@ a:focus-visible {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 800;
   padding: 3px 2px;
   white-space: nowrap;
@@ -1019,7 +1019,7 @@ a:focus-visible {
   padding: 5px 9px;
   border-radius: var(--radius-md);
   background: var(--surface);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
 
@@ -1086,9 +1086,9 @@ a:focus-visible {
   min-height: 31px;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface);
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 800;
 }
 .btn-start { border-color: var(--milk); background: var(--milk); color: var(--on-accent); }
@@ -1104,7 +1104,7 @@ a:focus-visible {
 .feed-mode-btn {
   min-height: 32px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
   font-size: 0.82rem;
@@ -1135,7 +1135,7 @@ a:focus-visible {
 .btn-step {
   min-height: 36px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
   font-size: 0.88rem;
@@ -1174,10 +1174,10 @@ a:focus-visible {
 .ml-chip {
   min-height: 32px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: 0.86rem;
+  font-size: 1rem;
   font-weight: 900;
 }
 
@@ -1204,11 +1204,13 @@ a:focus-visible {
   min-height: 32px;
   padding: 3px 5px;
   border-radius: var(--radius-sm);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
   font-size: 0.78rem;
   font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1507,7 +1509,7 @@ a:focus-visible {
   min-height: 34px;
   padding: 6px 10px;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border);
+  border: 2px solid var(--border);
   background: var(--surface);
   color: var(--text);
   display: flex;
@@ -3091,7 +3093,7 @@ a:focus-visible {
   :root {
     --tap-size-sm: 36px;
     --tap-size: 40px;
-    --tap-size-lg: 50px;
+    --tap-size-lg: 47px;
     --content-gap: 6px;
   }
 
@@ -3127,7 +3129,7 @@ a:focus-visible {
 
   .mode-btn {
     min-height: 38px;
-    font-size: 0.88rem;
+    font-size: 1rem;
   }
 
   .field-label {
@@ -3156,7 +3158,7 @@ a:focus-visible {
 
   .btn-timer {
     min-height: 36px;
-    font-size: 0.86rem;
+    font-size: 1rem;
     padding: 4px 12px;
   }
 
@@ -3181,7 +3183,7 @@ a:focus-visible {
 
   .ml-chip {
     min-height: 40px;
-    font-size: 1.02rem;
+    font-size: 1.2rem;
   }
 
   .breast-side-btn,
@@ -3208,8 +3210,8 @@ a:focus-visible {
   }
 
   .btn-primary-save {
-    min-height: 52px;
-    font-size: 1.08rem;
+    min-height: 47px;
+    font-size: 1.2rem;
   }
 
   .last-preview-btn {
@@ -3241,7 +3243,7 @@ a:focus-visible {
   :root {
     --tap-size-sm: 38px;
     --tap-size: 44px;
-    --tap-size-lg: 56px;
+    --tap-size-lg: 52px;
     --content-gap: 8px;
   }
 
@@ -3277,7 +3279,7 @@ a:focus-visible {
 
   .mode-btn {
     min-height: 42px;
-    font-size: 0.94rem;
+    font-size: 1.1rem;
   }
 
   .field-label {
@@ -3306,7 +3308,7 @@ a:focus-visible {
 
   .btn-timer {
     min-height: 38px;
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
 
   .feed-mode-btn {
@@ -3330,7 +3332,7 @@ a:focus-visible {
 
   .ml-chip {
     min-height: 48px;
-    font-size: 1.12rem;
+    font-size: 1.3rem;
   }
 
   .breast-side-btn,
@@ -3362,8 +3364,8 @@ a:focus-visible {
   }
 
   .btn-primary-save {
-    min-height: 58px;
-    font-size: 1.14rem;
+    min-height: 52px;
+    font-size: 1.3rem;
   }
 
   .last-preview-btn {

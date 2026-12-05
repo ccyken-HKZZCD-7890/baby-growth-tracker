@@ -249,7 +249,7 @@ export function applyThemeToDocument(ui, theme) {
   const safe = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', safe);
   if (ui.metaThemeColor) {
-    ui.metaThemeColor.setAttribute('content', safe === 'dark' ? '#161210' : '#fff7f0');
+    ui.metaThemeColor.setAttribute('content', safe === 'dark' ? '#141518' : '#f8f6f2');
   }
   if (ui.btnThemeToggle) {
     ui.btnThemeToggle.setAttribute('aria-pressed', String(safe === 'dark'));
