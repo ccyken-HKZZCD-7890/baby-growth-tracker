@@ -816,13 +816,15 @@ function buildOcrIntakeCard() {
             ]),
             (() => {
               const usage = getGeminiDailyUsage();
-              if (!usage || !usage.totalCalls) return null;
-              const breakdown = Object.keys(usage.byModel || {})
+              const count = usage && Number(usage.totalCalls) ? Number(usage.totalCalls) : 0;
+              const breakdown = Object.keys((usage && usage.byModel) || {})
                 .map((m) => m + ': ' + usage.byModel[m] + '次')
                 .join('・');
               return el('p', {
                 class: 'helper-text',
-                text: '📊 今日已用 AI 識圖 ' + usage.totalCalls + ' 次' + (breakdown ? '（' + breakdown + '）' : '')
+                text: count > 0
+                  ? ('📊 今日已用 AI 識圖 ' + count + ' 次' + (breakdown ? '（' + breakdown + '）' : ''))
+                  : '📊 今日已用 AI 識圖 0 次（每日凌晨自動歸零）'
               });
             })()
           ])
