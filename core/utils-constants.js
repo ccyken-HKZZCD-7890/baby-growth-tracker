@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.4.4';
-export const CORE_BUILD = 'v1.4.4';
+export const APP_VERSION = 'v1.4.5';
+export const CORE_BUILD = 'v1.4.5';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
