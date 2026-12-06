@@ -4,15 +4,15 @@
    2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.4.5.5';
+const CACHE_NAME = 'baby-tracker-shell-v1.4.5.6';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './base.css?v=1.4.5',
-  './charts-growth.css?v=1.4.5',
-  './diaper-plugin.css?v=1.4.5',
+  './base.css?v=1.4.5.6',
+  './charts-growth.css?v=1.4.5.6',
+  './diaper-plugin.css?v=1.4.5.6',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

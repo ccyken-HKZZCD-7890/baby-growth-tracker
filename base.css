@@ -33,26 +33,17 @@
   --on-accent: #ffffff;
   --strip-badge-bg: rgba(0, 0, 0, 0.22);
 
-  /* Fluid Touch Targets & Spacing (elderly-friendly floor >= 36px/42px/48px on 393px iPhone 15 Pro, capping cleanly on desktop) */
+  /* Touch Targets, Spacing & Typography */
   --tap-size-sm: clamp(36px, 20px + 4.2vw, 40px);
   --tap-size: clamp(42px, 24px + 4.8vw, 46px);
-  --tap-size-lg: clamp(48px, 28px + 5.2vw, 54px);
   --content-gap: 4px;
-
-  /* Fluid Component Dimensions & Typography */
   --card-pad-y: 9px;
   --card-pad-x: 9px;
-  --chip-min-h: clamp(32px, 2px + 8.5vw, 46px);
-  --ml-chip-min-h: clamp(32px, 10vw, 48px);
-  --nav-tab-min-h: clamp(42px, 22px + 5.5vw, 54px);
+  --nav-tab-min-h: 42px;
 
   --fs-stat-label: clamp(0.65rem, 0.45rem + 0.6vw, 0.78rem);
   --fs-stat-val: clamp(0.82rem, 0.45rem + 1.1vw, 1.05rem);
-  --fs-mode-btn: clamp(17.5px, 7px + 2.8vw, 20.5px);
   --fs-field-label: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
-  --fs-chip: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
-  --fs-ml-input: clamp(1.12rem, 0.5rem + 1.8vw, 1.48rem);
-  --fs-save-btn: clamp(1.1rem, 0.75rem + 1vw, 1.3rem);
 
   --radius-sm: 9px;
   --radius-md: 12px;
@@ -739,7 +730,7 @@ a:focus-visible {
 }
 
 .bottom-tab {
-  min-height: 42px;
+  min-height: var(--nav-tab-min-h);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
