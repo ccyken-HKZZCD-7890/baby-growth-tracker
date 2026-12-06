@@ -37,11 +37,11 @@
   --tap-size-sm: clamp(36px, 20px + 4.2vw, 40px);
   --tap-size: clamp(42px, 24px + 4.8vw, 46px);
   --tap-size-lg: clamp(48px, 28px + 5.2vw, 54px);
-  --content-gap: clamp(6px, 1.5vw, 12px);
+  --content-gap: 4px;
 
   /* Fluid Component Dimensions & Typography */
-  --card-pad-y: clamp(9px, 2.4vw, 16px);
-  --card-pad-x: clamp(10px, 2.8vw, 18px);
+  --card-pad-y: 7px;
+  --card-pad-x: 9px;
   --chip-min-h: clamp(32px, 2px + 8.5vw, 46px);
   --ml-chip-min-h: clamp(32px, 10vw, 48px);
   --nav-tab-min-h: clamp(42px, 22px + 5.5vw, 54px);
@@ -108,6 +108,10 @@
 
 [hidden] {
   display: none !important;
+}
+
+html {
+  font-size: 17px;
 }
 
 html,
@@ -252,7 +256,7 @@ a:focus-visible {
 
 .brand-title {
   margin: 0;
-  font-size: clamp(0.82rem, 3.1vw, 1.08rem);
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -279,13 +283,13 @@ a:focus-visible {
 }
 
 .icon-btn {
-  min-height: var(--tap-size-sm);
+  min-height: 35px;
   padding: clamp(4px, 1.2vw, 6px) clamp(8px, 2vw, 14px);
   border-radius: var(--radius-pill);
   border: 1.5px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: clamp(0.74rem, 0.55rem + 0.5vw, 0.86rem);
+  font-size: 11px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -703,7 +707,7 @@ a:focus-visible {
 }
 
 .bottom-tab {
-  min-height: var(--nav-tab-min-h);
+  min-height: 42px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -729,7 +733,7 @@ a:focus-visible {
 }
 
 .tab-text {
-  font-size: clamp(0.66rem, 0.48rem + 0.55vw, 0.78rem);
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -871,11 +875,11 @@ a:focus-visible {
 
 .btn-primary-save {
   width: 100%;
-  min-height: var(--tap-size-lg);
+  min-height: 45px;
   border: 0;
   background: var(--milk);
   color: var(--on-accent);
-  font-size: var(--fs-save-btn);
+  font-size: 21px;
   box-shadow: var(--shadow-sm);
 }
 
@@ -1002,12 +1006,12 @@ a:focus-visible {
 }
 
 .mode-btn {
-  min-height: var(--tap-size);
+  min-height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--fs-mode-btn);
+  font-size: 19px;
   font-weight: 900;
   padding: 3px 1px;
   white-space: nowrap;
@@ -1015,7 +1019,7 @@ a:focus-visible {
 
 /* Keep 4-character "體溫生長" at its original compact size while enlarging the other 4 mode tabs */
 .mode-btn:nth-child(4) {
-  font-size: clamp(0.86rem, 0.55rem + 0.9vw, 1.05rem);
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -1123,7 +1127,7 @@ a:focus-visible {
   border-radius: var(--radius-pill);
   border: 2px solid var(--border);
   background: var(--surface);
-  font-size: clamp(0.9rem, 0.65rem + 0.7vw, 1rem);
+  font-size: 15px;
   font-weight: 800;
 }
 .btn-start { border-color: var(--milk); background: var(--milk); color: var(--on-accent); }
@@ -1137,7 +1141,7 @@ a:focus-visible {
 }
 
 .feed-mode-btn {
-  min-height: var(--tap-size);
+  min-height: 42px;
   border-radius: var(--radius-sm);
   border: 2px solid var(--border);
   background: var(--surface-alt);
@@ -1168,12 +1172,12 @@ a:focus-visible {
 }
 
 .btn-step {
-  min-height: var(--ml-chip-min-h);
+  min-height: 36px;
   border-radius: var(--radius-sm);
   border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: clamp(0.88rem, 0.6rem + 0.85vw, 1.05rem);
+  font-size: 16px;
   font-weight: 900;
 }
 
@@ -1185,10 +1189,10 @@ a:focus-visible {
 
 .ml-input-wrap input {
   text-align: center;
-  font-size: var(--fs-ml-input);
+  font-size: 19px;
   font-weight: 900;
   padding: 3px 32px 3px 8px;
-  min-height: var(--ml-chip-min-h);
+  min-height: 36px;
 }
 
 .unit-label {
@@ -1207,12 +1211,12 @@ a:focus-visible {
 }
 
 .ml-chip {
-  min-height: var(--ml-chip-min-h);
+  min-height: 39px;
   border-radius: var(--radius-sm);
   border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: clamp(1.25rem, 0.85rem + 1.35vw, 1.55rem);
+  font-size: 24px;
   font-weight: 900;
 }
 
@@ -1236,13 +1240,13 @@ a:focus-visible {
 .diaper-type-btn,
 .urine-color-btn,
 .poop-color-btn {
-  min-height: var(--chip-min-h);
+  min-height: 34px;
   padding: 3px 5px;
   border-radius: var(--radius-sm);
   border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: var(--fs-chip);
+  font-size: 17px;
   font-weight: 800;
   line-height: 1.2;
   text-align: center;
