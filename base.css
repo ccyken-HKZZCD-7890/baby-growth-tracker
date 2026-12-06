@@ -563,7 +563,7 @@ a:focus-visible {
 .mode-panel:has(.feed-mode-toggle:not([hidden])),
 .record-form:has(.feed-mode-toggle:not([hidden])) {
   flex: 1 1 auto;
-  justify-content: space-between;
+  justify-content: flex-start;
 }
 
 /* Lock outer viewport for tabs with pinned controls (Timeline / History / Charts / Growth / Growth-Chart) */
