@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-Hant-HK">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>BB成長記錄表</title>
-  <meta name="description" content="香港新手爸媽全模組化離線育兒記錄表：食奶、瞓覺、換片、體溫生長、24H時間線、圖表、WHO生長百分位曲線、成長檔案、尿片格價與存貨倉、白噪音安撫機及多人Google雙雲端免費同步">
+  <meta name="description"
+    content="香港新手爸媽全模組化離線育兒記錄表：食奶、瞓覺、換片、體溫生長、24H時間線、圖表、WHO生長百分位曲線、成長檔案、尿片格價與存貨倉、白噪音安撫機及多人Google雙雲端免費同步">
   <meta name="theme-color" content="#f8f6f2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141518" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" id="meta-theme-color" content="#f8f6f2">
@@ -15,10 +17,11 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="stylesheet" href="./base.css?v=1.4.5.3">
+  <link rel="stylesheet" href="./base.css?v=1.4.5.4">
   <link rel="stylesheet" href="./charts-growth.css?v=1.4.5.">
   <link rel="stylesheet" href="./diaper-plugin.css?v=1.4.5">
 </head>
+
 <body>
   <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
@@ -95,13 +98,15 @@
 
       <section id="handover-bar" class="handover-bar is-empty" aria-label="交更一句話與今日交帶">
         <div class="handover-main">
-          <button id="btn-handover-done" type="button" class="handover-check" aria-label="標記交更交帶已完成" aria-pressed="false" hidden>○</button>
+          <button id="btn-handover-done" type="button" class="handover-check" aria-label="標記交更交帶已完成"
+            aria-pressed="false" hidden>○</button>
           <button id="btn-open-handover" type="button" class="handover-text-btn" aria-label="編輯交更便條">
             <span id="handover-text" class="handover-text">📌 交更便條：按此寫低今日交帶（例：已食維他命D、下餐加10ml）</span>
             <span id="handover-meta" class="handover-meta" hidden></span>
           </button>
         </div>
-        <button id="btn-edit-handover" type="button" class="btn-mini handover-edit-btn" aria-label="寫或修改交更便條">✏️</button>
+        <button id="btn-edit-handover" type="button" class="btn-mini handover-edit-btn"
+          aria-label="寫或修改交更便條">✏️</button>
       </section>
     </div>
 
@@ -112,63 +117,28 @@
 
     <!-- 底部 5 大分頁常駐導覽列 -->
     <nav class="bottom-nav" role="tablist" aria-label="主要功能分頁">
-      <button
-        id="tab-record"
-        type="button"
-        class="bottom-tab"
-        role="tab"
-        data-tab="record"
-        aria-selected="true"
-        tabindex="0"
-      >
+      <button id="tab-record" type="button" class="bottom-tab" role="tab" data-tab="record" aria-selected="true"
+        tabindex="0">
         <span class="tab-icon" aria-hidden="true">🍼<span id="tab-live-dot" class="tab-live-dot" hidden>●</span></span>
         <span class="tab-text">快記</span>
       </button>
-      <button
-        id="tab-timeline"
-        type="button"
-        class="bottom-tab"
-        role="tab"
-        data-tab="timeline"
-        aria-selected="false"
-        tabindex="-1"
-      >
+      <button id="tab-timeline" type="button" class="bottom-tab" role="tab" data-tab="timeline" aria-selected="false"
+        tabindex="-1">
         <span class="tab-icon" aria-hidden="true">🕒</span>
         <span class="tab-text">時間線</span>
       </button>
-      <button
-        id="tab-history"
-        type="button"
-        class="bottom-tab"
-        role="tab"
-        data-tab="history"
-        aria-selected="false"
-        tabindex="-1"
-      >
+      <button id="tab-history" type="button" class="bottom-tab" role="tab" data-tab="history" aria-selected="false"
+        tabindex="-1">
         <span class="tab-icon" aria-hidden="true">📋</span>
         <span class="tab-text">過往清單</span>
       </button>
-      <button
-        id="tab-charts"
-        type="button"
-        class="bottom-tab"
-        role="tab"
-        data-tab="charts"
-        aria-selected="false"
-        tabindex="-1"
-      >
+      <button id="tab-charts" type="button" class="bottom-tab" role="tab" data-tab="charts" aria-selected="false"
+        tabindex="-1">
         <span class="tab-icon" aria-hidden="true">📊</span>
         <span class="tab-text">圖表</span>
       </button>
-      <button
-        id="tab-more"
-        type="button"
-        class="bottom-tab"
-        role="tab"
-        data-tab="more"
-        aria-selected="false"
-        tabindex="-1"
-      >
+      <button id="tab-more" type="button" class="bottom-tab" role="tab" data-tab="more" aria-selected="false"
+        tabindex="-1">
         <span class="tab-icon" aria-hidden="true">⋯</span>
         <span class="tab-text">更多</span>
       </button>
@@ -244,7 +214,8 @@
           <span class="section-subtitle">1. 主設定人連線（沿用原 /exec 網址，免重授權）</span>
           <div class="form-field">
             <label for="input-sync-url">Google 網頁應用程式網址 (exec URL)</label>
-            <input id="input-sync-url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+            <input id="input-sync-url" type="url" autocomplete="off"
+              placeholder="https://script.google.com/macros/s/.../exec">
           </div>
           <div class="modal-grid-2">
             <div class="form-field">
@@ -271,7 +242,8 @@
           <div class="form-field">
             <label for="input-invite-code">貼上家庭邀請碼 (BBSYNC1:...)</label>
             <div class="sync-row">
-              <textarea id="input-invite-code" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="貼上 WhatsApp 收到嘅家庭邀請碼…"></textarea>
+              <textarea id="input-invite-code" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false"
+                placeholder="貼上 WhatsApp 收到嘅家庭邀請碼…"></textarea>
               <button id="btn-apply-invite" type="button" class="btn-primary">連線</button>
             </div>
           </div>
@@ -290,7 +262,8 @@
           <button id="btn-clear-all-growth" type="button" class="btn-secondary btn-full">
             🗑️ 一鍵清空所有成長檔案
           </button>
-          <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100% 保留；雲端備份與還原直接讀寫「BB成長記錄_雲端資料庫/backup-latest.json」（包含日常記錄、成長檔案、BB 出生資料及媽媽袋清單）。</p>
+          <p class="helper-text">清空快取只刪除「已成功上傳 Google Drive」嘅本機暫存，Drive 原圖 100%
+            保留；雲端備份與還原直接讀寫「BB成長記錄_雲端資料庫/backup-latest.json」（包含日常記錄、成長檔案、BB 出生資料及媽媽袋清單）。</p>
         </div>
 
         <div class="share-section">
@@ -303,14 +276,16 @@
           <button id="btn-archive-purge" type="button" class="btn-archive-purge">
             📦 封存超過 60 日舊資料上 Google Drive 並清理本機
           </button>
-          <p class="helper-text">會自動將舊記錄按月份存成 archive-YYYY-MM.json 並先更新 backup-latest.json，再同步清理本機與試算表（寫入防復活標記），日後隨時可於「過往清單 → ☁️ Drive 封存」翻查。</p>
+          <p class="helper-text">會自動將舊記錄按月份存成 archive-YYYY-MM.json 並先更新
+            backup-latest.json，再同步清理本機與試算表（寫入防復活標記），日後隨時可於「過往清單 → ☁️ Drive 封存」翻查。</p>
         </div>
       </div>
     </div>
   </div>
 
   <!-- ==================== 分享與匯出彈窗 ==================== -->
-  <div id="modal-share" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-share-title" hidden>
+  <div id="modal-share" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-share-title"
+    hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
         <h2 id="modal-share-title">📤 分享與匯出記錄</h2>
@@ -352,7 +327,8 @@
   </div>
 
   <!-- ==================== 交更便條編輯彈窗 ==================== -->
-  <div id="modal-handover" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-handover-title" hidden>
+  <div id="modal-handover" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-handover-title"
+    hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
         <h2 id="modal-handover-title">📌 交更便條／今日交帶</h2>
@@ -368,7 +344,8 @@
         </div>
         <div class="form-field">
           <label for="input-handover-text">交帶內容（最多 120 字・多人同步可見）</label>
-          <textarea id="input-handover-text" rows="3" maxlength="120" placeholder="例：今朝 8 點已食維他命 D，下餐試加 10 ml…"></textarea>
+          <textarea id="input-handover-text" rows="3" maxlength="120"
+            placeholder="例：今朝 8 點已食維他命 D，下餐試加 10 ml…"></textarea>
         </div>
         <div class="modal-footer">
           <button id="btn-clear-handover" type="button" class="btn-secondary">清空便條</button>
@@ -379,7 +356,8 @@
   </div>
 
   <!-- ==================== 自定義項目管理彈窗 ==================== -->
-  <div id="modal-custom" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-custom-title" hidden>
+  <div id="modal-custom" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-custom-title"
+    hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
         <h2 id="modal-custom-title">⚙ 管理「更多」自定義項目</h2>
@@ -406,7 +384,8 @@
   </div>
 
   <!-- ==================== 通用動態彈窗（供獨立模組如疫苗接種詳情使用） ==================== -->
-  <div id="modal-dynamic" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-dynamic-title" hidden>
+  <div id="modal-dynamic" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-dynamic-title"
+    hidden>
     <div class="modal-card">
       <div class="modal-header">
         <h2 id="modal-dynamic-title">詳情</h2>
@@ -417,7 +396,8 @@
   </div>
 
   <!-- ==================== 當日全部換片相簿彈窗（Layer 1） ==================== -->
-  <div id="modal-photo-gallery" class="modal-backdrop modal-layer-gallery" role="dialog" aria-modal="true" aria-labelledby="modal-gallery-title" hidden>
+  <div id="modal-photo-gallery" class="modal-backdrop modal-layer-gallery" role="dialog" aria-modal="true"
+    aria-labelledby="modal-gallery-title" hidden>
     <div class="modal-card modal-gallery-card">
       <div class="modal-header">
         <h2 id="modal-gallery-title">📷 當日換片相簿</h2>
@@ -447,7 +427,8 @@
   </div>
 
   <!-- ==================== 全尺寸高清睇相彈窗（Layer 2） ==================== -->
-  <div id="modal-photo" class="modal-backdrop modal-layer-photo" role="dialog" aria-modal="true" aria-labelledby="modal-photo-title" hidden>
+  <div id="modal-photo" class="modal-backdrop modal-layer-photo" role="dialog" aria-modal="true"
+    aria-labelledby="modal-photo-title" hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
         <h2 id="modal-photo-title">📷 換片相片</h2>
@@ -467,7 +448,8 @@
   </div>
 
   <!-- ==================== 通用無障礙確認彈窗（Layer 3） ==================== -->
-  <div id="modal-confirm" class="modal-backdrop modal-layer-confirm" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title" hidden>
+  <div id="modal-confirm" class="modal-backdrop modal-layer-confirm" role="dialog" aria-modal="true"
+    aria-labelledby="modal-confirm-title" hidden>
     <div class="modal-card modal-compact">
       <div class="modal-header">
         <h2 id="modal-confirm-title">確認操作</h2>
@@ -484,7 +466,8 @@
   </div>
 
   <!-- 純黑省電防誤觸模式覆蓋層（白噪音專用・唔照醒 BB） -->
-  <div id="wn-blackout-overlay" class="wn-blackout-overlay" role="dialog" aria-modal="true" aria-label="白噪音純黑防誤觸模式" hidden>
+  <div id="wn-blackout-overlay" class="wn-blackout-overlay" role="dialog" aria-modal="true" aria-label="白噪音純黑防誤觸模式"
+    hidden>
     <div class="wn-blackout-inner">
       <p id="wn-blackout-info" class="wn-blackout-info">🌊 播放中</p>
       <p class="wn-blackout-hint">快速輕點畫面兩下解鎖返回</p>
@@ -501,4 +484,5 @@
   <!-- 原生 ES Module 單一入口 -->
   <script type="module" src="./core/app-shell.js?v=1.4.5"></script>
 </body>
+
 </html>

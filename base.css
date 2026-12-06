@@ -206,7 +206,7 @@ a:focus-visible {
 /* ==================== App Shell Layout ==================== */
 .app-shell {
   width: 100%;
-  max-width: 780px;
+  max-width: 500px;
   min-height: 100vh;
   min-height: 100dvh;
   margin-inline: auto;
@@ -558,12 +558,20 @@ a:focus-visible {
   padding-block-end: calc(var(--nav-tab-min-h) + 7px + env(safe-area-inset-bottom));
 }
 
+/* Keep natural content flow so "recent records" sits cleanly right below the save button */
 .app-shell:has(.feed-mode-toggle:not([hidden])) .main-content,
 .tab-panel:has(.feed-mode-toggle:not([hidden])),
 .mode-panel:has(.feed-mode-toggle:not([hidden])),
 .record-form:has(.feed-mode-toggle:not([hidden])) {
-  flex: 1 1 auto;
-  justify-content: flex-start;
+  flex: 0 0 auto;
+}
+
+/* Breathe naturally on taller phones (> 880px, e.g. Pro Max / Plus) without affecting iPhone 15 Pro (852px) */
+@media (min-height: 880px) {
+  :root {
+    --content-gap: 8px;
+    --card-pad-y: 10px;
+  }
 }
 
 /* Lock outer viewport for tabs with pinned controls (Timeline / History / Charts / Growth / Growth-Chart) */

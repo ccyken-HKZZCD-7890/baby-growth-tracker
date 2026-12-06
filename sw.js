@@ -4,7 +4,7 @@
    2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.4.5.3';
+const CACHE_NAME = 'baby-tracker-shell-v1.4.5.4';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
@@ -91,7 +91,7 @@ self.addEventListener('fetch', (event) => {
       .then((networkResp) => {
         if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
           const clone = networkResp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => {});
+          caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => { });
         }
         return networkResp;
       })
