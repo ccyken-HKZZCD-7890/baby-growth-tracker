@@ -48,7 +48,7 @@
 
   --fs-stat-label: clamp(0.65rem, 0.45rem + 0.6vw, 0.78rem);
   --fs-stat-val: clamp(0.82rem, 0.45rem + 1.1vw, 1.05rem);
-  --fs-mode-btn: clamp(0.94rem, 0.65rem + 0.85vw, 1.12rem);
+  --fs-mode-btn: clamp(1.02rem, 0.72rem + 0.9vw, 1.2rem);
   --fs-field-label: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-chip: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-ml-input: clamp(1.12rem, 0.5rem + 1.8vw, 1.48rem);
@@ -551,7 +551,7 @@ a:focus-visible {
 
 /* Fill vertical viewport ONLY on the Milk Feeding tab so bottom bar sits flush without stretching shorter tabs */
 .app-shell:has(.feed-mode-toggle:not([hidden])) {
-  padding-block-end: calc(var(--nav-tab-min-h) + 12px + env(safe-area-inset-bottom));
+  padding-block-end: calc(var(--nav-tab-min-h) + 7px + env(safe-area-inset-bottom));
 }
 
 .app-shell:has(.feed-mode-toggle:not([hidden])) .main-content,
@@ -1008,8 +1008,8 @@ a:focus-visible {
   background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-mode-btn);
-  font-weight: 800;
-  padding: 3px 2px;
+  font-weight: 900;
+  padding: 3px 1px;
   white-space: nowrap;
 }
 
@@ -1206,7 +1206,7 @@ a:focus-visible {
   border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: clamp(1rem, 0.6rem + 1.2vw, 1.3rem);
+  font-size: clamp(1.25rem, 0.85rem + 1.35vw, 1.55rem);
   font-weight: 900;
 }
 
