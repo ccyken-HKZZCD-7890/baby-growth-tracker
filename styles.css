@@ -3128,7 +3128,7 @@ a:focus-visible {
   }
 
   .mode-btn {
-    min-height: 38px;
+    min-height: 36px;
     font-size: 1rem;
   }
 
@@ -3182,8 +3182,8 @@ a:focus-visible {
   }
 
   .ml-chip {
-    min-height: 40px;
-    font-size: 1.2rem;
+    min-height: 38px;
+    font-size: 1.4rem;
   }
 
   .breast-side-btn,
@@ -3210,8 +3210,8 @@ a:focus-visible {
   }
 
   .btn-primary-save {
-    min-height: 47px;
-    font-size: 1.2rem;
+    min-height: 44px;
+    font-size: 1.3rem;
   }
 
   .last-preview-btn {
