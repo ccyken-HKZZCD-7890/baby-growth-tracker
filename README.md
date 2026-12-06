@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.4（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.4.5（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.4`（2026-12-05｜新增獨立懶加載外掛 **「🧷 尿片格價與存貨倉」**：支援電話＋電腦 Cap 圖雙模自動入資料、`$/片` 單價排名、與日常「換片」快記自動連動扣減存貨及預計夠用日數，並對齊 Google 雙雲端同步與全庫備份）  
+> **目前版本**：`v1.4.5`（2026-12-06｜新增 iPhone Pro / Pro Max Safari「一頁睇晒」首屏高度適配、`.gitignore` 保護 `server/Code.gs` 密碼，並統一全站快取與版本號至 `v1.4.5`；建基於 `v1.4`「🧷 尿片格價與存貨倉」外掛與雙雲端同步）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。
@@ -79,8 +79,11 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 ```text
 baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專案文件）
 ├── index.html                       # 單一輕量外殼（摘要、便條、常駐條、5分頁底欄、多層彈窗）
-├── styles.css                       # 全站自適應樣式（單手首屏、電腦1040px放大、固定滾動、列印）
+├── base.css                         # 核心樣式（流體尺寸、iPhone一頁睇晒、電腦1040px放大、列印）
+├── charts-growth.css                # 獨立分拆：圖表與生長曲線專用樣式
+├── diaper-plugin.css                # 獨立分拆：尿片格價與存貨倉外掛專用樣式
 ├── sw.js                            # 離線優先 Service Worker（預快取全部 core/ 與 modules/）
+├── .gitignore                       # Git 忽略清單（保護含真實密碼之 server/Code.gs 與暫存檔）
 ├── manifest.webmanifest             # PWA 主畫面設定檔
 ├── icon-192.png                     # PWA 圖示 (192x192)
 ├── icon-512.png                     # PWA 圖示 (512x512)

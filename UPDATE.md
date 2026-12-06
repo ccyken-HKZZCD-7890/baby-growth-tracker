@@ -3,8 +3,15 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.4.4`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.4.5`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.4.5（2026-12-06）— iPhone Pro / Pro Max「一頁睇晒」首屏優化、`.gitignore` 密碼保護與全專案版本號統一
+- **iPhone Pro / Pro Max 首屏「一頁睇晒」修正（`base.css`）**：針對 iPhone Safari 扣除頂部 Dynamic Island 及底部網址列後可用高度較緊（Pro 約 `660–715px`、Pro Max 約 `760–810px`），收緊 `--content-gap`、`--card-pad-y` 與 `.app-shell` 底部安全距 `padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom))`，並新增高度感知規則 `@media (max-width: 520px) and (max-height: 820px)`，確保「食奶」分頁一打開即見並按到「✅ 儲存今餐食奶記錄」，唔使上下碌亦唔會被底欄遮住（無須重部署 Google 試算表後端 `Code.gs`）。
+- **新增 `.gitignore` 密碼與暫存檔保護（`.gitignore`）**：自動忽略含真實 `FAMILY_SECRET` 密碼嘅 `server/Code.gs`、`.env*`、`.clasp.json`、`*.bk`、`*.csv` 及系統／編輯器暫存檔，防止用電腦 Git 推送上 GitHub 時誤洩漏密碼（若使用 GitHub 網頁版拖曳上傳，仍須手動避開 `server/`）。
+- **統一全專案版本號至 `v1.4.5`（`core/utils-constants.js`、`index.html`、`sw.js`、`tests.html`、`tests/tests.js`）**：對齊 `APP_VERSION`、`CORE_BUILD`、畫面版本徽章、模組載入 `?v=1.4.5`、Service Worker 快取註解與測試斷言，消除舊快取混載。
 
 ---
 

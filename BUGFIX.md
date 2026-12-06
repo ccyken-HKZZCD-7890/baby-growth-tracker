@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-06（對應版本 **`v1.4.4`**／快取 **`baby-tracker-shell-v1.4.4`**）
+> **最新更新日期**：2026-12-06（對應版本 **`v1.4.5`**／快取 **`baby-tracker-shell-v1.4.5`**）
 
 ---
 
@@ -26,7 +26,7 @@
 
 ## 4. Service Worker 舊快取導致新舊檔案混載（v0.5 → v0.6 已修復，v1.3 擴充預快取）
 
-* **修復方法**：`sw.js` 採用 **Network-First（有網優先下載最新檔案，斷網自動回退離線快取）**；每次更新必須遞增 `CACHE_NAME`（現為 `baby-tracker-shell-v1.4`）並預快取全部 `core/` 與 `modules/` 檔案（含 `mod-growth-chart.js`、`mod-bag.js` 與 `mod-diaper.js`）。
+* **修復方法**：`sw.js` 採用 **Network-First（有網優先下載最新檔案，斷網自動回退離線快取）**；每次更新必須遞增 `CACHE_NAME`（現為 `baby-tracker-shell-v1.4.5`）並預快取全部 `core/` 與 `modules/` 檔案（含 `mod-growth-chart.js`、`mod-bag.js` 與 `mod-diaper.js`）。
 
 ## 5. 編輯換片彈窗自動彈出縮圖＋多層彈窗誤關底層視窗（v0.8 已修復，v1.2.1 再強化）
 
@@ -131,3 +131,9 @@
 * **現象**：喺 iPhone 15 Pro（主畫面 PWA 或 Safari）打開「快記」等分頁時，底部 5 個分頁導覽列（`.bottom-nav`）會浮喺畫面半空，下面出現一條空白底邊。
 * **真正成因**：`.app-shell` 設定咗 `container-type: inline-size`；喺 CSS 規範下，容器查詢屬性會產生 layout containment，令 `.app-shell` 變成內部 `position: fixed` 元件（`.bottom-nav`）嘅定位基準。當內容高度未滿一屏時，`bottom: 0` 會貼喺 `.app-shell` 底部而唔係手機螢幕最底。
 * **修復方法**：將 `container-type: inline-size` 移落 `.main-content`（裡面冇 `position: fixed` 元件），並為 `.app-shell` 補上 `min-height: 100dvh`，`.bottom-nav` 即重新貼實手機螢幕最底。
+
+## 22. iPhone Pro / Pro Max（Safari）首屏超出高度、儲存大掣被底欄遮住／要上下碌（v1.4.5 已修復）
+
+* **現象**：喺 iPhone Pro（`393px` 闊）同 Pro Max（`430px` 闊）用 Safari 打開「快記 → 食奶」分頁時，雖然底欄已貼底，但底部「✅ 儲存今餐食奶記錄」大掣仍被 `.bottom-nav` 遮住或要上下碌先撳到。
+* **真正成因**：iPhone Safari 扣除頂部 Dynamic Island／狀態列與底部網址列後，實際可用高度僅約 `660–715px`（Pro）及 `760–810px`（Pro Max）。單靠闊度 `clamp(...vw)` 放大字體與按鈕時，垂直總高度會撐高至約 `722px`，超出 Safari 首屏可用高度。
+* **修復方法（`base.css`）**：為 `.app-shell` 保留 `padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom))`，並新增高度感知規則 `@media (max-width: 520px) and (max-height: 820px)` 收緊 `--content-gap: 4px`、`--card-pad-y: 6px`、`--tap-size: 38px`、`--tap-size-lg: 44px` 及各分條內距，令「食奶」首屏保持約 `594px` 一頁睇晒免捲動。
