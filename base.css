@@ -48,7 +48,7 @@
 
   --fs-stat-label: clamp(0.65rem, 0.45rem + 0.6vw, 0.78rem);
   --fs-stat-val: clamp(0.82rem, 0.45rem + 1.1vw, 1.05rem);
-  --fs-mode-btn: clamp(1.02rem, 0.72rem + 0.9vw, 1.2rem);
+  --fs-mode-btn: clamp(17.5px, 7px + 2.8vw, 20.5px);
   --fs-field-label: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-chip: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-ml-input: clamp(1.12rem, 0.5rem + 1.8vw, 1.48rem);
@@ -1011,6 +1011,12 @@ a:focus-visible {
   font-weight: 900;
   padding: 3px 1px;
   white-space: nowrap;
+}
+
+/* Keep 4-character "體溫生長" at its original compact size while enlarging the other 4 mode tabs */
+.mode-btn:nth-child(4) {
+  font-size: clamp(0.86rem, 0.55rem + 0.9vw, 1.05rem);
+  font-weight: 800;
 }
 
 .mode-btn[aria-pressed="true"] {
