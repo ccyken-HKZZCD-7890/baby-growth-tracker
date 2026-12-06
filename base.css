@@ -37,10 +37,10 @@
   --tap-size-sm: clamp(36px, 20px + 4.2vw, 40px);
   --tap-size: clamp(42px, 24px + 4.8vw, 46px);
   --tap-size-lg: clamp(48px, 28px + 5.2vw, 54px);
-  --content-gap: clamp(5px, 1.3vw, 10px);
+  --content-gap: clamp(6px, 1.5vw, 12px);
 
   /* Fluid Component Dimensions & Typography */
-  --card-pad-y: clamp(7px, 2vw, 14px);
+  --card-pad-y: clamp(9px, 2.4vw, 16px);
   --card-pad-x: clamp(10px, 2.8vw, 18px);
   --chip-min-h: clamp(32px, 2px + 8.5vw, 46px);
   --ml-chip-min-h: clamp(32px, 10vw, 48px);
@@ -48,7 +48,7 @@
 
   --fs-stat-label: clamp(0.65rem, 0.45rem + 0.6vw, 0.78rem);
   --fs-stat-val: clamp(0.82rem, 0.45rem + 1.1vw, 1.05rem);
-  --fs-mode-btn: clamp(0.86rem, 0.55rem + 0.9vw, 1.05rem);
+  --fs-mode-btn: clamp(0.94rem, 0.65rem + 0.85vw, 1.12rem);
   --fs-field-label: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-chip: clamp(0.78rem, 0.5rem + 0.8vw, 0.94rem);
   --fs-ml-input: clamp(1.12rem, 0.5rem + 1.8vw, 1.48rem);
@@ -208,7 +208,7 @@ a:focus-visible {
   margin-inline: auto;
   padding-block-start: max(4px, env(safe-area-inset-top));
   padding-inline: clamp(10px, 2.6vw, 24px);
-  padding-block-end: calc(var(--nav-tab-min-h) + 12px + env(safe-area-inset-bottom));
+  padding-block-end: calc(var(--nav-tab-min-h) + 24px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: var(--content-gap);
@@ -547,6 +547,19 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--content-gap);
+}
+
+/* Fill vertical viewport ONLY on the Milk Feeding tab so bottom bar sits flush without stretching shorter tabs */
+.app-shell:has(.feed-mode-toggle:not([hidden])) {
+  padding-block-end: calc(var(--nav-tab-min-h) + 12px + env(safe-area-inset-bottom));
+}
+
+.app-shell:has(.feed-mode-toggle:not([hidden])) .main-content,
+.tab-panel:has(.feed-mode-toggle:not([hidden])),
+.mode-panel:has(.feed-mode-toggle:not([hidden])),
+.record-form:has(.feed-mode-toggle:not([hidden])) {
+  flex: 1 1 auto;
+  justify-content: space-between;
 }
 
 /* Lock outer viewport for tabs with pinned controls (Timeline / History / Charts / Growth / Growth-Chart) */
@@ -1123,8 +1136,8 @@ a:focus-visible {
   border: 2px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: clamp(0.82rem, 0.55rem + 0.8vw, 0.98rem);
-  font-weight: 800;
+  font-size: clamp(1.02rem, 0.72rem + 0.95vw, 1.2rem);
+  font-weight: 900;
 }
 
 .feed-mode-btn[aria-pressed="true"] {
@@ -2818,45 +2831,6 @@ a:focus-visible {
 
   .sleep-btn-row > button {
     flex: 1;
-  }
-}
-
-/* ==================== One-Screen Fit for iPhone Pro & Pro Max ==================== */
-@media (max-width: 520px) and (max-height: 820px) {
-  :root {
-    --tap-size-sm: 34px;
-    --tap-size: 38px;
-    --tap-size-lg: 44px;
-    --content-gap: 4px;
-    --card-pad-y: 6px;
-    --chip-min-h: 32px;
-    --ml-chip-min-h: 34px;
-    --nav-tab-min-h: 40px;
-  }
-
-  .app-shell {
-    padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom));
-  }
-
-  .shell-record-head {
-    gap: 4px;
-  }
-
-  .stat-item {
-    padding: 3px 4px;
-    gap: 1px;
-  }
-
-  .handover-bar {
-    padding: 4px 8px;
-  }
-
-  .timer-bar {
-    padding: 4px 8px;
-  }
-
-  .quick-ml-grid {
-    gap: 4px;
   }
 }
 
