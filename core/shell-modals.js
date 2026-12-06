@@ -967,6 +967,23 @@ export function createShellModals({
       }, { toast: actions.toast });
     });
 
+    ui.btnClearAllGrowth?.addEventListener('click', async () => {
+      const yes = await modals.openConfirm({
+        title: '清空所有成長檔案？',
+        desc: '會清除全部加固食物、發展里程碑、疫苗接種記錄及相關時間線連動項目（如已連雙雲端亦會同步清除）；日常食奶、瞓覺、換片及生長曲線體重身高記錄唔會受影響。',
+        okText: '確認清空',
+        cancelText: '取消',
+        danger: true
+      });
+      if (!yes) return;
+      await runAction(async () => {
+        if (typeof actions.clearAllGrowth !== 'function') throw new AppError('清空功能尚未就緒');
+        const res = await actions.clearAllGrowth();
+        await refreshSyncModalInfo();
+        actions.toast(res.clearedGrowth > 0 ? '🗑️ 已清空 ' + res.clearedGrowth + ' 項成長檔案' : '目前沒有需要清空嘅成長檔案');
+      }, { toast: actions.toast });
+    });
+
     ui.btnCloudBackupNow?.addEventListener('click', async () => {
       const btn = ui.btnCloudBackupNow;
       btn.disabled = true;

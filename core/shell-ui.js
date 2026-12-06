@@ -120,6 +120,7 @@ export function createUiRefs(doc = document) {
     btnApplyInvite: byId('btn-apply-invite'),
     storageReportBox: byId('storage-report-box'),
     btnClearPhotoCache: byId('btn-clear-photo-cache'),
+    btnClearAllGrowth: byId('btn-clear-all-growth'),
     btnCloudBackupNow: byId('btn-cloud-backup-now'),
     btnCloudRestoreNow: byId('btn-cloud-restore-now'),
     btnArchivePurge: byId('btn-archive-purge'),

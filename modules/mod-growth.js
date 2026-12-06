@@ -818,7 +818,7 @@ function renderMilestoneTab(panel, growthMap) {
                 time: nextDone ? (it.time || ctx.utils.formatTimeHM(now)) : '',
                 note: it.note,
                 updatedAt: now,
-                deletedAt: null
+                deletedAt: nextDone ? null : now
               }, nextDone ? '🌟 恭喜 BB 達成里程碑（已同步至時間線及清單）！' : '已取消達成標記');
             }
           }),
@@ -942,7 +942,7 @@ function buildVaccineRow(it) {
             isCustom: it.isCustom,
             note: it.note || '',
             updatedAt: now,
-            deletedAt: null
+            deletedAt: nextDone ? null : (it.isCustom ? null : now)
           }, nextDone ? '💉 已記錄接種並同步至時間線及清單' : '已取消接種標記');
         }
       }),

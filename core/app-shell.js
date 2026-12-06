@@ -395,6 +395,60 @@ function initAppShell() {
     return clean;
   }
 
+  async function clearAllGrowth() {
+    const now = Date.now();
+    let clearedGrowth = 0;
+    const nextGrowth = state.growth.map((g) => {
+      if (!g || g.deletedAt) return g;
+      if (g.kind === 'solid' || g.isCustom || g.done) clearedGrowth += 1;
+      const nextItem = Utils.normalizeGrowthItem({
+        ...g,
+        done: false,
+        status: 'pending',
+        updatedAt: now,
+        deletedAt: now
+      });
+      return nextItem || g;
+    });
+
+    for (let i = 0; i < nextGrowth.length; i += 1) {
+      const g = nextGrowth[i];
+      if (g && g !== state.growth[i]) {
+        await db.putGrowthItem(g);
+      }
+    }
+    state.growth = nextGrowth;
+
+    let clearedLinked = 0;
+    const nextRecords = state.records.slice();
+    for (let i = 0; i < nextRecords.length; i += 1) {
+      const r = nextRecords[i];
+      if (!r || r.deletedAt) continue;
+      if (r.growthId || String(r.id || '').startsWith('gr_rec_')) {
+        const softDel = Utils.normalizeRecord({
+          ...r,
+          deletedAt: now,
+          updatedAt: now
+        });
+        if (softDel) {
+          nextRecords[i] = softDel;
+          await db.putRecord(softDel);
+          clearedLinked += 1;
+        }
+      }
+    }
+    if (clearedLinked > 0) {
+      state.records = nextRecords;
+      renderSummary();
+      notifyActiveModule('record_deleted');
+      scheduleSync();
+    }
+
+    notifyActiveModule('growth_saved');
+    scheduleSync({ growth: true });
+    return { clearedGrowth, clearedLinked };
+  }
+
   async function ensureGrowthLinkedRecords() {
     let added = 0;
     for (let i = 0; i < state.growth.length; i += 1) {
@@ -795,6 +849,7 @@ function initAppShell() {
         saveRecord,
         updateCustomTypes,
         updateHandover,
+        clearAllGrowth,
         restoreFromBackupJson,
         switchTab,
         toast

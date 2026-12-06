@@ -559,7 +559,7 @@ export function createUnifiedDB(customDbName) {
       totalRecords: records.length,
       activeRecords,
       softDeletedRecords,
-      growthCount: growth.filter((g) => !g.deletedAt).length,
+      growthCount: growth.filter((g) => !g.deletedAt && (g.kind === 'solid' || g.isCustom || g.done)).length,
       textKb: Math.max(1, Math.round(textBytes / 1024)),
       photoStats
     };
