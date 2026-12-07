@@ -49,7 +49,9 @@ function svgEl(tag, attrs, text) {
 function syncBabyProfileFromState() {
   const saved = ctx.getState().babyProfile;
   local.profile = ctx.utils.normalizeBabyProfile(saved);
-  if (!local.windowAutoSet && local.profile.birthDate) {
+  if (!local.profile.birthDate) {
+    local.windowAutoSet = false;
+  } else if (!local.windowAutoSet) {
     const age = ctx.utils.calculateBabyAge(local.profile.birthDate, Date.now());
     if (age.valid) {
       if (age.exactMonths <= 5.5) local.windowMax = 6;
@@ -311,10 +313,9 @@ function render(preserveScroll = true) {
 
   clear(rootEl);
 
-  const { records } = ctx.getState();
   const ageNow = local.profile.birthDate
     ? ctx.utils.calculateBabyAge(local.profile.birthDate, Date.now())
-    : { valid: false, label: '未設定出生日期（填寫後自動顯示 WHO 百分位線）' };
+    : { valid: false, label: '未設定出生日期（未出世／填寫後顯示 WHO 線）' };
 
   const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
   const fixedTop = el('div', { class: 'panel-fixed-top' });
@@ -338,7 +339,7 @@ function render(preserveScroll = true) {
     ])
   ]));
 
-  // 2. Baby Basic Profile Card (Birth Date + Sex -> Live Age)
+  // 2. Baby Basic Profile Card (Birth Date + Clear Button + Sex -> Live Age)
   const dobPicker = ctx.utils.createUnifiedDateInput({
     id: 'gc-baby-dob',
     value: local.profile.birthDate || ctx.utils.toLocalDateKey(Date.now()),
@@ -353,8 +354,25 @@ function render(preserveScroll = true) {
     }
   });
 
+  const handleClearBirthDate = async () => {
+    local.windowAutoSet = false;
+    local.selectedPointIndex = -1;
+    await saveBabyProfile({ ...local.profile, birthDate: '' }, '已清除出生日期');
+    syncBabyProfileFromState();
+    render(true);
+  };
+
   const dobContainer = local.profile.birthDate
-    ? dobPicker
+    ? el('div', { class: 'sync-row' }, [
+        dobPicker,
+        el('button', {
+          type: 'button',
+          class: 'btn-secondary btn-mini',
+          'aria-label': '清除 BB 出生日期',
+          text: '清除',
+          onClick: handleClearBirthDate
+        })
+      ])
     : el('div', { class: 'gc-dob-unset-row' }, [
         el('button', {
           type: 'button',
@@ -362,7 +380,10 @@ function render(preserveScroll = true) {
           text: '🎂 按此設定 BB 出生日期（開啟百分位線）',
           onClick: async () => {
             const today = ctx.utils.toLocalDateKey(Date.now());
+            local.windowAutoSet = false;
+            local.selectedPointIndex = -1;
             await saveBabyProfile({ ...local.profile, birthDate: today }, '已預設今日為出生日期，可按日期欄修改');
+            syncBabyProfileFromState();
             render(true);
           }
         })
@@ -378,7 +399,7 @@ function render(preserveScroll = true) {
     ]),
     el('div', { class: 'gc-profile-grid' }, [
       el('div', { class: 'form-field' }, [
-        el('label', { for: 'gc-baby-dob', text: '出生日期' }),
+        el('label', { for: 'gc-baby-dob', text: '出生日期（未出世可留空或清除）' }),
         dobContainer
       ]),
       el('div', { class: 'form-field' }, [
