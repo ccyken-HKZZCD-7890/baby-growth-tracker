@@ -12,7 +12,7 @@ const STORAGE_USAGE = 'bb_ai_ql_daily_usage_v1';
 const GEMINI_TIMEOUT_MS = 12000;
 
 export const GEMINI_QUICK_LOG_MODELS = [
-  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen'
 ];
