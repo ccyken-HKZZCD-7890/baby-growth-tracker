@@ -13,8 +13,7 @@ const GEMINI_TIMEOUT_MS = 25000;
 
 export const GEMINI_QUICK_LOG_MODELS = [
   'gemini-3.8-flash',
-  'gemini-4-hydrogen',
-  'gemini-2.5-flash'
+  'gemini-4-hydrogen'
 ];
 
 const SAMPLE_PROMPTS = [
@@ -239,19 +238,19 @@ async function parseWithGeminiApi(rawText, apiKey, baseDate = new Date()) {
     const timerId = controller ? setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS) : null;
 
     try {
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+        encodeURIComponent(modelId) + ':generateContent?key=' + encodeURIComponent(cleanKey);
       const res = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelId) + ':generateContent',
+        endpoint,
         {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': cleanKey
+            'Content-Type': 'application/json'
           },
           signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
-              responseMimeType: 'application/json',
               temperature: 0.1
             }
           })
@@ -259,6 +258,11 @@ async function parseWithGeminiApi(rawText, apiKey, baseDate = new Date()) {
       );
 
       if (!res.ok) {
+        let apiMsg = '';
+        try {
+          const errJson = await res.json();
+          apiMsg = errJson && errJson.error && errJson.error.message ? String(errJson.error.message) : '';
+        } catch (_) {}
         if (res.status === 401 || res.status === 403) {
           throw new Error('Gemini API 鎖匙無效或無權限（HTTP ' + res.status + '），請檢查或切換另一條鎖匙');
         }
@@ -266,7 +270,7 @@ async function parseWithGeminiApi(rawText, apiKey, baseDate = new Date()) {
           lastError = new Error('請求過於頻繁或今日免費額度已滿（HTTP 429），可切換第 2 條鎖匙再試');
           continue;
         }
-        lastError = new Error('模型 ' + modelId + ' 暫時無法使用（HTTP ' + res.status + '）');
+        lastError = new Error('模型 ' + modelId + ' 暫時無法使用（HTTP ' + res.status + (apiMsg ? '：' + apiMsg : '') + '）');
         continue;
       }
 
