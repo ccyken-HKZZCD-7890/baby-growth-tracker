@@ -22,13 +22,14 @@ const TESSERACT_ESM_URLS = [
 ];
 
 const GEMINI_MODELS = [
+  'gemini-2.5-flash',
   'gemini-3.8-flash',
   'gemini-4-hydrogen'
 ];
 
 const WORKER_IDLE_RELEASE_MS = 60000;
 const OCR_TIMEOUT_MS = 45000;
-const GEMINI_TIMEOUT_MS = 35000; // 配合 Gemini 4 Hydrogen 思考模式，放寬至 35 秒
+const GEMINI_TIMEOUT_MS = 15000;
 const GEMINI_USAGE_STORAGE_KEY = 'bb_gemini_ocr_usage_v1';
 
 let tesseractModPromise = null;
