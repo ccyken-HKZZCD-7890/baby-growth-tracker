@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-06（對應版本 **`v1.4.5`**／快取 **`baby-tracker-shell-v1.4.5`**）
+> **最新更新日期**：2026-12-07（對應版本 **`v1.4.5`**／快取 **`baby-tracker-shell-v1.4.5`**）
 
 ---
 
@@ -137,3 +137,18 @@
 * **現象**：喺 iPhone Pro（`393px` 闊）同 Pro Max（`430px` 闊）用 Safari 打開「快記 → 食奶」分頁時，雖然底欄已貼底，但底部「✅ 儲存今餐食奶記錄」大掣仍被 `.bottom-nav` 遮住或要上下碌先撳到。
 * **真正成因**：iPhone Safari 扣除頂部 Dynamic Island／狀態列與底部網址列後，實際可用高度僅約 `660–715px`（Pro）及 `760–810px`（Pro Max）。單靠闊度 `clamp(...vw)` 放大字體與按鈕時，垂直總高度會撐高至約 `722px`，超出 Safari 首屏可用高度。
 * **修復方法（`base.css`）**：為 `.app-shell` 保留 `padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom))`，並新增高度感知規則 `@media (max-width: 520px) and (max-height: 820px)` 收緊 `--content-gap: 4px`、`--card-pad-y: 6px`、`--tap-size: 38px`、`--tap-size-lg: 44px` 及各分條內距，令「食奶」首屏保持約 `594px` 一頁睇晒免捲動。
+
+## 23. 取消疫苗／發展剔選後仍顯示「有成長檔案」，且缺少一鍵清空入口（v1.4.5 已修復，2026-12-06）
+
+* **現象**：喺 iPhone Chrome 取消疫苗剔選後，去「● 雲端同步」仍見到「X 項成長檔案」，無法徹底歸零。
+* **真正成因**：
+  1. `modules/mod-growth.js` 取消剔選時只將項目改為 `status: 'pending'` 並保留 `deletedAt: null` 留喺 IndexedDB。
+  2. `core/db.js` 嘅 `getStorageReport()` 統計所有 `!g.deletedAt` 項目，令未完成嘅預設疫苗／發展項目繼續計數。
+* **修復方法**：
+  1. `modules/mod-growth.js` 取消公家疫苗與發展里程碑剔選時改為寫入 `deletedAt`，並由 `core/db.js` 只統計 `!g.deletedAt && (g.kind === 'solid' || g.isCustom || g.done)`。
+  2. 於「● 雲端同步」新增 **`🗑️ 一鍵清空所有成長檔案`**（`index.html`、`core/shell-ui.js`、`core/app-shell.js`、`core/shell-modals.js`），經二次確認後軟刪除全部成長項目與 `gr_rec_*` 連動記錄並同步清除 Google 試算表 `Growth` 分頁。
+
+## 24. 尿片格價與存貨長期累積令 `State` 單格 JSON 過長及逼近 50,000 字元上限（v1.4.5 已優化，2026-12-06 ~ 2026-12-07）
+
+* **風險**：`server/Code.gs` 原先將整個 `diaperTracker` 壓縮成 1 格儲存於 `State` 分頁，隨格價網址與存貨增多會變得難以閱讀，並有撞到 Google 試算表單格 50,000 字元上限風險。
+* **解決方案（`server/Code.gs`）**：新增獨立 **`Diaper`** 分頁（一筆一行，含 `id`、`rowType`、`brand`、`series`、`diaperKind`、`size`、`summary`、`sourceOrPack`、`updatedAt`、`deletedAt`、`json`），同步時自動將舊 `State` 資料無損搬遷至 `Diaper` 分頁，`State` 僅留輕量開關設定（`sheetBacked: true`），同時保留 `backup-latest.json` 完整快照還原能力。

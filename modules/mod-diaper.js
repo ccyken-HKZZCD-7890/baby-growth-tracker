@@ -26,6 +26,11 @@ const local = {
   // OCR state
   ocrConfigLoaded: false,
   ocrMode: 'local', // 'local' | 'gemini'
+  activeKeyIndex: 0,
+  keySlots: [
+    { name: '鎖匙 1', key: '' },
+    { name: '鎖匙 2', key: '' }
+  ],
   geminiApiKey: '',
   ocrSettingsOpen: false,
   ocrBusy: false,
@@ -729,13 +734,44 @@ function buildOcrIntakeCard() {
   ]);
 
   // Settings collapsible
-  const keyInput = el('input', {
-    id: 'dp-gemini-key-input',
-    type: 'password',
-    autocomplete: 'off',
-    placeholder: '貼上免費 AIza... 鎖匙（只儲本機，絕不外傳）',
-    value: local.geminiApiKey
+  const slotInputs = [0, 1].map((idx) => {
+    const slot = local.keySlots[idx] || { name: '鎖匙 ' + (idx + 1), key: '' };
+    return {
+      nameInput: el('input', {
+        type: 'text',
+        class: 'dp-key-name-input',
+        maxlength: '32',
+        placeholder: '鎖匙名稱（例：主號）',
+        value: slot.name
+      }),
+      keyInput: el('input', {
+        id: idx === 0 ? 'dp-gemini-key-input' : 'dp-gemini-key-input-2',
+        type: 'password',
+        autocomplete: 'off',
+        placeholder: '貼上免費 AIza... 鎖匙（只儲本機）',
+        value: slot.key
+      })
+    };
   });
+
+  async function persistOcrKeys(nextMode, nextActiveIdx, toastMsg) {
+    local.ocrMode = nextMode;
+    local.activeKeyIndex = nextActiveIdx === 1 ? 1 : 0;
+    local.keySlots = slotInputs.map((pair, idx) => ({
+      name: String(pair.nameInput.value || '').trim() || ('鎖匙 ' + (idx + 1)),
+      key: String(pair.keyInput.value || '').trim()
+    }));
+    const saved = await ctx.db.saveDiaperOcrConfig({
+      mode: local.ocrMode,
+      activeKeyIndex: local.activeKeyIndex,
+      keys: local.keySlots
+    });
+    local.keySlots = saved.keys;
+    local.activeKeyIndex = saved.activeKeyIndex;
+    local.geminiApiKey = saved.geminiApiKey;
+    if (toastMsg) ctx.toast(toastMsg);
+    render(true);
+  }
 
   const settingsDetails = el('details', {
     class: 'dp-ocr-settings',
@@ -744,7 +780,7 @@ function buildOcrIntakeCard() {
   }, [
     el('summary', {
       class: 'dp-ocr-settings-summary',
-      text: '⚙️ 識圖模式：' + (usingAi ? '✨ AI 高準確識圖（已啟用）' : '🆓 內置免費識字（免設定）')
+      text: '⚙️ 識圖模式：' + (usingAi ? '✨ AI 高準確識圖（已啟用：' + ((local.keySlots[local.activeKeyIndex] || {}).name || '鎖匙') + '）' : '🆓 內置免費識字（免設定）')
     }),
     el('div', { class: 'dp-ocr-settings-body' }, [
       el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '識圖模式選擇' }, [
@@ -754,9 +790,7 @@ function buildOcrIntakeCard() {
           'aria-pressed': String(local.ocrMode === 'local'),
           text: '🆓 內置免費識字（免鎖匙）',
           onClick: async () => {
-            local.ocrMode = 'local';
-            await ctx.db.saveDiaperOcrConfig({ mode: 'local', geminiApiKey: local.geminiApiKey });
-            render(true);
+            await persistOcrKeys('local', local.activeKeyIndex);
           }
         }),
         el('button', {
@@ -765,9 +799,7 @@ function buildOcrIntakeCard() {
           'aria-pressed': String(local.ocrMode === 'gemini'),
           text: '✨ AI 超準識圖（一圖多貨）',
           onClick: async () => {
-            local.ocrMode = 'gemini';
-            await ctx.db.saveDiaperOcrConfig({ mode: 'gemini', geminiApiKey: local.geminiApiKey });
-            render(true);
+            await persistOcrKeys('gemini', local.activeKeyIndex);
           }
         })
       ]),
@@ -775,22 +807,37 @@ function buildOcrIntakeCard() {
         ? el('div', { class: 'dp-ai-key-box' }, [
             el('p', {
               class: 'helper-text',
-              text: 'AI 模式連包裝袋圖案上嘅片數、買多件折實價同埋一張圖幾款貨都識拆。鎖匙只會安全儲喺你呢部機入面：'
+              text: '可存 2 條免費鎖匙並隨時改名同切換啟用，全部只儲喺你呢部機本機：'
             }),
-            el('div', { class: 'dp-key-row' }, [
-              keyInput,
-              el('button', {
-                type: 'button',
-                class: 'btn-mini btn-accent',
-                text: '儲存鎖匙',
-                onClick: async () => {
-                  local.geminiApiKey = String(keyInput.value || '').trim();
-                  await ctx.db.saveDiaperOcrConfig({ mode: 'gemini', geminiApiKey: local.geminiApiKey });
-                  ctx.toast(local.geminiApiKey ? '✅ 已於本機儲存 AI 識圖鎖匙' : '已清除 AI 鎖匙');
-                  render(true);
-                }
-              })
-            ]),
+            ...[0, 1].map((idx) => {
+              const isAct = local.activeKeyIndex === idx;
+              const pair = slotInputs[idx];
+              return el('div', { class: 'dp-key-slot' + (isAct ? ' is-active' : '') }, [
+                el('div', { class: 'dp-key-slot-head' }, [
+                  el('button', {
+                    type: 'button',
+                    class: 'btn-mini ' + (isAct ? 'btn-accent' : ''),
+                    'aria-pressed': String(isAct),
+                    text: isAct ? '✓ 啟用中' : '啟用此鎖匙',
+                    onClick: async () => {
+                      const label = String(pair.nameInput.value || '').trim() || ('鎖匙 ' + (idx + 1));
+                      await persistOcrKeys('gemini', idx, '✅ 已切換啟用：' + label);
+                    }
+                  }),
+                  pair.nameInput,
+                  el('button', {
+                    type: 'button',
+                    class: 'btn-mini',
+                    text: '清除',
+                    onClick: async () => {
+                      pair.keyInput.value = '';
+                      await persistOcrKeys('gemini', local.activeKeyIndex, '已清除鎖匙 ' + (idx + 1));
+                    }
+                  })
+                ]),
+                el('div', { class: 'dp-key-row' }, [pair.keyInput])
+              ]);
+            }),
             el('div', { class: 'history-summary-row' }, [
               el('a', {
                 class: 'dp-ext-link',
@@ -799,20 +846,14 @@ function buildOcrIntakeCard() {
                 rel: 'noopener noreferrer',
                 text: '🔗 免費領取 Google AI 鎖匙（30 秒搞掂）'
               }),
-              local.geminiApiKey
-                ? el('button', {
-                    type: 'button',
-                    class: 'btn-mini',
-                    text: '清除鎖匙',
-                    onClick: async () => {
-                      local.geminiApiKey = '';
-                      local.ocrMode = 'local';
-                      await ctx.db.saveDiaperOcrConfig({ mode: 'local', geminiApiKey: '' });
-                      ctx.toast('已清除本機 AI 鎖匙並切回內置免費識字');
-                      render(true);
-                    }
-                  })
-                : null
+              el('button', {
+                type: 'button',
+                class: 'btn-mini btn-accent',
+                text: '💾 儲存鎖匙設定',
+                onClick: async () => {
+                  await persistOcrKeys('gemini', local.activeKeyIndex, '✅ 已於本機儲存 AI 識圖鎖匙設定');
+                }
+              })
             ]),
             (() => {
               const usage = getGeminiDailyUsage();
@@ -1876,6 +1917,8 @@ export default {
     if (!local.ocrConfigLoaded && ctx.db && typeof ctx.db.getDiaperOcrConfig === 'function') {
       const cfg = await ctx.db.getDiaperOcrConfig();
       local.ocrMode = cfg.mode === 'gemini' ? 'gemini' : 'local';
+      local.activeKeyIndex = cfg.activeKeyIndex === 1 ? 1 : 0;
+      local.keySlots = Array.isArray(cfg.keys) ? cfg.keys : local.keySlots;
       local.geminiApiKey = cfg.geminiApiKey || '';
       local.ocrConfigLoaded = true;
     }

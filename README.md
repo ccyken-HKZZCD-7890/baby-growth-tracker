@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.4.5（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.5（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.4.5`（2026-12-06｜新增 iPhone Pro / Pro Max Safari「一頁睇晒」首屏高度適配、`.gitignore` 保護 `server/Code.gs` 密碼，並統一全站快取與版本號至 `v1.4.5`；建基於 `v1.4`「🧷 尿片格價與存貨倉」外掛與雙雲端同步）  
+> **目前版本**：`v1.5`（2026-12-08｜新增「✨ AI 一句話懶人快記」全站可拖動懸浮「+」玻璃按鈕（日間黑玻璃／夜間白玻璃）、純 Gemini AI 拆單預覽編輯確認，以及「AI 識圖」與「AI 識字」各自 2 個可改名＋可切換啟用嘅本機鎖匙位）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。
@@ -55,16 +55,16 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 1. 建立一個新 GitHub Repository（例：`baby-growth-tracker`），按下方兩層資料夾結構上傳所有前端檔案（**切勿上傳含真實密碼嘅 `server/Code.gs`**，並確保檔名為 `manifest.webmanifest` 而非 `.md`）。
 2. 進入 Repository 的 **Settings → Pages**，喺 **Build and deployment → Branch** 選擇 **`main` / `/ (root)`** 並按 **Save**。
 3. 待 **Actions** 分頁出現綠色剔號後，開啟 `https://<你的用戶名>.github.io/<專案名>/` 即可使用。
-4. 建議開啟 `.../tests.html` 確認 **51 / 51 項自動化單元測試全數 PASS**，並於確認穩定後喺 GitHub **Releases** 打 Tag 封存留底。
+4. 建議開啟 `.../tests.html` 確認 **60 / 60 項自動化單元測試全數 PASS**，並於確認穩定後喺 GitHub **Releases** 打 Tag 封存留底。
 
 > **本機開發測試提醒**：本專案採用瀏覽器原生 ES Modules（`<script type="module">`），不可直接雙擊本機 `index.html`（`file://`）打開，請使用 GitHub Pages（`https://`）或本機 HTTP 伺服器（例如 `npx serve .` 或 `python3 -m http.server 8000`）。
 
 ### C. 啟用免費 Google 雙雲端多人同步、換片相簿與私人安撫音檔庫（選用）
 1. 開啟 [Google Sheets](https://sheets.google.com) 建立一份新空白試算表（例：`BB成長記錄表_資料庫`）。
-2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `v1.4` 版 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
+2. 點選頂部選單 **「擴充功能」→「Apps Script」**，貼上 `v1.4.5` 版 `server/Code.gs` 內容，將 `FAMILY_SECRET` 改為你哋家庭專用嘅 6–12 位密碼並按儲存。
 3. 按右上角 **「部署」→「新增部署作業」**（若由舊版升級，請於「管理部署作業 → 編輯 → 版本揀『新版本』→ 部署」）：類型選 **「網頁應用程式」**、執行身分 **「我」**、誰可以存取 **「所有人」**，完成授權並複製 **`https://script.google.com/macros/s/.../exec`** 網址。
 4. 打開 App 頂部 **`● 雲端同步`** → 貼上 `/exec` 網址、輸入家庭密碼與裝置名稱 → 按 **「儲存並立即同步」** 即完成！
-5. *(前端 `v1.4` 向下兼容既有 `v1.2`–`v1.3.1` 後端；如將 `server/Code.gs` 同步升至 `v1.4` 並部署「新版本」，完全免重新授權、免改 `/exec` 網址，即可額外將「尿片格價與存貨倉」跨電話＋電腦自動同步！)*
+5. *(前端 `v1.4.5` 向下兼容既有 `v1.2`–`v1.4` 後端；如將 `server/Code.gs` 同步升至 `v1.4.5` 並部署「新版本」，完全免重新授權、免改 `/exec` 網址，即可自動將尿片格價與存貨倉搬入獨立 `Diaper` 試算表分頁！)*
 
 ### D. 家人一鍵連線與手機安裝成 App (PWA)
 * **家人連線**：主設定人喺「雲端同步」按 **「📩 複製家庭邀請碼」** 傳去 WhatsApp；另一半或陪月只需貼入「雲端同步 → 貼上家庭邀請碼」按 **「連線」**（自動兼容 WhatsApp 細楷 `bbsync1:` 與夾雜文字）。
@@ -77,52 +77,58 @@ BB 嘅健康、換片相片、體溫、疫苗同成長資料極為私密，本�
 * **技術棧**：純原生 HTML5、CSS3（`@container`、`clamp()`、CSS Variables、`@media print`）、原生 ES Modules JavaScript（零框架、零打包、零外部 CDN）、IndexedDB、Service Worker（Network-First 離線優先）、Canvas / SVG 離線繪圖、Web Audio API（等功率無縫循環與錄音）、Google Apps Script（`SpreadsheetApp` + `DriveApp`）。
 
 ```text
-baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專案文件）
-├── index.html                       # 單一輕量外殼（摘要、便條、常駐條、5分頁底欄、多層彈窗）
-├── base.css                         # 核心樣式（流體尺寸、iPhone一頁睇晒、電腦1040px放大、列印）
-├── charts-growth.css                # 獨立分拆：圖表與生長曲線專用樣式
-├── diaper-plugin.css                # 獨立分拆：尿片格價與存貨倉外掛專用樣式
-├── sw.js                            # 離線優先 Service Worker（預快取全部 core/ 與 modules/）
-├── .gitignore                       # Git 忽略清單（保護含真實密碼之 server/Code.gs 與暫存檔）
-├── manifest.webmanifest             # PWA 主畫面設定檔
-├── icon-192.png                     # PWA 圖示 (192x192)
-├── icon-512.png                     # PWA 圖示 (512x512)
-├── apple-touch-icon.png             # iOS 主畫面圖示
-├── tests.html                       # 瀏覽器免安裝自動化測試入口
-├── README.md                        # 本專案說明書
-├── UPDATE.md                        # 版本更新紀錄
-├── BUGFIX.md                        # 實測除錯紀錄
-├── LICENSE                          # MIT 授權條款
+baby-growth-tracker-1.3/             # 專案根目錄（VS Code 側欄顯示名稱；PWA 入口與文件）
+├── .agent/                          # AI 代理人設定目錄
+│   ├── rules/
+│   │   └── project-map.md           # 專案地圖／規則說明
+│   └── skills/                      # 自訂技能目錄
 ├── core/                            # 【系統共用大腦】
 │   ├── app-shell.js                 # 分階段啟動、統一計時收斂、動態 import() 與慳電定時器
-│   ├── shell-ui.js                  # DOM 參照快取、AppError/runAction、防重疊多層彈窗堆疊
-│   ├── shell-modals.js              # 6 大共用彈窗總管與統一 diaperPhotoActions
+│   ├── ai-quick-log.js              # [v1.5] 獨立模組：可拖動「+」懸浮快記、純 Gemini 拆單預覽編輯與雙鎖匙切換
 │   ├── db.js                        # 統一 IndexedDB (baby-tracker-unified.v1) 與 v0.9 無損遷移
-│   ├── sync.js                      # Sheets 加速同步＋Drive 相片、月度冷封存與音檔引擎
+│   ├── diaper-ocr.js                # 獨立懶加載：電話＋電腦 Cap 圖雙模識字與港式尿片解析器
 │   ├── photo.js                     # Canvas 壓縮、LRU 30 張相片快取與 Web Share 存相簿
-│   ├── whitenoise-engine.js         # 護耳音量限幅、自訂音檔 2 秒等功率無縫循環、錄音與 Wake Lock
-│   ├── diaper-ocr.js                # [v1.4] 獨立懶加載：電話＋電腦 Cap 圖雙模識字與港式尿片解析器
-│   ├── utils.js                     # Barrel 總出口，統一匯出以下 4 個純核心模組
+│   ├── shell-modals.js              # 6 大共用彈窗總管與統一 diaperPhotoActions
+│   ├── shell-ui.js                  # DOM 參照快取、AppError/runAction、防重疊多層彈窗堆疊
+│   ├── sync.js                      # Sheets 加速同步＋Drive 相片、月度冷封存與音檔引擎
 │   ├── utils-constants.js           # 集中常數、LIMITS、香港疫苗來源與 WHO 0–36 月百分位表
+│   ├── utils-diaper.js              # 輕量尿片單價排名、逐項合併與防撞數存貨扣減引擎
 │   ├── utils-domain.js              # 白名單安全 DOM、DST 安全日期、Emoji 截字與領域正規化
-│   ├── utils-diaper.js              # [v1.4] 輕量尿片單價排名、逐項合併與防撞數存貨扣減引擎
-│   └── utils-views.js               # WeakMap 分段快取、O(N) 索引、月齡換算、WHO 插值、CSV/備份/邀請碼
+│   ├── utils-views.js               # WeakMap 分段快取、O(N) 索引、月齡換算、WHO 插值、CSV/備份/邀請碼
+│   ├── utils.js                     # Barrel 總出口，統一匯出上述 4 個純核心模組
+│   └── whitenoise-engine.js         # 護耳音量限幅、自訂音檔 2 秒等功率無縫循環、錄音與 Wake Lock
 ├── modules/                         # 【獨立隔離分頁與外掛模組】（撳到先動態載入）
+│   ├── mod-bag.js                   # 外掛模組：出街／健康院媽媽袋 Checklist
+│   ├── mod-charts.js                # 分頁 4：純本機離線 SVG 統計圖表＋生長曲線直達摘要卡
+│   ├── mod-diaper.js                # 外掛模組：尿片格價與存貨倉（雙模 Cap 圖入數＋自動扣存貨）
+│   ├── mod-growth-chart.js          # 獨立 BB 生長百分位曲線（固定頂部＋WHO P3・P50・P97）
+│   ├── mod-growth.js                # 成長檔案（固定頂部｜加固｜發展｜疫苗｜曲線第 4 格）
+│   ├── mod-history.js               # 分頁 3：過往清單（固定篩選＋換片相簿＋Drive 月度封存）
+│   ├── mod-more.js                  # 分頁 5：育兒工具大堂 (Plugin Hub)
 │   ├── mod-record.js                # 分頁 1：日常快記（食奶／瞓覺／換片／體溫生長／更多）
 │   ├── mod-timeline.js              # 分頁 2：24H 時間線方案 B（固定頂部＋自動撐高＋PNG 匯出）
-│   ├── mod-history.js               # 分頁 3：過往清單（固定篩選＋換片相簿＋Drive 月度封存）
-│   ├── mod-charts.js                # 分頁 4：純本機離線 SVG 統計圖表＋生長曲線直達摘要卡
-│   ├── mod-growth.js                # 成長檔案（固定頂部｜加固｜發展｜疫苗｜📈 曲線第 4 格）
-│   ├── mod-growth-chart.js          # [v1.3] 獨立 BB 生長百分位曲線（固定頂部＋WHO P3・P50・P97）
-│   ├── mod-more.js                  # 分頁 5：🧩 育兒工具大堂 (Plugin Hub)
-│   ├── mod-whitenoise.js            # 外掛模組：🌊 白噪音安撫機（Drive 私人音檔庫置頂＋15 秒錄音）
-│   ├── mod-bag.js                   # [v1.3] 外掛模組：🎒 出街／健康院媽媽袋 Checklist
-│   └── mod-diaper.js                # [v1.4] 外掛模組：🧷 尿片格價與存貨倉（雙模 Cap 圖入數＋自動扣存貨）
+│   └── mod-whitenoise.js            # 外掛模組：白噪音安撫機（Drive 私人音檔庫置頂＋15 秒錄音）
+├── server/                          # 【後端參考範本】（⚠️ 勿傳含真實密碼之 Code.gs）
+│   └── Code.gs                      # Google Apps Script 後端範本（免重新授權升級＋Diaper 獨立分頁）
 ├── tests/                           # 【自動化測試】
-│   └── tests.js                     # 51 組自動化單元測試
-└── server/                          # 【後端參考範本】（⚠️ 勿傳含真實密碼之 Code.gs）
-    └── Code.gs                      # Google Apps Script v1.4 後端範本（免重新授權升級）
-```
+│   └── tests.js                     # 60 組自動化單元測試
+├── .gitignore                       # Git 忽略清單（保護含真實密碼之 server/Code.gs 與暫存檔）
+├── apple-touch-icon.png             # iOS 主畫面圖示
+├── base.css                         # 核心樣式（流體尺寸、iPhone一頁睇晒、電腦1040px放大、列印）
+├── base.css.bak                     # base.css 備份檔
+├── BUGFIX.md                        # 實測除錯紀錄
+├── charts-growth.css                # 獨立分拆：圖表與生長曲線專用樣式
+├── diaper-plugin.css                # 獨立分拆：尿片格價與存貨倉外掛專用樣式
+├── icon-192.png                     # PWA 圖示 (192x192)
+├── icon-512.png                     # PWA 圖示 (512x512)
+├── index.html                       # 單一輕量外殼（摘要、便條、常駐條、5分頁底欄、多層彈窗）
+├── LICENSE                          # MIT 授權條款
+├── manifest.webmanifest             # PWA 主畫面設定檔
+├── README.md                        # 本專案說明書
+├── sw.js                            # 離線優先 Service Worker（預快取全部 core/ 與 modules/）
+├── tests.html                       # 瀏覽器免安裝自動化測試入口
+└── UPDATE.md                        # 版本更新紀錄
+
 
 ---
 
@@ -130,7 +136,7 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 
 | 雲端位置 | 名稱 | 用途與權限說明 |
 | :--- | :--- | :--- |
-| **Google Sheets** | `Records`、`State`、`Growth` | 多人即時熱資料同步、跨手機計時狀態、交更便條、`purgeMeta` 防復活標記與成長檔案 |
+| **Google Sheets** | `Records`、`State`、`Growth`、`Diaper` | 多人即時熱資料同步、跨手機計時狀態、交更便條、`purgeMeta` 防復活標記、成長檔案及尿片格價／存貨逐行資料 |
 | **Google Drive** | `BB成長記錄_換片相片` | 永久保存換片高清相片（支援跨手機睇相與覆診當日相簿） |
 | **Google Drive** | `BB成長記錄_雲端資料庫` | 存放月度冷封存（`archive-YYYY-MM.json`）與雲端全庫快照（`backup-latest.json`） |
 | **Google Drive** | `BB成長記錄_安撫音檔` | 私人安撫音檔庫：建議放 45–60 秒 `.m4a`／`.mp3`（≤ 6 MB），全家手機一撳離線無縫循環播放 |
@@ -143,4 +149,4 @@ baby-growth-tracker/                 # 根目錄（PWA 必要靜態入口與專�
 2. **CSV 與邀請碼安全**：CSV 匯出抵禦公式注入（含首部空白＋公式）與 Unicode 控制字元；邀請碼設網址／密碼長度上限並兼容 WhatsApp 自動轉細楷。
 3. **跨裝置與無障礙**：輸入框字體嚴格 `>= 16px` 防 iOS 縮放；按鈕沿用 `--on-accent` 保持 WCAG AA 對比度；版本封存建議於 GitHub **Releases** 打 Tag 留底。
 4. **免重新授權後端升級**：`Code.gs` 嚴格沿用既有 `SpreadsheetApp` 與 `DriveApp`，升級時只需於 Apps Script「管理部署作業 → 編輯 → 新版本 → 部署」，**不改 `/exec` 網址、家人手機免重連**。
-5. **自動化單元測試**：開啟 `.../tests.html` 可即時執行 **51 組自動化測試**（涵蓋奶量驗證、跨午夜拆段與單日分組錨定、計時互斥、固定 Session ID 防重覆、IndexedDB LRU 與孤兒鍵清除、相片單次壓縮直存、成長雙向連動防疊加、彈窗 `inert` 焦點鎖定、全庫備份無損還原、BB 精確月齡換算、WHO 百分位曲線插值，以及 `v1.4` 尿片單價排名、港式 Cap 圖識字解析與防撞數存貨扣減）。
+5. **自動化單元測試**：開啟 `.../tests.html` 可即時執行 **60 組自動化測試**（涵蓋奶量驗證、跨午夜拆段與單日分組錨定、計時互斥、固定 Session ID 防重覆、IndexedDB LRU 與孤兒鍵清除、相片單次壓縮直存、成長雙向連動防疊加、彈窗 `inert` 焦點鎖定、全庫備份無損還原、BB 精確月齡換算、WHO 百分位曲線插值，以及 `v1.4` 尿片單價排名、港式 Cap 圖識字解析與防撞數存貨扣減）。

@@ -135,6 +135,39 @@
   min-width: 0;
 }
 
+.dp-key-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dp-key-slot.is-active {
+  border-color: var(--milk);
+  background: var(--milk-soft);
+}
+
+.dp-key-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dp-key-name-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
 .dp-ext-link {
   font-size: 0.78rem;
   font-weight: 800;

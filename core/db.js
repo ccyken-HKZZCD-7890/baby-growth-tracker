@@ -344,24 +344,51 @@ export function createUnifiedDB(customDbName) {
     return clean;
   }
 
-  async function getDiaperOcrConfig() {
-    const v = await getStateValue('diaper_ocr_config_v1', null);
-    if (!v || typeof v !== 'object') {
-      return { mode: 'local', geminiApiKey: '' };
-    }
+  function sanitizeKeySlotsConfig(raw, defaultMode) {
+    const v = raw && typeof raw === 'object' ? raw : {};
+    const legacyKey = typeof v.geminiApiKey === 'string' ? v.geminiApiKey.trim().slice(0, 200) : '';
+    const rawKeys = Array.isArray(v.keys) ? v.keys : [];
+    const keys = [0, 1].map((idx) => {
+      const slot = rawKeys[idx] && typeof rawKeys[idx] === 'object' ? rawKeys[idx] : {};
+      const key = typeof slot.key === 'string'
+        ? slot.key.trim().slice(0, 200)
+        : (idx === 0 && !rawKeys.length ? legacyKey : '');
+      const name = typeof slot.name === 'string' && slot.name.trim()
+        ? slot.name.trim().slice(0, 32)
+        : ('鎖匙 ' + (idx + 1));
+      return { name, key };
+    });
+    const activeKeyIndex = v.activeKeyIndex === 1 ? 1 : 0;
+    const activeKey = keys[activeKeyIndex] && keys[activeKeyIndex].key
+      ? keys[activeKeyIndex].key
+      : '';
     return {
-      mode: v.mode === 'gemini' ? 'gemini' : 'local',
-      geminiApiKey: typeof v.geminiApiKey === 'string' ? v.geminiApiKey.trim().slice(0, 200) : ''
+      mode: v.mode === 'gemini' ? 'gemini' : (defaultMode || 'local'),
+      activeKeyIndex,
+      keys,
+      geminiApiKey: activeKey
     };
   }
 
+  async function getDiaperOcrConfig() {
+    const v = await getStateValue('diaper_ocr_config_v1', null);
+    return sanitizeKeySlotsConfig(v, 'local');
+  }
+
   async function saveDiaperOcrConfig(cfg) {
-    const c = cfg && typeof cfg === 'object' ? cfg : {};
-    const safe = {
-      mode: c.mode === 'gemini' ? 'gemini' : 'local',
-      geminiApiKey: typeof c.geminiApiKey === 'string' ? c.geminiApiKey.trim().slice(0, 200) : ''
-    };
+    const safe = sanitizeKeySlotsConfig(cfg, 'local');
     await setStateValue('diaper_ocr_config_v1', safe);
+    return safe;
+  }
+
+  async function getQuickLogConfig() {
+    const v = await getStateValue('ai_quick_log_config_v1', null);
+    return sanitizeKeySlotsConfig(v, 'gemini');
+  }
+
+  async function saveQuickLogConfig(cfg) {
+    const safe = sanitizeKeySlotsConfig(cfg, 'gemini');
+    await setStateValue('ai_quick_log_config_v1', safe);
     return safe;
   }
 
@@ -766,6 +793,8 @@ export function createUnifiedDB(customDbName) {
     saveDiaperTracker,
     getDiaperOcrConfig,
     saveDiaperOcrConfig,
+    getQuickLogConfig,
+    saveQuickLogConfig,
     getTheme,
     saveTheme,
     getSyncConfig,

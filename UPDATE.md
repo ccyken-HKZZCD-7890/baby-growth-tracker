@@ -3,15 +3,26 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.4.5`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5`**）
 > - `v2.0`+：未來重大跨代架構升級
 
 ---
 
-## v1.4.5（2026-12-06）— iPhone Pro / Pro Max「一頁睇晒」首屏優化、`.gitignore` 密碼保護與全專案版本號統一
-- **iPhone Pro / Pro Max 首屏「一頁睇晒」修正（`base.css`）**：針對 iPhone Safari 扣除頂部 Dynamic Island 及底部網址列後可用高度較緊（Pro 約 `660–715px`、Pro Max 約 `760–810px`），收緊 `--content-gap`、`--card-pad-y` 與 `.app-shell` 底部安全距 `padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom))`，並新增高度感知規則 `@media (max-width: 520px) and (max-height: 820px)`，確保「食奶」分頁一打開即見並按到「✅ 儲存今餐食奶記錄」，唔使上下碌亦唔會被底欄遮住（無須重部署 Google 試算表後端 `Code.gs`）。
-- **新增 `.gitignore` 密碼與暫存檔保護（`.gitignore`）**：自動忽略含真實 `FAMILY_SECRET` 密碼嘅 `server/Code.gs`、`.env*`、`.clasp.json`、`*.bk`、`*.csv` 及系統／編輯器暫存檔，防止用電腦 Git 推送上 GitHub 時誤洩漏密碼（若使用 GitHub 網頁版拖曳上傳，仍須手動避開 `server/`）。
-- **統一全專案版本號至 `v1.4.5`（`core/utils-constants.js`、`index.html`、`sw.js`、`tests.html`、`tests/tests.js`）**：對齊 `APP_VERSION`、`CORE_BUILD`、畫面版本徽章、模組載入 `?v=1.4.5`、Service Worker 快取註解與測試斷言，消除舊快取混載。
+## v1.5（2026-12-08）— 新增「✨ AI 一句話懶人快記」懸浮按鈕＋AI 識圖／AI 識字雙鎖匙管理
+- **全站可拖動懸浮「+」3D 玻璃圓掣（`core/ai-quick-log.js`、`ai-quick-log.css`、`index.html`、`core/app-shell.js`）**：
+  - **日／夜間主題自動切換**：日間為**黑玻璃 3D 透明**，夜間（`[data-theme="dark"]`）自動轉為**白玻璃 3D 透明**；可四處拖動並記住位置，開啟純黑防誤觸模式或列印時自動隱藏。
+  - **純 Gemini AI 一句話拆單＋全預覽確認**：移除本機粵語正則規則，改用免費 Gemini AI（`gemini-3.8-flash` / `gemini-4-hydrogen` / `gemini-2.5-flash`）一次拆出食奶、睡眠（含入睡／起身配對或啟動計時器）、換片、體溫與餵藥/D3；**未提及時間自動套用本機即時時間**，且**全部結果必須經預覽核對（支援 `✏️ 編輯` 與 `×` 刪除）後按「✓ 確認寫入」先入帳**。
+- **AI 識圖與 AI 識字各自支援 2 個可改名＋可切換啟用鎖匙位（`core/db.js`、`modules/mod-diaper.js`、`diaper-plugin.css`、`core/ai-quick-log.js`）**：各自提供 2 格本機鎖匙（可自訂名稱、隨時切換啟用、互不搶額度，並自動保留舊版鎖匙至鎖匙 1；所有 API Key 嚴格只儲本機 IndexedDB 不外傳）。
+- **離線快取與版本同步至 `v1.5`（`sw.js`、`core/utils-constants.js`、`tests.html`、`tests/tests.js`）**：將 `ai-quick-log.css` 與 `core/ai-quick-log.js` 納入 Service Worker 預快取（無須重部署 Google 試算表後端 `Code.gs`）。
+
+---
+
+## v1.4.5（2026-12-06 ~ 2026-12-07）— iPhone Pro / Pro Max「一頁睇晒」首屏優化、`.gitignore` 密碼保護、成長檔案清空與專屬 `Diaper` 試算表分頁
+- **iPhone Pro / Pro Max 首屏「一頁睇晒」修正（2026-12-06｜`base.css`）**：針對 iPhone Safari 扣除頂部 Dynamic Island 及底部網址列後可用高度較緊（Pro 約 `660–715px`、Pro Max 約 `760–810px`），收緊 `--content-gap`、`--card-pad-y` 與 `.app-shell` 底部安全距 `padding-block-end: calc(var(--nav-tab-min-h) + 10px + env(safe-area-inset-bottom))`，並新增高度感知規則 `@media (max-width: 520px) and (max-height: 820px)`，確保「食奶」分頁一打開即見並按到「✅ 儲存今餐食奶記錄」，唔使上下碌亦唔會被底欄遮住（無須重部署 Google 試算表後端 `Code.gs`）。
+- **新增 `.gitignore` 密碼與暫存檔保護（2026-12-06｜`.gitignore`）**：自動忽略含真實 `FAMILY_SECRET` 密碼嘅 `server/Code.gs`、`.env*`、`.clasp.json`、`*.bk`、`*.csv` 及系統／編輯器暫存檔，防止用電腦 Git 推送上 GitHub 時誤洩漏密碼（若使用 GitHub 網頁版拖曳上傳，仍須手動避開 `server/`）。
+- **取消疫苗／發展剔選唔再計成長檔案＋「🗑️ 一鍵清空所有成長檔案」（2026-12-06｜`modules/mod-growth.js`、`core/db.js`、`index.html`、`core/shell-ui.js`、`core/app-shell.js`、`core/shell-modals.js`）**：於「發展」及「公家疫苗」取消剔選時即時標記軟刪除並只統計已完成／自訂／加固項目；同時於「● 雲端同步」彈窗加入二次確認 **`🗑️ 一鍵清空所有成長檔案`** 按鈕，一次清除全部成長項目及時間線連動記錄（並同步清走 Google 試算表 `Growth` 分頁），不影響日常食奶／瞓覺／換片及生長曲線數值。
+- **Google 試算表後端新增專屬 `Diaper` 分頁＋自動搬遷（2026-12-06 ~ 2026-12-07｜`server/Code.gs` 升至 `v1.4.5`）**：將「🧷 尿片格價與存貨倉」逐項資料由 `State` 單格 JSON 抽離至獨立 **`Diaper`** 分頁（一筆一行，共 11 欄），徹底避開 Google 試算表單格 50,000 字元上限；`State` 僅保留輕量開關設定並自動無損搬遷舊資料（沿用原權限與 `/exec` 網址，於 Apps Script 部署「新版本」即生效）。
+- **統一全專案版本號至 `v1.4.5`（2026-12-06｜`core/utils-constants.js`、`index.html`、`sw.js`、`tests.html`、`tests/tests.js`）**：對齊 `APP_VERSION`、`CORE_BUILD`、畫面版本徽章、模組載入 `?v=1.4.5`、Service Worker 快取註解與測試斷言，消除舊快取混載。
 
 ---
 

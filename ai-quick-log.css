@@ -1,0 +1,523 @@
+/* ==========================================================================
+   BB成長記錄表 v1.5 — ai-quick-log.css
+   獨立分拆樣式：全站可拖動 3D 玻璃懸浮「+」制 ＋ AI 一句話懶人快記底部彈窗
+   日間預設：黑玻璃 3D 透明 ｜ 夜間 [data-theme="dark"]：白玻璃 3D 透明
+   ========================================================================== */
+
+:root {
+  --aiql-accent: var(--milk, #b34d1c);
+  --aiql-on-accent: var(--on-accent, #ffffff);
+  --aiql-surface: var(--surface, #fffdf9);
+  --aiql-surface-elevated: var(--surface-alt, #f6efe9);
+  --aiql-border: var(--border, #e5d8cf);
+  --aiql-text: var(--text, #2a1f1a);
+  --aiql-muted: var(--text-muted, #6a5a52);
+  --aiql-green: var(--ok, #1e874b);
+  --aiql-danger: var(--danger, #c6382b);
+  --aiql-tap-size: var(--tap-size, 44px);
+}
+
+/* --------------------------------------------------------------------------
+   1. 全站可拖動懸浮「+」制 — 日間預設【黑玻璃 3D 透明】
+   -------------------------------------------------------------------------- */
+.aiql-fab {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 950;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(68, 72, 82, 0.56) 0%,
+    rgba(28, 31, 38, 0.68) 58%,
+    rgba(15, 17, 22, 0.78) 100%
+  );
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-shadow:
+    0 12px 26px rgba(15, 23, 42, 0.34),
+    0 4px 10px rgba(15, 23, 42, 0.22),
+    inset 0 2px 3px rgba(255, 255, 255, 0.42),
+    inset 0 -5px 11px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.2s ease, border-color 0.2s ease, opacity 0.16s ease;
+}
+
+.aiql-fab:hover,
+.aiql-fab:focus-visible {
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(80, 85, 96, 0.66) 0%,
+    rgba(34, 37, 45, 0.76) 58%,
+    rgba(18, 20, 26, 0.84) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.5);
+  outline: none;
+}
+
+.aiql-fab.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.07);
+  box-shadow:
+    0 18px 34px rgba(15, 23, 42, 0.42),
+    0 6px 14px rgba(15, 23, 42, 0.28),
+    inset 0 2px 4px rgba(255, 255, 255, 0.5),
+    inset 0 -5px 12px rgba(0, 0, 0, 0.65);
+}
+
+/* --------------------------------------------------------------------------
+   2. 夜間模式懸浮「+」制 — 切換為【白玻璃 3D 透明】
+   -------------------------------------------------------------------------- */
+[data-theme="dark"] .aiql-fab {
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.12) 55%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  color: #ffffff;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.56),
+    0 4px 10px rgba(0, 0, 0, 0.38),
+    inset 0 2px 3px rgba(255, 255, 255, 0.54),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .aiql-fab:hover,
+[data-theme="dark"] .aiql-fab:focus-visible {
+  border-color: rgba(255, 255, 255, 0.58);
+  background: radial-gradient(
+    circle at 30% 24%,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.16) 58%,
+    rgba(240, 154, 104, 0.2) 100%
+  );
+}
+
+[data-theme="dark"] .aiql-fab.is-dragging {
+  border-color: rgba(255, 255, 255, 0.66);
+  box-shadow:
+    0 18px 36px rgba(0, 0, 0, 0.65),
+    0 6px 14px rgba(0, 0, 0, 0.45),
+    inset 0 2px 4px rgba(255, 255, 255, 0.6),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.aiql-fab.is-hidden-overlay {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   3. 遮罩與底部抽屜（Bottom Sheet）
+   -------------------------------------------------------------------------- */
+.aiql-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1020;
+  background: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.aiql-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.aiql-sheet {
+  width: 100%;
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: var(--aiql-surface);
+  color: var(--aiql-text);
+  border-top: 1px solid var(--aiql-border);
+  border-radius: 22px 22px 0 0;
+  padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.32);
+  transform: translateY(100%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aiql-backdrop.is-open .aiql-sheet {
+  transform: translateY(0);
+}
+
+@media (min-width: 900px) {
+  .aiql-sheet {
+    max-width: 560px;
+    margin-bottom: 20px;
+    border: 1px solid var(--aiql-border);
+    border-radius: 22px;
+    padding-bottom: 20px;
+  }
+}
+
+.aiql-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.4);
+  margin: 0 auto 10px;
+}
+
+.aiql-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.aiql-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiql-title {
+  font-size: clamp(1.05rem, 2.8vw, 1.18rem);
+  font-weight: 700;
+  margin: 0;
+}
+
+.aiql-helper {
+  font-size: 0.85rem;
+  color: var(--aiql-muted);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.aiql-close-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface-elevated);
+  color: var(--aiql-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   4. 輸入框與例句（嚴格 >= 16px 防 iOS Safari 自動縮放）
+   -------------------------------------------------------------------------- */
+.aiql-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.aiql-chip {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface-elevated);
+  color: var(--aiql-muted);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aiql-input-card {
+  background: var(--aiql-surface-elevated);
+  border: 1px solid var(--aiql-border);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aiql-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 68px;
+  resize: vertical;
+  border: none;
+  background: transparent;
+  color: var(--aiql-text);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.aiql-input-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aiql-clear-text-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--aiql-border);
+  background: transparent;
+  color: var(--aiql-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.aiql-parse-btn {
+  min-height: var(--aiql-tap-size);
+  padding: 0 18px;
+  border-radius: 12px;
+  border: none;
+  background: var(--aiql-accent);
+  color: var(--aiql-on-accent);
+  font-size: 0.98rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aiql-parse-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.aiql-error {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--danger-soft, rgba(239, 68, 68, 0.14));
+  border: 1px solid var(--aiql-danger);
+  color: var(--aiql-danger);
+  font-size: 0.88rem;
+}
+
+/* --------------------------------------------------------------------------
+   5. 拆單結果列表與「✏️ 編輯」行內表單
+   -------------------------------------------------------------------------- */
+.aiql-results-wrap {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aiql-results-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--aiql-muted);
+}
+
+.aiql-parsed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aiql-item-card {
+  background: var(--aiql-surface-elevated);
+  border: 1px solid var(--aiql-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.aiql-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aiql-item-summary {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.aiql-item-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.aiql-mini-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface);
+  color: var(--aiql-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aiql-mini-btn.is-active {
+  background: var(--aiql-accent);
+  color: var(--aiql-on-accent);
+  border-color: var(--aiql-accent);
+}
+
+.aiql-mini-btn.is-danger {
+  color: var(--aiql-danger);
+  border-color: var(--aiql-danger);
+}
+
+.aiql-edit-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--aiql-border);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.aiql-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aiql-edit-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.aiql-edit-field label {
+  font-size: 0.8rem;
+  color: var(--aiql-muted);
+}
+
+.aiql-edit-field input,
+.aiql-edit-field select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface);
+  color: var(--aiql-text);
+  font-size: 16px;
+}
+
+.aiql-edit-done-row {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.aiql-commit-btn {
+  margin-top: 4px;
+  width: 100%;
+  min-height: 48px;
+  border: none;
+  border-radius: 14px;
+  background: var(--aiql-green);
+  color: #ffffff;
+  font-size: 1.02rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   6. 雙鎖匙設定折疊列
+   -------------------------------------------------------------------------- */
+.aiql-settings {
+  margin-top: 12px;
+  border-top: 1px solid var(--aiql-border);
+  padding-top: 10px;
+}
+
+.aiql-settings summary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--aiql-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.aiql-settings-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aiql-key-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface-elevated);
+}
+
+.aiql-key-slot.is-active {
+  border-color: var(--aiql-accent);
+  background: var(--milk-soft, var(--aiql-surface-elevated));
+}
+
+.aiql-key-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiql-key-name-input,
+.aiql-key-value-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--aiql-border);
+  background: var(--aiql-surface);
+  color: var(--aiql-text);
+  font-size: 16px;
+}
+
+.aiql-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aiql-ext-link {
+  font-size: 0.84rem;
+  color: var(--aiql-accent);
+  text-decoration: none;
+}
+
+@media print {
+  .aiql-fab,
+  .aiql-backdrop {
+    display: none !important;
+  }
+}
