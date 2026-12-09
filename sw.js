@@ -1,18 +1,18 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5 — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
+   BB成長記錄表 v1.5.2 — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
    1. 安裝時以 cache: 'reload' 繞過瀏覽器舊 HTTP 快取預先拉齊全站檔案，杜絕升級瞬間新 JS 配舊 CSS 混載
    2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.5.1';
+const CACHE_NAME = 'baby-tracker-shell-v1.5.2';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './base.css?v=1.5',
-  './charts-growth.css?v=1.5',
-  './diaper-plugin.css?v=1.5',
+  './base.css?v=1.5.2',
+  './charts-growth.css?v=1.5.2',
+  './diaper-plugin.css?v=1.5.2',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
