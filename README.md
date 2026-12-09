@@ -84,7 +84,7 @@ baby-growth-tracker-1.3/             # 專案根目錄（VS Code 側欄顯示名
 │   └── skills/                      # 自訂技能目錄
 ├── core/                            # 【系統共用大腦】
 │   ├── app-shell.js                 # 分階段啟動、統一計時收斂、動態 import() 與慳電定時器
-│   ├── ai-quick-log.js              # [v1.5] 獨立模組：可拖動「+」懸浮快記、純 Gemini 拆單預覽編輯與雙鎖匙切換
+│   ├── ai-quick-log.js.停用         # [2026-12-09 已停用] AI 一句話快記備份檔
 │   ├── db.js                        # 統一 IndexedDB (baby-tracker-unified.v1) 與 v0.9 無損遷移
 │   ├── diaper-ocr.js                # 獨立懶加載：電話＋電腦 Cap 圖雙模識字與港式尿片解析器
 │   ├── photo.js                     # Canvas 壓縮、LRU 30 張相片快取與 Web Share 存相簿

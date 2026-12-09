@@ -8,12 +8,9 @@
 
 ---
 
-## v1.5（2026-12-08）— 新增「✨ AI 一句話懶人快記」懸浮按鈕＋AI 識圖／AI 識字雙鎖匙管理
-- **全站可拖動懸浮「+」3D 玻璃圓掣（`core/ai-quick-log.js`、`ai-quick-log.css`、`index.html`、`core/app-shell.js`）**：
-  - **日／夜間主題自動切換**：日間為**黑玻璃 3D 透明**，夜間（`[data-theme="dark"]`）自動轉為**白玻璃 3D 透明**；可四處拖動並記住位置，開啟純黑防誤觸模式或列印時自動隱藏。
-  - **純 Gemini AI 一句話拆單＋全預覽確認**：移除本機粵語正則規則，改用免費 Gemini AI（`gemini-3.8-flash` / `gemini-4-hydrogen` / `gemini-2.5-flash`）一次拆出食奶、睡眠（含入睡／起身配對或啟動計時器）、換片、體溫與餵藥/D3；**未提及時間自動套用本機即時時間**，且**全部結果必須經預覽核對（支援 `✏️ 編輯` 與 `×` 刪除）後按「✓ 確認寫入」先入帳**。
-- **AI 識圖與 AI 識字各自支援 2 個可改名＋可切換啟用鎖匙位（`core/db.js`、`modules/mod-diaper.js`、`diaper-plugin.css`、`core/ai-quick-log.js`）**：各自提供 2 格本機鎖匙（可自訂名稱、隨時切換啟用、互不搶額度，並自動保留舊版鎖匙至鎖匙 1；所有 API Key 嚴格只儲本機 IndexedDB 不外傳）。
-- **離線快取與版本同步至 `v1.5`（`sw.js`、`core/utils-constants.js`、`tests.html`、`tests/tests.js`）**：將 `ai-quick-log.css` 與 `core/ai-quick-log.js` 納入 Service Worker 預快取（無須重部署 Google 試算表後端 `Code.gs`）。
+## v1.5（2026-12-08｜2026-12-09 停用 AI 一句話快記）— AI 識圖雙鎖匙管理（AI 拆單已改為 `.停用` 留底）
+- **停用「✨ AI 一句話懶人快記」（2026-12-09）**：已將 `core/ai-quick-log.js` 及 `ai-quick-log.css` 更名為 `.停用` 留底，並從 `index.html`、`core/app-shell.js` 及 `sw.js`（快取升至 `baby-tracker-shell-v1.5.1`）移除接入，方便日後有需要時隨時恢復。
+- **保留「AI 識圖（尿片格價）」雙鎖匙管理（`core/db.js`、`modules/mod-diaper.js`、`diaper-plugin.css`）**：繼續保留 2 格本機鎖匙（可自訂名稱、隨時切換啟用、互不搶額度，並自動保留舊版鎖匙至鎖匙 1；所有 API Key 嚴格只儲本機 IndexedDB 不外傳，無須重部署 `Code.gs`）。
 
 ---
 
