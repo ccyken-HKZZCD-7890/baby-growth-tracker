@@ -1,18 +1,18 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.2 — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
+   BB成長記錄表 v1.5.3 — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
    1. 安裝時以 cache: 'reload' 繞過瀏覽器舊 HTTP 快取預先拉齊全站檔案，杜絕升級瞬間新 JS 配舊 CSS 混載
    2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.5.2';
+const CACHE_NAME = 'baby-tracker-shell-v1.5.3';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './base.css?v=1.5.2',
-  './charts-growth.css?v=1.5.2',
-  './diaper-plugin.css?v=1.5.2',
+  './base.css?v=1.5.3',
+  './charts-growth.css?v=1.5.3',
+  './diaper-plugin.css?v=1.5.3',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -29,17 +29,22 @@ const PRECACHE_ASSETS = [
   './core/diaper-ocr.js',
   './core/shell-ui.js',
   './core/shell-modals.js',
+  './core/shell-modal-edit.js',
   './core/app-shell.js',
   './modules/mod-record.js',
+  './modules/mod-record-panels.js',
   './modules/mod-timeline.js',
   './modules/mod-history.js',
   './modules/mod-charts.js',
   './modules/mod-growth.js',
+  './modules/mod-growth-vaccine.js',
   './modules/mod-growth-chart.js',
   './modules/mod-more.js',
   './modules/mod-whitenoise.js',
   './modules/mod-bag.js',
-  './modules/mod-diaper.js'
+  './modules/mod-diaper.js',
+  './modules/mod-diaper-ocr-ui.js',
+  './modules/mod-diaper-stock.js'
 ];
 
 function fetchWithTimeout(req, timeoutMs) {
