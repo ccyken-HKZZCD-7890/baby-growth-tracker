@@ -687,7 +687,7 @@ function extractJsonFromAiText(rawText) {
   }
 }
 
-export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress) {
+export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress, relayCfg = null) {
   const key = String(apiKey || '').trim();
   if (!key) {
     throw new Error('尚未填入 Gemini API Key，請先喺識圖設定貼上鎖匙或改用「內置免費識字」');
@@ -707,74 +707,112 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress) {
   ].join('\n');
 
   let lastErr = null;
+  const hasRelay = Boolean(relayCfg && relayCfg.url && relayCfg.secret);
 
   for (let mIdx = 0; mIdx < GEMINI_MODELS.length; mIdx += 1) {
     const model = GEMINI_MODELS[mIdx];
     const hasNextModel = mIdx < GEMINI_MODELS.length - 1;
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-      encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+    const requestPayload = {
+      contents: [{
+        parts: [
+          { text: prompt },
+          {
+            inlineData: {
+              mimeType: prepared.mimeType,
+              data: prepared.jpegBase64
+            }
+          }
+        ]
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json'
+      }
+    };
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS) : null;
 
     try {
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller ? controller.signal : undefined,
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: prepared.mimeType,
-                  data: prepared.jpegBase64
-                }
-              }
-            ]
-          }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json'
-          }
-        })
-      });
+      let respStatus = 0;
+      let data = null;
 
-      if (!resp.ok) {
-        let errDetail = 'HTTP ' + resp.status;
-        try {
-          const errJson = await resp.json();
-          if (errJson && errJson.error && errJson.error.message) {
-            errDetail = errJson.error.message;
-          }
-        } catch (_) {}
+      if (hasRelay) {
+        const relayResp = await fetch(relayCfg.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          redirect: 'follow',
+          signal: controller ? controller.signal : undefined,
+          body: JSON.stringify({
+            action: 'geminiProxy',
+            secret: relayCfg.secret,
+            apiKey: key,
+            model,
+            payload: requestPayload
+          })
+        });
+        if (!relayResp.ok) {
+          throw new Error('中轉伺服器連線失敗（HTTP ' + relayResp.status + '）');
+        }
+        const relayJson = await relayResp.json();
+        if (!relayJson || !relayJson.ok) {
+          throw new Error((relayJson && relayJson.error) || '中轉伺服器回應失敗');
+        }
+        if (typeof relayJson.status === 'number') {
+          respStatus = relayJson.status;
+          data = relayJson.body || {};
+        } else {
+          // 舊版 Code.gs 尚未加入 geminiProxy，改為直接呼叫測試
+          const directEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+            encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+          const directResp = await fetch(directEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller ? controller.signal : undefined,
+            body: JSON.stringify(requestPayload)
+          });
+          respStatus = directResp.status;
+          data = await directResp.json().catch(() => ({}));
+        }
+      } else {
+        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+          encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
+          body: JSON.stringify(requestPayload)
+        });
+        respStatus = resp.status;
+        data = await resp.json().catch(() => ({}));
+      }
 
-        // API Key 無效或無權限時直接中止，唔使浪費時間試下一個模型
+      if (respStatus < 200 || respStatus >= 300) {
+        const errDetail = (data && data.error && data.error.message)
+          ? String(data.error.message)
+          : ('HTTP ' + respStatus);
+
         if (
-          resp.status === 401 ||
-          resp.status === 403 ||
-          (resp.status === 400 && /api[\s_-]*key|invalid.*key|permission/i.test(errDetail))
+          respStatus === 401 ||
+          respStatus === 403 ||
+          (respStatus === 400 && /api[\s_-]*key|invalid.*key|permission/i.test(errDetail))
         ) {
           const authErr = new Error('Gemini API Key 無效或無權限（請檢查鎖匙有冇貼錯）');
           authErr.fatal = true;
           throw authErr;
         }
 
-        // 429 爆額、404 搵唔到模型、503 繁忙或 400 模型參數不合：有後備模型就自動切換
-        if ((resp.status === 429 || resp.status === 404 || resp.status === 503 || resp.status === 400) && hasNextModel) {
+        if ((respStatus === 429 || respStatus === 404 || respStatus === 503 || respStatus === 400) && hasNextModel) {
           report('主模型暫時額滿或未能回應，正在自動切換至備用 AI 模型重試…');
           lastErr = new Error(errDetail);
           continue;
         }
 
-        if (resp.status === 429) {
+        if (respStatus === 429) {
           throw new Error('今日免費 AI 識圖額度（主＋備用模型）已暫時用完，請隔一陣再試或改用內置免費識字');
         }
         throw new Error('AI 識圖服務回應異常：' + errDetail);
       }
-
-      const data = await resp.json();
       const parts = data &&
         data.candidates &&
         data.candidates[0] &&
