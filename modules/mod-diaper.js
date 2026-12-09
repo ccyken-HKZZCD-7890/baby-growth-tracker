@@ -178,12 +178,22 @@ async function handleImageForOcr(fileOrBlob, forceMode) {
   const targetMode = forceMode || (local.ocrMode === 'gemini' && local.geminiApiKey ? 'gemini' : 'local');
 
   try {
+    let relayCfg = null;
+    if (targetMode === 'gemini' && ctx.db && typeof ctx.db.getSyncConfig === 'function') {
+      try {
+        const sc = await ctx.db.getSyncConfig();
+        if (sc && sc.url && sc.secret) {
+          relayCfg = { url: sc.url, secret: sc.secret };
+        }
+      } catch (_) {}
+    }
+
     const res = targetMode === 'gemini'
       ? await recognizeByGeminiVision(fileOrBlob, local.geminiApiKey, (msg) => {
           local.ocrStatusText = msg;
           const statusNode = rootEl && rootEl.querySelector('#dp-ocr-live-msg');
           if (statusNode) statusNode.textContent = msg;
-        })
+        }, relayCfg)
       : await recognizeByLocalOcr(fileOrBlob, (msg) => {
           local.ocrStatusText = msg;
           const statusNode = rootEl && rootEl.querySelector('#dp-ocr-live-msg');
