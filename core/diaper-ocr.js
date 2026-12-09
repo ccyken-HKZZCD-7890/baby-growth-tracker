@@ -29,7 +29,7 @@ const GEMINI_MODELS = [
 
 const WORKER_IDLE_RELEASE_MS = 60000;
 const OCR_TIMEOUT_MS = 45000;
-const GEMINI_TIMEOUT_MS = 15000;
+const GEMINI_TIMEOUT_MS = 28000;
 const GEMINI_USAGE_STORAGE_KEY = 'bb_gemini_ocr_usage_v1';
 
 let tesseractModPromise = null;
@@ -698,7 +698,7 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress, re
 
   const report = typeof onProgress === 'function' ? onProgress : () => {};
   report('正在壓縮截圖並交由 AI 分析價錢與片數…');
-  const prepared = await prepareOcrImage(fileOrBlob, 1500);
+  const prepared = await prepareOcrImage(fileOrBlob, 1080);
 
   const prompt = [
     '你係香港超市、藥房及網店（HKTVmall、萬寧、屈臣氏、百佳、惠康、一田、AEON、Amazon JP）尿片格價助手。',
