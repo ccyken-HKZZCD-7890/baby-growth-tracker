@@ -59,7 +59,6 @@ function initAppShell() {
   let modalHub = null;
   let syncReady = false;
   let tickIntervalId = null;
-  let quickLogCtrl = null;
 
   const state = {
     records: [],
@@ -238,7 +237,6 @@ function initAppShell() {
     }
     if (!ui.wnBlackoutOverlay) return;
     ui.wnBlackoutOverlay.hidden = false;
-    if (quickLogCtrl) quickLogCtrl.setOverlayHidden(true);
     if (ui.appShell) ui.appShell.inert = true;
     lastBlackoutTapMs = 0;
     renderGlobalWhiteNoiseStrip(wn);
@@ -248,7 +246,6 @@ function initAppShell() {
 
   function closeWhiteNoiseBlackout() {
     if (ui.wnBlackoutOverlay) ui.wnBlackoutOverlay.hidden = true;
-    if (quickLogCtrl) quickLogCtrl.setOverlayHidden(false);
     if (ui.appShell && !modals.hasOpenModals()) ui.appShell.inert = false;
     WhiteNoise.releaseBlackoutWakeLock();
   }
@@ -933,45 +930,6 @@ function initAppShell() {
     }
 
     startShellInterval();
-
-    import('./ai-quick-log.js?v=1.5')
-      .then(async ({ createAiQuickLogController }) => {
-        quickLogCtrl = createAiQuickLogController({
-          mountContainer: document.body,
-          getConfig: () => db.getQuickLogConfig(),
-          saveConfig: (cfg) => db.saveQuickLogConfig(cfg),
-          toast,
-          onCommitRecords: async (records) => {
-            for (let i = 0; i < records.length; i += 1) {
-              const rec = records[i];
-              if (rec && rec.__action === 'start_sleep_timer') {
-                const now = Date.now();
-                const nextTimers = {
-                  ...state.timers,
-                  feed: state.timers.feed && state.timers.feed.status === 'running'
-                    ? { status: 'idle', startTime: null, endTime: null, updatedAt: now }
-                    : state.timers.feed,
-                  sleep: {
-                    status: 'running',
-                    startTime: rec.startTime || now,
-                    endTime: null,
-                    updatedAt: now
-                  }
-                };
-                await updateTimers(nextTimers);
-              } else if (rec) {
-                const saved = await saveRecord(rec);
-                if (!saved) {
-                  throw new Error('部分記錄格式無效，請檢查編輯欄位');
-                }
-              }
-            }
-          }
-        });
-        await quickLogCtrl.mount();
-      })
-      .catch(() => {});
-
     await sync.startAutoSync();
   }
 
