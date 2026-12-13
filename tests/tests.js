@@ -243,20 +243,32 @@ test('14. 香港疫苗 48 小時針後觀察提示自動偵測', () => {
   assert(alerts[0].hoursLeft > 0 && alerts[0].hoursLeft <= 48);
 });
 
-test('15. 家庭邀請碼編解碼驗證 (BBSYNC1:／小寫 bbsync1:／WhatsApp 夾雜文字)', () => {
+test('15. 家庭邀請碼編解碼驗證 (BBSYNC2- Base32 全細楷／WhatsApp 夾雜文字／兼容舊版 BBSYNC1:)', () => {
   const url = 'https://script.google.com/macros/s/AKfycbTest123/exec';
-  const code = Utils.encodeFamilyInvite(url, 'secret888');
-  assert(code.startsWith('BBSYNC1:'));
+  const code = Utils.encodeFamilyInvite(url, '密碼AbC123');
+  assert(code.startsWith('BBSYNC2-'));
+  assert(!code.includes(':'));
+
   const decoded = Utils.decodeFamilyInvite(code);
   assertEqual(decoded.valid, true);
   assertEqual(decoded.url, url);
-  assertEqual(decoded.secret, 'secret888');
+  assertEqual(decoded.secret, '密碼AbC123');
 
-  const waMsg = '家庭同步邀請碼： ' + code.replace(/^BBSYNC1:/, 'bbsync1:') + ' 貼落去就得';
+  const waMsg = '家庭同步邀請碼： ' + code.toLowerCase() + ' 貼落去就得';
   const waDecoded = Utils.decodeFamilyInvite(waMsg);
   assertEqual(waDecoded.valid, true);
   assertEqual(waDecoded.url, url);
-  assertEqual(waDecoded.secret, 'secret888');
+  assertEqual(waDecoded.secret, '密碼AbC123');
+
+  const legacyB64 = btoa(JSON.stringify({ url, secret: 'secret888' }));
+  const legacyDecoded = Utils.decodeFamilyInvite('BBSYNC1:' + legacyB64);
+  assertEqual(legacyDecoded.valid, true);
+  assertEqual(legacyDecoded.url, url);
+  assertEqual(legacyDecoded.secret, 'secret888');
+
+  const brokenLegacy = Utils.decodeFamilyInvite(('BBSYNC1:' + legacyB64).toLowerCase());
+  assertEqual(brokenLegacy.valid, false);
+  assert(brokenLegacy.error.includes('BBSYNC2-'));
 });
 
 /* ==================== 5. Unified IndexedDB & LRU Photo Cache ==================== */

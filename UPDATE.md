@@ -3,8 +3,24 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.3`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.3（2026-12-10）— 四大過千行 JS 模組拆細＋首屏懶加載加速（零功能減少）
+- **四大模組安全拆細（零功能遺漏、免郁 `Code.gs`）**：
+  - `modules/mod-diaper.js`（1,970 → 955 行）拆出 `modules/mod-diaper-ocr-ui.js`（Cap 圖／雙鎖匙介面）及 `modules/mod-diaper-stock.js`（存貨倉）。
+  - `modules/mod-record.js`（1,303 → 767 行）拆出 `modules/mod-record-panels.js`（換片／體溫／更多面板），**改為首屏繪製後 600ms 懶加載預熱**，加快開 App 首屏速度。
+  - `core/shell-modals.js`（1,215 → 570 行）拆出 `core/shell-modal-edit.js`（編輯／睇相／當日相簿），**改為開啟時先懶加載**，減少首屏解析超過 1,180 行 JS。
+  - `modules/mod-growth.js`（1,204 → 655 行）拆出 `modules/mod-growth-vaccine.js`（香港免疫接種與 GPS 定位）。
+- **離線預快取與版本對齊 `v1.5.3`（`sw.js`、`index.html`、`core/utils-constants.js`、`tests.html`、`tests/tests.js`）**：全部 5 個新增子模組已納入 `sw.js` 預快取。
+
+---
+
+## v1.5.2（2026-12-10）— 全部 CSS 精簡瘦身（減 86% 行數・零功能改動）＋ 快取版本對齊
+- **三大 CSS 樣式檔精簡可讀瘦身（`base.css`、`charts-growth.css`、`diaper-plugin.css`）**：清走 5 個已停用白噪音合成器死碼（`wn-preset-*`）、合併相鄰重複規則、將每條規則精簡為單行可讀格式並移除無用註解，總行數由 **4,400 行減至 631 行（-86%）**、總體積由 **81,232 Bytes 減至 69,628 Bytes（-14%）**，並經程式逐一核對全部有效 class 名稱零遺漏及括號 100% 對稱。
+- **版本與離線快取對齊 `v1.5.2`（`core/utils-constants.js`、`index.html`、`sw.js`、`tests.html`、`tests/tests.js`）**：快取升至 `baby-tracker-shell-v1.5.2`（無須改動或重部署 Google 試算表後端 `Code.gs`）。
 
 ---
 

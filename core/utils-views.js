@@ -1129,12 +1129,74 @@ function base64DecodeUtf8(b64) {
   return b64;
 }
 
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function base32EncodeUtf8(str) {
+  const bytes = typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(str)
+    : Uint8Array.from(String(str), (c) => c.charCodeAt(0) & 0xff);
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_ALPHABET[(value >>> bits) & 31];
+      value &= (1 << bits) - 1;
+    }
+  }
+  if (bits > 0) {
+    out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+function base32DecodeUtf8(input) {
+  const clean = String(input || '').toUpperCase().replace(/=+$/g, '');
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (let i = 0; i < clean.length; i += 1) {
+    const idx = BASE32_ALPHABET.indexOf(clean[i]);
+    if (idx === -1) throw new Error('Invalid Base32 char');
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >>> bits) & 0xff);
+      value &= (1 << bits) - 1;
+    }
+  }
+  const bytes = new Uint8Array(out);
+  if (typeof TextDecoder !== 'undefined') {
+    return new TextDecoder().decode(bytes);
+  }
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+
+function validateParsedInvite(parsed) {
+  const url = parsed && typeof parsed.url === 'string' ? parsed.url.trim() : '';
+  const secret = parsed && parsed.secret != null ? String(parsed.secret).trim() : '';
+
+  if (!url || !/^https:\/\/script\.google\.com\//.test(url) || !secret) {
+    return { valid: false, url: '', secret: '', error: '邀請碼內嘅 Google 同步網址或密碼無效' };
+  }
+  if (url.length > LIMITS.inviteMaxUrlLen || secret.length > LIMITS.inviteMaxSecretLen) {
+    return { valid: false, url: '', secret: '', error: '邀請碼內嘅網址或密碼超過安全長度上限' };
+  }
+  return { valid: true, url, secret, error: '' };
+}
+
 export function encodeFamilyInvite(url, secret) {
   const cleanUrl = String(url || '').trim();
   const cleanSecret = String(secret || '').trim();
   if (!cleanUrl || !cleanSecret) return '';
   if (cleanUrl.length > LIMITS.inviteMaxUrlLen || cleanSecret.length > LIMITS.inviteMaxSecretLen) return '';
-  return 'BBSYNC1:' + base64EncodeUtf8(JSON.stringify({ url: cleanUrl, secret: cleanSecret }));
+  return 'BBSYNC2-' + base32EncodeUtf8(JSON.stringify({ url: cleanUrl, secret: cleanSecret }));
 }
 
 export function decodeFamilyInvite(code) {
@@ -1142,12 +1204,23 @@ export function decodeFamilyInvite(code) {
   if (cleaned.length > LIMITS.inviteMaxCodeLen) {
     return { valid: false, url: '', secret: '', error: '邀請碼長度異常過長，請確認只複製邀請碼內容' };
   }
+
+  const v2Match = cleaned.match(/bbsync2\s*[-–—_:：]\s*([A-Za-z2-7=]+)/i);
+  if (v2Match && v2Match[1]) {
+    try {
+      const parsed = JSON.parse(base32DecodeUtf8(v2Match[1].trim()));
+      return validateParsedInvite(parsed);
+    } catch (_) {
+      return { valid: false, url: '', secret: '', error: '無法解讀家庭邀請碼，請確認有冇複製漏字' };
+    }
+  }
+
   const match = cleaned.match(/bbsync1\s*[:：]\s*([A-Za-z0-9+/=_\-%]+)/i);
   if (!match || !match[1]) {
-    return { valid: false, url: '', secret: '', error: '搵唔到有效邀請碼（須包含 BBSYNC1: 開頭）' };
+    return { valid: false, url: '', secret: '', error: '搵唔到有效邀請碼（須包含 BBSYNC2- 或 BBSYNC1: 開頭）' };
   }
+  let payload = match[1].trim();
   try {
-    let payload = match[1].trim();
     if (payload.includes('%')) {
       try { payload = decodeURIComponent(payload); } catch (_) {}
     }
@@ -1155,17 +1228,16 @@ export function decodeFamilyInvite(code) {
     while (payload.length % 4 !== 0) payload += '=';
 
     const parsed = JSON.parse(base64DecodeUtf8(payload));
-    const url = parsed && typeof parsed.url === 'string' ? parsed.url.trim() : '';
-    const secret = parsed && parsed.secret != null ? String(parsed.secret).trim() : '';
-
-    if (!url || !/^https:\/\/script\.google\.com\//.test(url) || !secret) {
-      return { valid: false, url: '', secret: '', error: '邀請碼內嘅 Google 同步網址或密碼無效' };
-    }
-    if (url.length > LIMITS.inviteMaxUrlLen || secret.length > LIMITS.inviteMaxSecretLen) {
-      return { valid: false, url: '', secret: '', error: '邀請碼內嘅網址或密碼超過安全長度上限' };
-    }
-    return { valid: true, url, secret, error: '' };
+    return validateParsedInvite(parsed);
   } catch (_) {
+    if (payload === payload.toLowerCase() && /[a-z]/.test(payload)) {
+      return {
+        valid: false,
+        url: '',
+        secret: '',
+        error: '呢條舊版 BBSYNC1 邀請碼俾 WhatsApp 轉咗細楷而損毀，請主設定人按「複製家庭邀請碼」重新產生新版邀請碼（BBSYNC2-）再貼上'
+      };
+    }
     return { valid: false, url: '', secret: '', error: '無法解讀家庭邀請碼，請確認有冇複製漏字' };
   }
 }

@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.5（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.5.3（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.5`（2026-12-08｜新增「✨ AI 一句話懶人快記」全站可拖動懸浮「+」玻璃按鈕（日間黑玻璃／夜間白玻璃）、純 Gemini AI 拆單預覽編輯確認，以及「AI 識圖」與「AI 識字」各自 2 個可改名＋可切換啟用嘅本機鎖匙位）  
+> **目前版本**：`v1.5.3`（2026-12-10｜將 4 個過千行 JS 模組拆細並改用首屏懶加載，加快開 App 速度、功能 100% 不變；承接 `v1.5.2` CSS 精簡瘦身）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。
@@ -88,7 +88,8 @@ baby-growth-tracker-1.3/             # 專案根目錄（VS Code 側欄顯示名
 │   ├── db.js                        # 統一 IndexedDB (baby-tracker-unified.v1) 與 v0.9 無損遷移
 │   ├── diaper-ocr.js                # 獨立懶加載：電話＋電腦 Cap 圖雙模識字與港式尿片解析器
 │   ├── photo.js                     # Canvas 壓縮、LRU 30 張相片快取與 Web Share 存相簿
-│   ├── shell-modals.js              # 6 大共用彈窗總管與統一 diaperPhotoActions
+│   ├── shell-modals.js              # 6 大共用彈窗總管（同步／分享／交更／自定義）
+│   ├── shell-modal-edit.js          # [v1.5.3] 懶加載：編輯／補錄、睇相及當日換片相簿
 │   ├── shell-ui.js                  # DOM 參照快取、AppError/runAction、防重疊多層彈窗堆疊
 │   ├── sync.js                      # Sheets 加速同步＋Drive 相片、月度冷封存與音檔引擎
 │   ├── utils-constants.js           # 集中常數、LIMITS、香港疫苗來源與 WHO 0–36 月百分位表
@@ -100,12 +101,16 @@ baby-growth-tracker-1.3/             # 專案根目錄（VS Code 側欄顯示名
 ├── modules/                         # 【獨立隔離分頁與外掛模組】（撳到先動態載入）
 │   ├── mod-bag.js                   # 外掛模組：出街／健康院媽媽袋 Checklist
 │   ├── mod-charts.js                # 分頁 4：純本機離線 SVG 統計圖表＋生長曲線直達摘要卡
-│   ├── mod-diaper.js                # 外掛模組：尿片格價與存貨倉（雙模 Cap 圖入數＋自動扣存貨）
+│   ├── mod-diaper.js                # 外掛模組：尿片格價主表單與排行榜
+│   ├── mod-diaper-ocr-ui.js         # [v1.5.3] Cap 圖識字介面與雙鎖匙管理
+│   ├── mod-diaper-stock.js          # [v1.5.3] 尿片存貨倉與買入加倉彈窗
 │   ├── mod-growth-chart.js          # 獨立 BB 生長百分位曲線（固定頂部＋WHO P3・P50・P97）
-│   ├── mod-growth.js                # 成長檔案（固定頂部｜加固｜發展｜疫苗｜曲線第 4 格）
+│   ├── mod-growth.js                # 成長檔案（加固｜發展）
+│   ├── mod-growth-vaccine.js        # [v1.5.3] 香港兒童免疫接種與 GPS 定位子模組
 │   ├── mod-history.js               # 分頁 3：過往清單（固定篩選＋換片相簿＋Drive 月度封存）
 │   ├── mod-more.js                  # 分頁 5：育兒工具大堂 (Plugin Hub)
-│   ├── mod-record.js                # 分頁 1：日常快記（食奶／瞓覺／換片／體溫生長／更多）
+│   ├── mod-record.js                # 分頁 1：日常快記（食奶／瞓覺主畫面）
+│   ├── mod-record-panels.js         # [v1.5.3] 懶加載：換片／體溫生長／更多面板
 │   ├── mod-timeline.js              # 分頁 2：24H 時間線方案 B（固定頂部＋自動撐高＋PNG 匯出）
 │   └── mod-whitenoise.js            # 外掛模組：白噪音安撫機（Drive 私人音檔庫置頂＋15 秒錄音）
 ├── server/                          # 【後端參考範本】（⚠️ 勿傳含真實密碼之 Code.gs）
