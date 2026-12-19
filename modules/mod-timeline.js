@@ -290,11 +290,10 @@ function captureScrollPos() {
 }
 
 function formatShortDateWithWeekday(dateKey) {
-  const parsed = ctx.utils.parseLocalDateKey(dateKey);
-  if (!parsed) return dateKey;
-  const d = new Date(parsed.y, parsed.m - 1, parsed.d);
+  const d = ctx.utils.parseLocalDateKey(dateKey);
+  if (!d) return dateKey;
   const wds = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-  return ctx.utils.pad2(parsed.m) + '/' + ctx.utils.pad2(parsed.d) + ' (' + wds[d.getDay()] + ')';
+  return ctx.utils.pad2(d.getMonth() + 1) + '/' + ctx.utils.pad2(d.getDate()) + ' (' + wds[d.getDay()] + ')';
 }
 
 function renderRoutineView(records, todayKey) {
