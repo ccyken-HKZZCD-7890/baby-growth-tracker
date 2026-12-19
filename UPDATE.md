@@ -3,17 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.4`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.4c`**）
 > - `v2.0`+：未來重大跨代架構升級
 
 ---
 
-## v1.5.4（2026-12-20）— `BBSYNC2-` 邀請碼防細楷、補錄三向自動計時、24小時作息視圖與自訂常用備註
+## v1.5.4c（2026-12-20）— `BBSYNC2-` 邀請碼防細楷、補錄三向自動計時、24小時作息視圖、分項自訂備註與瘦身清理
 - **徹底修復 WhatsApp 邀請碼變細楷損毀（`core/utils-views.js`、`index.html`、`tests/tests.js`）**：全新 **`BBSYNC2-`** 格式改用橫線 `-` 取代冒號 `:` 並採用完全唔分大細楷嘅 **Base32 編碼**，就算成條邀請碼俾 WhatsApp／iOS 轉晒全細楷亦能 100% 準確還原網址及中文／大細楷密碼；同時保留舊版 `BBSYNC1:` 兼容與損毀提示。
 - **補錄／編輯「開始・結束・用時」三向自動計時（`core/utils-domain.js`、`core/shell-modal-edit.js`、`core/shell-ui.js`、`index.html`）**：食奶（瓶餵＋親餵，兩格時間均選填且預設結束＝現在，附 `10/15/20/30/45分`＋`清空時間` 快捷掣）與瞓覺支援填是但兩樣自動計埋第三樣並支援跨午夜；換片、體溫生長、更多維持單一時間。
-- **時間線新增「📊 24小時作息」多日橫條視圖（`modules/mod-timeline.js`、`base.css`）**：可於「📋 24H 詳細時間線」與「📊 24小時作息」間切換，支援 `✨ 全部總覽`／`🍼 食奶`／`💤 瞓覺`／`🧷 換尿片` 篩選與 `7日`／`14日` 切換，點擊色塊／圓點可編輯、點擊日期可跳返詳細時間線，並修正日間模式變數配色。
-- **全 5 類自訂常用備註標籤（`core/utils-constants.js`、`core/utils-views.js`、`modules/mod-record.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`base.css`）**：食奶、瞓覺、換片、體溫生長、更多之快記與補錄均共用 `⚙️ 自訂` 標籤列，支援新增、移除、還原預設與雙邊即時同步。
-- **離線快取強制核對新版（`sw.js`）**：有網時 `fetchWithTimeout()` 改帶 `cache: 'no-cache'` 避免舊 HTTP 快取卡住模組更新，並對齊全站版本至 **`v1.5.4`**（**免改動／免重部署 `server/Code.gs`**）。
+- **時間線新增「📊 24小時作息」多日橫條視圖（`modules/mod-timeline.js`、`base.css`）**：可於「📋 24H 詳細時間線」與「📊 24小時作息」間切換，支援 `✨ 全部總覽`／`🍼 食奶`／`💤 瞓覺`／`🧷 換尿片` 篩選與 `7日`／`14日` 切換，點擊色塊／圓點可編輯、點擊日期可跳返詳細時間線；修正日間模式變數配色及 `NaN/NaN (undefined)` 日期顯示。
+- **全類別連「更多」子項目獨立自訂常用備註標籤（`core/utils-constants.js`、`core/utils-views.js`、`modules/mod-record.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`base.css`）**：`維他命D/食藥` 改名為 **`補充品/食藥`**；快記與補錄共用 `⚙️ 自訂` 標籤列，每個「更多」子項目各有獨立預設標籤（支援新增、移除、還原預設與雙邊即時同步）。
+- **精簡清理與離線快取對齊 `v1.5.4c`（`sw.js`、`core/utils-constants.js`、`core/shell-modal-edit.js`、`tests/tests.js`、`tests.html`）**：移除重複 `Test 54`、刪除廢置 `SLEEP_TAGS`、合併食奶跨午夜判斷為 `resolveFeedCrossMidnightEnd()`；`sw.js` 有網時改帶 `cache: 'no-cache'` 強制核對最新檔案（**免改動／免重部署 `server/Code.gs`**）。
 
 ---
 

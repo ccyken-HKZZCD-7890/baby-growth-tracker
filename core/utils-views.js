@@ -1274,15 +1274,28 @@ function sanitizeTagList(list) {
   return out;
 }
 
+function normalizeQuickNoteCategory(category) {
+  const cat = String(category || 'more').trim();
+  return cat || 'more';
+}
+
+function getDefaultQuickNoteTagsForCategory(cat) {
+  if (Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, cat)) {
+    return [...DEFAULT_QUICK_NOTE_TAGS[cat]];
+  }
+  if (cat.startsWith('more:')) return [];
+  return [...(DEFAULT_QUICK_NOTE_TAGS.more || [])];
+}
+
 export function getQuickNoteTags(category) {
-  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
+  const cat = normalizeQuickNoteCategory(category);
   const map = readQuickNoteTagsMap();
   if (Array.isArray(map[cat])) return sanitizeTagList(map[cat]);
-  return [...DEFAULT_QUICK_NOTE_TAGS[cat]];
+  return getDefaultQuickNoteTagsForCategory(cat);
 }
 
 export function saveQuickNoteTags(category, tags) {
-  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
+  const cat = normalizeQuickNoteCategory(category);
   const clean = sanitizeTagList(tags);
   try {
     if (typeof localStorage !== 'undefined') {
@@ -1300,8 +1313,8 @@ export function saveQuickNoteTags(category, tags) {
 }
 
 export function resetQuickNoteTags(category) {
-  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
-  return saveQuickNoteTags(cat, [...DEFAULT_QUICK_NOTE_TAGS[cat]]);
+  const cat = normalizeQuickNoteCategory(category);
+  return saveQuickNoteTags(cat, getDefaultQuickNoteTagsForCategory(cat));
 }
 
 export function toggleQuickNoteTagInText(currentText, tag, maxLen = 120) {

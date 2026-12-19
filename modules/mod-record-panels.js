@@ -499,7 +499,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               onInput: (e) => { noteVal = e.target.value; }
             }),
             ctx.utils.createQuickNoteTagsWidget({
-              category: 'more',
+              category: 'more:' + selectedItem.id,
               getValue: () => noteVal,
               setValue: (v) => {
                 noteVal = v;

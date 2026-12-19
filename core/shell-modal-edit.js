@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.4 — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
+   BB成長記錄表 v1.5.4c — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
    由 core/shell-modals.js 拆出：僅於開啟編輯、睇相或當日相簿時載入，加速首屏啟動
    ========================================================================== */
 
@@ -57,6 +57,18 @@ export function createEditRecordModal({
     return Number.isFinite(ts) ? ts : null;
   }
 
+  function resolveFeedCrossMidnightEnd(sMs, eMs, sDateKey, eDateKey, endTimeVal) {
+    if (sMs == null || eMs == null || sMs <= eMs || sDateKey !== eDateKey) {
+      return { endMs: eMs, endDateKey: eDateKey };
+    }
+    const nextKey = Utils.shiftDateKey(eDateKey, 1);
+    const nextMs = combineDateTimeMs(nextKey, endTimeVal);
+    if (nextMs != null && nextMs - sMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
+      return { endMs: nextMs, endDateKey: nextKey };
+    }
+    return { endMs: eMs, endDateKey: eDateKey };
+  }
+
   function updateEditTimeLabels(category) {
     if (ui.editTimeField) ui.editTimeField.hidden = (category === 'feed');
     if (category === 'feed') {
@@ -96,13 +108,7 @@ export function createEditRecordModal({
       const sDate = editState.feedStartDateKey || baseDate;
       const eDate = editState.feedEndDateKey || baseDate;
       let startMs = combineDateTimeMs(sDate, startTimeVal);
-      let endMs = combineDateTimeMs(eDate, endTimeVal);
-      if (startMs != null && endMs != null && startMs > endMs && sDate === eDate) {
-        const nextDayEnd = combineDateTimeMs(Utils.shiftDateKey(eDate, 1), endTimeVal);
-        if (nextDayEnd != null && nextDayEnd - startMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
-          endMs = nextDayEnd;
-        }
-      }
+      let endMs = resolveFeedCrossMidnightEnd(startMs, combineDateTimeMs(eDate, endTimeVal), sDate, eDate, endTimeVal).endMs;
       if (startMs == null || endMs == null || endMs <= startMs) {
         preview.classList.add('is-warn');
         preview.textContent = '⚠️ 結束時間必須遲過開始時間';
@@ -190,12 +196,9 @@ export function createEditRecordModal({
               startMs = prevMs;
             }
           } else if (changedField === 'end') {
-            const nextKey = Utils.shiftDateKey(baseDate, 1);
-            const nextMs = combineDateTimeMs(nextKey, endTimeVal);
-            if (nextMs != null && nextMs - startMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
-              eDateKey = nextKey;
-              endMs = nextMs;
-            }
+            const wrapped = resolveFeedCrossMidnightEnd(startMs, endMs, sDateKey, eDateKey, endTimeVal);
+            eDateKey = wrapped.endDateKey;
+            endMs = wrapped.endMs;
           }
         }
 
@@ -504,13 +507,17 @@ export function createEditRecordModal({
     }
     if (ui.editNoteTagsHost) {
       clearEl(ui.editNoteTagsHost);
-      ui.editNoteTagsHost.appendChild(Utils.createQuickNoteTagsWidget({
-        category,
-        getValue: () => ui.editNote?.value || '',
-        setValue: (v) => { if (ui.editNote) ui.editNote.value = v; },
-        maxLen: ui.editNote?.maxLength || 120,
-        toast: actions.toast
-      }));
+      const isNoteEntry = category === 'more' && editState.moreSubType === 'note_entry';
+      if (!isNoteEntry) {
+        const tagCategory = category === 'more' ? ('more:' + (editState.moreSubType || 'care')) : category;
+        ui.editNoteTagsHost.appendChild(Utils.createQuickNoteTagsWidget({
+          category: tagCategory,
+          getValue: () => ui.editNote?.value || '',
+          setValue: (v) => { if (ui.editNote) ui.editNote.value = v; },
+          maxLen: ui.editNote?.maxLength || 120,
+          toast: actions.toast
+        }));
+      }
     }
 
     if (category === 'feed') {
@@ -912,10 +919,7 @@ export function createEditRecordModal({
         let eMs = endTimeVal ? combineDateTimeMs(eDateKey, endTimeVal) : null;
         if (sMs != null && eMs == null && durChk.durationSec) eMs = sMs + durChk.durationSec * 1000;
         if (eMs != null && sMs == null && durChk.durationSec) sMs = eMs - durChk.durationSec * 1000;
-        if (sMs != null && eMs != null && sMs > eMs && sDateKey === eDateKey) {
-          const nextDayEnd = combineDateTimeMs(Utils.shiftDateKey(eDateKey, 1), endTimeVal);
-          if (nextDayEnd != null && nextDayEnd - sMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) eMs = nextDayEnd;
-        }
+        eMs = resolveFeedCrossMidnightEnd(sMs, eMs, sDateKey, eDateKey, endTimeVal).endMs;
         if (sMs != null && eMs != null) {
           if (eMs <= sMs) throw new AppError('結束時間必須遲過開始時間', 'VALIDATION');
           if ((eMs - sMs) > SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {

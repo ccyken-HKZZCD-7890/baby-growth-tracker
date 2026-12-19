@@ -162,3 +162,8 @@
 
 * **真正成因**：`sw.js` 攔截有網請求時預設使用瀏覽器 HTTP 快取，若用戶清除網站資料時未剔選「取消註冊 Service Worker」，舊快取模組可能繼續生效。
 * **修復方法（`sw.js`）**：於 `fetchWithTimeout()` 內明確加上 `cache: 'no-cache'`，有網時一律向伺服器核對最新檔案，無網則平滑回退離線快取。
+
+## 27. 時間線「📊 24小時作息」每日標題顯示 `NaN/NaN (undefined)`（v1.5.4c 已修復，2026-12-20）
+
+* **真正成因**：`modules/mod-timeline.js` 嘅 `formatShortDateWithWeekday()` 誤將 `parseLocalDateKey()` 回傳嘅 `Date` 物件當成 `{ y, m, d }` 讀取。
+* **修復方法**：直接讀取 `d.getMonth() + 1`、`d.getDate()` 與 `d.getDay()`，回復正常顯示（例：`12/20 (週日)`）。

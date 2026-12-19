@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.4';
-export const CORE_BUILD = 'v1.5.4';
+export const APP_VERSION = 'v1.5.4c';
+export const CORE_BUILD = 'v1.5.4c';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -224,13 +224,21 @@ export const POOP_COLORS = Object.freeze({
   abnormal: '淺白/紅 🚨'
 });
 
-export const SLEEP_TAGS = Object.freeze(['溢奶', '哭鬧']);
 export const DEFAULT_QUICK_NOTE_TAGS = Object.freeze({
   feed: Object.freeze(['掃風好', '少少嘔奶', '食得快', '半夜餵']),
   sleep: Object.freeze(['溢奶', '哭鬧', '自己訓著', '要抱睡']),
   diaper: Object.freeze(['份量多', '有少少稀', '紅屁股', '搽護臀膏']),
   health: Object.freeze(['耳探', '精神好', '打針後', '微燒']),
-  more: Object.freeze(['食咗D3', '食咗益生菌', '剪指甲', '沖涼'])
+  more: Object.freeze(['D3', '益生菌', '剪指甲', '沖涼']),
+  'more:care': Object.freeze(['臍帶乾爽', '搽護臀膏', '剪指甲', '抹面/口腔']),
+  'more:pump': Object.freeze(['雙邊', '左邊', '右邊', '冰袋儲存']),
+  'more:med': Object.freeze(['D3', '益生菌', 'DHA', '退燒藥']),
+  'more:bath': Object.freeze(['洗頭', '搽潤膚霜', '剪指甲', '水溫OK']),
+  'more:vaccine': Object.freeze(['左大脾', '右大脾', '精神好', '留意發燒']),
+  'more:solid': Object.freeze(['食晒', '食咗一半', '冇過敏', '下次再試']),
+  'more:milestone': Object.freeze(['首次做到', '做得好穩', '有拍片']),
+  'more:tooth': Object.freeze(['下門牙', '上門牙', '少少發燒', '流口水多']),
+  'more:doctor': Object.freeze(['健康院', '兒科診所', '覆診', '冇發燒'])
 });
 export const CARE_TAGS = Object.freeze(['臍帶乾爽', '臍帶護理', '搽護臀膏', '剪指甲', '抹面/口腔']);
 
@@ -238,7 +246,7 @@ export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'care', label: '日常護理', emoji: '🩹' },
   { id: 'note_entry', label: '筆記', emoji: '📝' },
   { id: 'pump', label: '泵奶', emoji: '🤱' },
-  { id: 'med', label: '維他命D/食藥', emoji: '💊' },
+  { id: 'med', label: '補充品/食藥', emoji: '💊' },
   { id: 'bath', label: '沖涼', emoji: '🛁' },
   { id: 'vaccine', label: '打針', emoji: '💉' },
   { id: 'solid', label: '加固/副食品', emoji: '🥣' },
