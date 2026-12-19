@@ -17,9 +17,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="stylesheet" href="./base.css?v=1.5.3">
-  <link rel="stylesheet" href="./charts-growth.css?v=1.5.3">
-  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.3">
+  <link rel="stylesheet" href="./base.css?v=1.5.4">
+  <link rel="stylesheet" href="./charts-growth.css?v=1.5.4">
+  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.4">
 </head>
 
 <body>
@@ -34,7 +34,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.3">v1.5.3</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.4">v1.5.4</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -167,12 +167,12 @@
         </div>
 
         <div class="modal-grid-datetime">
-          <div class="form-field">
-            <label for="edit-time">時間（或結束時間）</label>
+          <div id="edit-time-field" class="form-field">
+            <label id="edit-time-label" for="edit-time">時間（或結束時間）</label>
             <input id="edit-time" type="time" required>
           </div>
           <div class="form-field">
-            <label for="edit-date">日期（預設當日）</label>
+            <label id="edit-date-label" for="edit-date">日期（預設當日）</label>
             <div class="unified-date-wrap">
               <span id="edit-date-display" class="unified-date-text">--</span>
               <span class="unified-date-ico" aria-hidden="true">📅</span>
@@ -186,6 +186,7 @@
         <div class="form-field">
           <label id="edit-note-label" for="edit-note">備註（最多 120 字）</label>
           <input id="edit-note" type="text" maxlength="120" autocomplete="off" placeholder="選填">
+          <div id="edit-note-tags-host"></div>
         </div>
 
         <p id="edit-error" class="field-error" role="alert" hidden></p>
@@ -482,7 +483,7 @@
   </div>
 
   <!-- 原生 ES Module 單一入口 -->
-  <script type="module" src="./core/app-shell.js?v=1.5.3"></script>
+  <script type="module" src="./core/app-shell.js?v=1.5.4"></script>
 </body>
 
 </html>

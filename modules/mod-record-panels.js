@@ -162,6 +162,16 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             placeholder: '例：份量多、有少少稀、搽咗護臀膏…',
             value: local.diaperNoteText,
             onInput: (e) => { local.diaperNoteText = e.target.value; }
+          }),
+          ctx.utils.createQuickNoteTagsWidget({
+            category: 'diaper',
+            getValue: () => local.diaperNoteText,
+            setValue: (v) => {
+              local.diaperNoteText = v;
+              const inp = document.getElementById('input-diaper-note');
+              if (inp) inp.value = v;
+            },
+            toast: ctx.toast
           })
         ]),
         errEl
@@ -327,6 +337,16 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             placeholder: '例：健康院 1 個月檢查、耳探、精神好…',
             value: local.healthInputs.note,
             onInput: (e) => { local.healthInputs.note = e.target.value; }
+          }),
+          ctx.utils.createQuickNoteTagsWidget({
+            category: 'health',
+            getValue: () => local.healthInputs.note,
+            setValue: (v) => {
+              local.healthInputs.note = v;
+              const inp = document.getElementById('input-health-note');
+              if (inp) inp.value = v;
+            },
+            toast: ctx.toast
           })
         ]),
         errEl
@@ -477,6 +497,16 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               autocomplete: 'off',
               placeholder: '輸入補充備註（選填）',
               onInput: (e) => { noteVal = e.target.value; }
+            }),
+            ctx.utils.createQuickNoteTagsWidget({
+              category: 'more',
+              getValue: () => noteVal,
+              setValue: (v) => {
+                noteVal = v;
+                const inp = document.getElementById('input-more-note');
+                if (inp) inp.value = v;
+              },
+              toast: ctx.toast
             })
           ]);
 

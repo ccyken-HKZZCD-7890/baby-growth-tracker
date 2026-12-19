@@ -38,9 +38,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.3 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.3');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.3');
+test('01. 版本號必須正確為 v1.5.4 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.4');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.4');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1495,6 +1495,35 @@ test('54. getGeminiDailyUsage：回傳今日本地日期與預設零次用量結
   assertEqual(usage.date, Utils.toLocalDateKey(Date.now()));
   assert(Number.isFinite(usage.totalCalls) && usage.totalCalls >= 0);
   assert(usage.byModel && typeof usage.byModel === 'object');
+});
+
+test('55. resolveTimeSpanLinkage：開始／結束／用時三向自動換算與跨午夜支援', () => {
+  const t1000 = new Date(2026, 11, 20, 10, 0, 0, 0).getTime();
+  const t1030 = new Date(2026, 11, 20, 10, 30, 0, 0).getTime();
+
+  const fwd = Utils.resolveTimeSpanLinkage({ changedField: 'duration', anchor: 'start', startMs: t1000, endMs: null, durationMin: 30, maxDurationMin: 240 });
+  assertEqual(fwd.endMs, t1030);
+  assertEqual(fwd.startMs, t1000);
+
+  const bwd = Utils.resolveTimeSpanLinkage({ changedField: 'duration', anchor: 'end', startMs: null, endMs: t1030, durationMin: 30, maxDurationMin: 240 });
+  assertEqual(bwd.startMs, t1000);
+  assertEqual(bwd.endMs, t1030);
+
+  const diff = Utils.resolveTimeSpanLinkage({ changedField: 'end', anchor: 'start', startMs: t1000, endMs: t1030, durationMin: null, maxDurationMin: 240 });
+  assertEqual(diff.durationMin, 30);
+
+  const t2345 = new Date(2026, 11, 19, 23, 45, 0, 0).getTime();
+  const t0015 = new Date(2026, 11, 20, 0, 15, 0, 0).getTime();
+  const wrapFwd = Utils.resolveTimeSpanLinkage({ changedField: 'duration', anchor: 'start', startMs: t2345, endMs: null, durationMin: 30, maxDurationMin: 240 });
+  assertEqual(wrapFwd.endMs, t0015);
+
+  const wrapBwd = Utils.resolveTimeSpanLinkage({ changedField: 'duration', anchor: 'end', startMs: null, endMs: t0015, durationMin: 30, maxDurationMin: 240 });
+  assertEqual(wrapBwd.startMs, t2345);
+
+  const cleared = Utils.resolveTimeSpanLinkage({ changedField: 'duration', anchor: 'end', startMs: t1000, endMs: t1030, durationMin: null, maxDurationMin: 240 });
+  assertEqual(cleared.startMs, null);
+  assertEqual(cleared.endMs, t1030);
+  assertEqual(cleared.durationMin, null);
 });
 
 /* ==================== Runner ==================== */

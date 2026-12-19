@@ -11,6 +11,9 @@ let rootEl = null;
 let selectedDateKey = '';
 let pngPreviewUrl = '';
 let savedScrollTop = 0;
+let viewMode = 'detail';
+let routineFilter = 'all';
+let routineDays = 7;
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -286,6 +289,154 @@ function captureScrollPos() {
   if (scroller) savedScrollTop = scroller.scrollTop;
 }
 
+function formatShortDateWithWeekday(dateKey) {
+  const parsed = ctx.utils.parseLocalDateKey(dateKey);
+  if (!parsed) return dateKey;
+  const d = new Date(parsed.y, parsed.m - 1, parsed.d);
+  const wds = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+  return ctx.utils.pad2(parsed.m) + '/' + ctx.utils.pad2(parsed.d) + ' (' + wds[d.getDay()] + ')';
+}
+
+function renderRoutineView(records, todayKey) {
+  const filterRow = el('div', { class: 'rt-filter-row', role: 'group', 'aria-label': '作息篩選' }, [
+    ['all', '✨ 全部總覽'],
+    ['feed', '🍼 食奶'],
+    ['sleep', '💤 瞓覺'],
+    ['diaper', '🧷 換尿片']
+  ].map(([k, lbl]) => el('button', {
+    type: 'button',
+    class: 'rt-filter-btn',
+    'aria-pressed': String(routineFilter === k),
+    text: lbl,
+    onClick: () => {
+      routineFilter = k;
+      render(false);
+    }
+  })));
+
+  const daysToggle = el('div', { class: 'rt-days-toggle', role: 'group', 'aria-label': '顯示日數' }, [7, 14].map((n) => el('button', {
+    type: 'button',
+    class: 'rt-days-btn',
+    'aria-pressed': String(routineDays === n),
+    text: n + '日',
+    onClick: () => {
+      routineDays = n;
+      render(false);
+    }
+  })));
+
+  const toolbar = el('div', { class: 'rt-toolbar' }, [filterRow, daysToggle]);
+
+  const axisRow = el('div', { class: 'rt-axis-row', 'aria-hidden': 'true' }, [
+    '00:00', '06:00', '12:00', '18:00', '24:00'
+  ].map((lbl) => el('span', { text: lbl })));
+
+  const list = el('div', { class: 'rt-day-list' });
+
+  for (let i = 0; i < routineDays; i += 1) {
+    const dayKey = ctx.utils.shiftDateKey(todayKey, -i);
+    const tl = ctx.utils.getTimelineDataForDate(records, dayKey);
+    const s = tl.summary;
+    const sleepRecordById = new Map();
+    for (let eIdx = 0; eIdx < tl.events.length; eIdx += 1) {
+      const ev = tl.events[eIdx];
+      if (ev.isSleep && ev.record && ev.record.id) {
+        sleepRecordById.set(ev.record.id, ev.record);
+      }
+    }
+
+    const sleepCount = tl.sleepSegments.length;
+    const sleepH = Math.round((s.totalSleepSec / 3600) * 10) / 10;
+    const diaperTotal = tl.events.filter((ev) => ev.record && ev.record.category === 'diaper').length;
+
+    const feedPillText = s.feedCount > 0
+      ? ('🍼 ' + s.feedCount + '次' + (s.totalMilkMl > 0 ? ' · ' + s.totalMilkMl + 'ml' : ''))
+      : '🍼 0次';
+    const sleepPillText = '💤 ' + sleepCount + '次 · ' + sleepH + 'h';
+    const diaperPillText = '🧷 ' + diaperTotal + '次' + (s.dirtyCount > 0 ? '(💩' + s.dirtyCount + ')' : '');
+
+    const head = el('div', { class: 'rt-day-head' }, [
+      el('button', {
+        type: 'button',
+        class: 'rt-day-title',
+        text: formatShortDateWithWeekday(dayKey) + ' ›',
+        'aria-label': '開啟 ' + dayKey + ' 詳細時間線',
+        onClick: () => {
+          selectedDateKey = dayKey;
+          ctx.setSelectedDateKey(dayKey);
+          viewMode = 'detail';
+          render(false);
+        }
+      }),
+      el('div', { class: 'rt-day-pills' }, [
+        el('span', { class: 'rt-pill rt-pill-feed' + (routineFilter !== 'all' && routineFilter !== 'feed' ? ' is-dim' : ''), text: feedPillText }),
+        el('span', { class: 'rt-pill rt-pill-sleep' + (routineFilter !== 'all' && routineFilter !== 'sleep' ? ' is-dim' : ''), text: sleepPillText }),
+        el('span', { class: 'rt-pill rt-pill-diaper' + (routineFilter !== 'all' && routineFilter !== 'diaper' ? ' is-dim' : ''), text: diaperPillText })
+      ])
+    ]);
+
+    const track = el('div', { class: 'rt-track' }, [
+      el('span', { class: 'rt-night-left', 'aria-hidden': 'true' }),
+      el('span', { class: 'rt-night-right', 'aria-hidden': 'true' }),
+      el('span', { class: 'rt-grid-line', style: 'left:25%', 'aria-hidden': 'true' }),
+      el('span', { class: 'rt-grid-line', style: 'left:50%', 'aria-hidden': 'true' }),
+      el('span', { class: 'rt-grid-line', style: 'left:75%', 'aria-hidden': 'true' })
+    ]);
+
+    if (routineFilter === 'all' || routineFilter === 'sleep') {
+      for (let j = 0; j < tl.sleepSegments.length; j += 1) {
+        const seg = tl.sleepSegments[j];
+        const leftPct = Math.max(0, Math.min(100, (seg.startHour / 24) * 100));
+        const widthPct = Math.max(1.2, Math.min(100 - leftPct, ((seg.endHour - seg.startHour) / 24) * 100));
+        const linkedRec = sleepRecordById.get(seg.recordId) || null;
+        track.appendChild(el('button', {
+          type: 'button',
+          class: 'rt-sleep-block',
+          style: 'left:' + leftPct.toFixed(2) + '%;width:' + widthPct.toFixed(2) + '%',
+          title: seg.startLabel + '–' + seg.endLabel + ' · ' + ctx.utils.formatDurationLabel(seg.durationSec),
+          'aria-label': '瞓覺 ' + seg.startLabel + ' 至 ' + seg.endLabel,
+          onClick: () => { if (linkedRec) ctx.openEditModal({ record: linkedRec }); }
+        }));
+      }
+    }
+
+    for (let j = 0; j < tl.events.length; j += 1) {
+      const ev = tl.events[j];
+      const r = ev.record;
+      if (!r) continue;
+      if (r.category === 'feed' && (routineFilter === 'all' || routineFilter === 'feed')) {
+        const pct = Math.max(1, Math.min(99, (ev.hourFloat / 24) * 100));
+        track.appendChild(el('button', {
+          type: 'button',
+          class: 'rt-dot-feed',
+          style: 'left:' + pct.toFixed(2) + '%',
+          title: ev.timeLabel + ' ' + ev.shortText,
+          'aria-label': '食奶 ' + ev.timeLabel + ' ' + ev.shortText,
+          onClick: () => ctx.openEditModal({ record: r })
+        }));
+      } else if (r.category === 'diaper' && (routineFilter === 'all' || routineFilter === 'diaper')) {
+        const pct = Math.max(1, Math.min(99, (ev.hourFloat / 24) * 100));
+        const isPoop = r.diaperType === 'dirty' || r.diaperType === 'both';
+        track.appendChild(el('button', {
+          type: 'button',
+          class: 'rt-dot-diaper ' + (isPoop ? 'is-poop' : 'is-wet'),
+          style: 'left:' + pct.toFixed(2) + '%',
+          title: ev.timeLabel + ' ' + ev.shortText,
+          'aria-label': '換片 ' + ev.timeLabel + ' ' + ev.shortText,
+          onClick: () => ctx.openEditModal({ record: r })
+        }));
+      }
+    }
+
+    list.appendChild(el('div', { class: 'rt-day-card' }, [head, track]));
+  }
+
+  return {
+    topNodes: [toolbar, axisRow],
+    bodyNode: list
+  };
+}
+
 function render(preserveScroll = false) {
   if (!rootEl || !ctx) return;
   if (preserveScroll) captureScrollPos();
@@ -297,13 +448,45 @@ function render(preserveScroll = false) {
   const todayKey = ctx.utils.toLocalDateKey(Date.now());
   if (!ctx.utils.parseLocalDateKey(selectedDateKey)) selectedDateKey = todayKey;
 
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
+
+  const modeSwitch = el('div', { class: 'tl-mode-switch', role: 'tablist', 'aria-label': '時間線檢視模式' }, [
+    ['detail', '📋 24H 詳細時間線'],
+    ['routine', '📊 24小時作息']
+  ].map(([k, lbl]) => el('button', {
+    type: 'button',
+    role: 'tab',
+    class: 'tl-mode-btn',
+    'aria-selected': String(viewMode === k),
+    text: lbl,
+    onClick: () => {
+      if (viewMode === k) return;
+      viewMode = k;
+      pngPreviewUrl = '';
+      render(false);
+    }
+  })));
+
+  if (viewMode === 'routine') {
+    const routine = renderRoutineView(records, todayKey);
+    panel.appendChild(el('div', { class: 'panel-fixed-top' }, [
+      modeSwitch,
+      ...routine.topNodes
+    ]));
+    const scrollBody = el('div', { class: 'panel-scroll-body' }, [routine.bodyNode]);
+    panel.appendChild(scrollBody);
+    rootEl.appendChild(panel);
+    if (preserveScroll && savedScrollTop > 0) {
+      scrollBody.scrollTop = savedScrollTop;
+    }
+    return;
+  }
+
   const tl = ctx.utils.getTimelineDataForDate(records, selectedDateKey);
   const s = tl.summary;
   const totalSleepH = Math.round((s.totalSleepSec / 3600) * 10) / 10;
   const nightH = Math.round((s.nightSleepSec / 3600) * 10) / 10;
   const dayH = Math.round((s.daySleepSec / 3600) * 10) / 10;
-
-  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 
   // Fixed Top: Date Nav + Summary + Legend
   const datePicker = ctx.utils.createUnifiedDateInput({
@@ -395,6 +578,7 @@ function render(preserveScroll = false) {
   ])));
 
   panel.appendChild(el('div', { class: 'panel-fixed-top' }, [
+    modeSwitch,
     dateNavCard,
     summaryCard,
     legendEl

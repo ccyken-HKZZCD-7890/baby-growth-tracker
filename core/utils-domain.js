@@ -416,6 +416,66 @@ export function validateDurationMinutes(rawValue, maxMin) {
   return { valid: true, value: sec, durationSec: sec, error: '' };
 }
 
+/**
+ * 三向自動換算：開始時間 (startMs) ↔ 結束時間 (endMs) ↔ 用時分鐘 (durationMin)
+ */
+export function resolveTimeSpanLinkage({
+  changedField,
+  anchor = 'end',
+  startMs = null,
+  endMs = null,
+  durationMin = null,
+  maxDurationMin = LIMITS.maxDurationMin,
+  allowInferDuration = true
+} = {}) {
+  const cap = maxDurationMin || LIMITS.maxDurationMin;
+  let s = Number.isFinite(Number(startMs)) && Number(startMs) > 0 ? Number(startMs) : null;
+  let e = Number.isFinite(Number(endMs)) && Number(endMs) > 0 ? Number(endMs) : null;
+  let d = durationMin != null && Number.isFinite(Number(durationMin)) && Number(durationMin) > 0
+    ? Math.round(Number(durationMin))
+    : null;
+  let nextAnchor = anchor === 'start' ? 'start' : 'end';
+
+  if (changedField === 'start') {
+    nextAnchor = 'start';
+    if (s != null && d != null && d >= 1 && d <= cap) {
+      e = s + d * 60000;
+    } else if (allowInferDuration && s != null && e != null && e > s) {
+      const diff = Math.round((e - s) / 60000);
+      if (diff >= 1 && diff <= cap) d = diff;
+    }
+  } else if (changedField === 'end') {
+    nextAnchor = 'end';
+    if (s != null && e != null) {
+      if (e > s) {
+        const diff = Math.round((e - s) / 60000);
+        if (allowInferDuration && diff >= 1 && diff <= cap) {
+          d = diff;
+        } else if (d != null && d >= 1 && d <= cap) {
+          s = e - d * 60000;
+        }
+      } else if (d != null && d >= 1 && d <= cap) {
+        s = e - d * 60000;
+      }
+    } else if (e != null && d != null && d >= 1 && d <= cap) {
+      s = e - d * 60000;
+    }
+  } else if (changedField === 'duration') {
+    if (d == null) {
+      return { startMs: null, endMs: e, durationMin: null, anchor: nextAnchor };
+    }
+    if (d >= 1 && d <= cap) {
+      if (nextAnchor === 'start' && s != null) {
+        e = s + d * 60000;
+      } else if (e != null) {
+        s = e - d * 60000;
+      }
+    }
+  }
+
+  return { startMs: s, endMs: e, durationMin: d, anchor: nextAnchor };
+}
+
 export function classifySleepKind(startMs) {
   const d = new Date(startMs);
   if (Number.isNaN(d.getTime())) return 'nap';

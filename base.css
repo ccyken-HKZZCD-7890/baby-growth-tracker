@@ -339,6 +339,53 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .modal-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding-top: 4px }
 .modal-grid-2 { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
 .modal-grid-datetime { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px }
+.edit-time-preview { font-size: 0.78rem; color: var(--text-muted); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; line-height: 1.4 }
+.edit-time-preview.is-warn { color: var(--danger); border-color: var(--danger) }
+.tl-mode-switch { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 4px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px }
+.tl-mode-btn { min-height: 36px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font-size: 0.82rem; font-weight: 700; cursor: pointer }
+.tl-mode-btn[aria-selected="true"] { background: var(--milk); color: var(--on-accent) }
+.rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px }
+.rt-filter-row { display: flex; flex-wrap: wrap; gap: 6px }
+.rt-filter-btn { min-height: 32px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.78rem; font-weight: 700; cursor: pointer }
+.rt-filter-btn[aria-pressed="true"] { background: var(--milk-soft); border-color: var(--milk); color: var(--milk) }
+.rt-days-toggle { display: inline-flex; gap: 4px; padding: 2px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 999px }
+.rt-days-btn { min-height: 28px; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 0.74rem; font-weight: 700; cursor: pointer }
+.rt-days-btn[aria-pressed="true"] { background: var(--milk); color: var(--on-accent) }
+.rt-axis-row { display: flex; justify-content: space-between; font-size: 0.7rem; font-weight: 700; color: var(--text-muted); padding: 0 4px }
+.rt-day-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px }
+.rt-day-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px }
+.rt-day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px }
+.rt-day-title { border: 0; background: transparent; color: var(--text); font-size: 0.86rem; font-weight: 800; padding: 2px 4px; border-radius: 6px; cursor: pointer }
+.rt-day-pills { display: flex; flex-wrap: wrap; gap: 4px }
+.rt-pill { font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap }
+.rt-pill.is-dim { opacity: 0.3 }
+.rt-pill-feed { background: #fff0e5; color: #9a3e13; border-color: #f3c8ae }
+.rt-pill-sleep { background: #eaeefb; color: #364784; border-color: #c6d0ee }
+.rt-pill-diaper { background: #e1f3f0; color: #165e55; border-color: #b4ddd6 }
+[data-theme="dark"] .rt-pill-feed { background: rgba(235,140,95,0.18); color: #f6b898; border-color: rgba(235,140,95,0.32) }
+[data-theme="dark"] .rt-pill-sleep { background: rgba(130,152,225,0.2); color: #c4d1f9; border-color: rgba(130,152,225,0.34) }
+[data-theme="dark"] .rt-pill-diaper { background: rgba(94,191,179,0.18); color: #a7e4dc; border-color: rgba(94,191,179,0.32) }
+.rt-track { position: relative; height: 42px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); overflow: hidden }
+.rt-night-left { position: absolute; top: 0; bottom: 0; left: 0; width: 25%; background: rgba(68,86,148,0.08); pointer-events: none }
+.rt-night-right { position: absolute; top: 0; bottom: 0; right: 0; width: 12.5%; background: rgba(68,86,148,0.08); pointer-events: none }
+.rt-grid-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.65; pointer-events: none }
+.rt-sleep-block { position: absolute; top: 5px; bottom: 5px; border: 1px solid #5d76bf; border-radius: 6px; background: rgba(93,118,191,0.42); padding: 0; cursor: pointer }
+.rt-dot-feed { position: absolute; top: 9px; width: 8px; height: 15px; margin-left: -4px; border: 0; border-radius: 4px; background: #e07b47; padding: 0; cursor: pointer; z-index: 2 }
+.rt-dot-diaper { position: absolute; bottom: 7px; width: 10px; height: 10px; margin-left: -5px; border: 0; border-radius: 50%; padding: 0; cursor: pointer; z-index: 2 }
+.rt-dot-diaper.is-wet { background: #48a9b8 }
+.rt-dot-diaper.is-poop { background: #b58c38 }
+.qnote-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 6px }
+.qnote-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.qnote-wrap.is-compact .qnote-strip { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none }
+.qnote-wrap.is-compact .qnote-strip::-webkit-scrollbar { display: none }
+.qnote-wrap.is-compact .quick-tag-btn { flex-shrink: 0 }
+.qnote-edit-btn { border-style: dashed; color: var(--text-muted) }
+.qnote-edit-btn[aria-pressed="true"] { background: var(--milk-soft); border-color: var(--milk); border-style: solid; color: var(--milk) }
+.qnote-tag-del { background: var(--danger-soft); border-color: var(--danger); color: var(--danger) }
+.qnote-manage-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface-alt); border: 1px dashed var(--border) }
+.qnote-add-row { display: flex; gap: 6px; align-items: center }
+.qnote-add-row input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 0.85rem; padding: 4px 8px }
+.qnote-manage-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px }
 .sync-status-box, .cloud-stat-card { padding: 9px 11px; border-radius: var(--radius-md); background: var(--surface-alt); border: 1.5px solid var(--border); font-size: 0.8rem; font-weight: 700; line-height: 1.48 }
 .share-section { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px dashed var(--border) }
 .share-section:first-child { padding-top: 0; border-top: 0 }

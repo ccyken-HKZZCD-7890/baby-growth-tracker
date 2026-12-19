@@ -152,3 +152,13 @@
 
 * **風險**：`server/Code.gs` 原先將整個 `diaperTracker` 壓縮成 1 格儲存於 `State` 分頁，隨格價網址與存貨增多會變得難以閱讀，並有撞到 Google 試算表單格 50,000 字元上限風險。
 * **解決方案（`server/Code.gs`）**：新增獨立 **`Diaper`** 分頁（一筆一行，含 `id`、`rowType`、`brand`、`series`、`diaperKind`、`size`、`summary`、`sourceOrPack`、`updatedAt`、`deletedAt`、`json`），同步時自動將舊 `State` 資料無損搬遷至 `Diaper` 分頁，`State` 僅留輕量開關設定（`sheetBacked: true`），同時保留 `backup-latest.json` 完整快照還原能力。
+
+## 25. WhatsApp 複製 `BBSYNC1:` 邀請碼連同內容被轉為全細楷導致無法解碼（v1.5.4 已徹底修復，2026-12-20）
+
+* **真正成因**：`BBSYNC1:` 含冒號 `:` 會觸發 iOS / WhatsApp 連結辨識並將整段轉成細楷；而舊版 Base64 編碼區分大細楷，轉細楷後即時損毀。
+* **修復方法（`core/utils-views.js`）**：升級為 **`BBSYNC2-`**（改用橫線 `-`＋完全唔分大細楷嘅 **Base32 編碼**），全細楷貼入仍可 100% 還原網址與大細楷／中文密碼，並保留舊版 `BBSYNC1:` 兼容與重產提示（已納入 `tests/tests.js` Test 15）。
+
+## 26. 瀏覽器／Service Worker 仍食住舊 HTTP 快取令「食奶快記」未即時顯示新標籤（v1.5.4 已修復，2026-12-20）
+
+* **真正成因**：`sw.js` 攔截有網請求時預設使用瀏覽器 HTTP 快取，若用戶清除網站資料時未剔選「取消註冊 Service Worker」，舊快取模組可能繼續生效。
+* **修復方法（`sw.js`）**：於 `fetchWithTimeout()` 內明確加上 `cache: 'no-cache'`，有網時一律向伺服器核對最新檔案，無網則平滑回退離線快取。

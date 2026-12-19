@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.3 — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
+   BB成長記錄表 v1.5.4 — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
    由 core/shell-modals.js 拆出：僅於開啟編輯、睇相或當日相簿時載入，加速首屏啟動
    ========================================================================== */
 
@@ -37,8 +37,266 @@ export function createEditRecordModal({
     diaperType: 'wet',
     urineColor: 'pale_yellow',
     poopColor: 'yellow',
-    moreSubType: 'care'
+    moreSubType: 'care',
+    timeAnchor: 'end',
+    feedStartDateKey: '',
+    feedEndDateKey: '',
+    feedStartTimeVal: '',
+    feedEndTimeVal: '',
+    feedDurVal: '',
+    feedEndTouched: false,
+    isSyncingTime: false
   };
+
+  function combineDateTimeMs(dateKey, timeHM) {
+    if (!dateKey || !timeHM) return null;
+    const dtParts = String(dateKey).split('-').map(Number);
+    const tmParts = String(timeHM).split(':').map(Number);
+    if (dtParts.length !== 3 || tmParts.length < 2) return null;
+    const ts = new Date(dtParts[0], dtParts[1] - 1, dtParts[2], tmParts[0], tmParts[1], 0, 0).getTime();
+    return Number.isFinite(ts) ? ts : null;
+  }
+
+  function updateEditTimeLabels(category) {
+    if (ui.editTimeField) ui.editTimeField.hidden = (category === 'feed');
+    if (category === 'feed') {
+      if (ui.editDateLabel) ui.editDateLabel.textContent = '日期（預設當日）';
+      return;
+    }
+    const isSleep = category === 'sleep';
+    if (ui.editTimeLabel) ui.editTimeLabel.textContent = isSleep ? '結束時間' : '時間';
+    if (ui.editDateLabel) ui.editDateLabel.textContent = isSleep ? '結束日期（預設當日）' : '日期（預設當日）';
+  }
+
+  function updateTimePreview(category) {
+    const preview = document.getElementById('edit-time-preview');
+    if (!preview) return;
+    const baseDate = ui.editDate ? ui.editDate.value : '';
+
+    if (category === 'feed') {
+      const startEl = document.getElementById('edit-feed-start-time');
+      const endEl = document.getElementById('edit-feed-end-time');
+      const durEl = document.getElementById('edit-feed-dur');
+      const startTimeVal = startEl ? startEl.value.trim() : '';
+      const endTimeVal = endEl ? endEl.value.trim() : '';
+      const durRaw = durEl ? durEl.value.trim() : '';
+
+      if (!startTimeVal && !endTimeVal) {
+        preview.classList.remove('is-warn');
+        preview.textContent = '💡 填「開始」或「結束」其中一個，再填「用時」即自動計埋另一個';
+        return;
+      }
+      if (!startTimeVal || !endTimeVal) {
+        const picked = startTimeVal || endTimeVal;
+        preview.classList.remove('is-warn');
+        preview.textContent = '⏱️ 單點記錄：' + picked + '（再填「用時」就會自動計另一端）';
+        return;
+      }
+
+      const sDate = editState.feedStartDateKey || baseDate;
+      const eDate = editState.feedEndDateKey || baseDate;
+      let startMs = combineDateTimeMs(sDate, startTimeVal);
+      let endMs = combineDateTimeMs(eDate, endTimeVal);
+      if (startMs != null && endMs != null && startMs > endMs && sDate === eDate) {
+        const nextDayEnd = combineDateTimeMs(Utils.shiftDateKey(eDate, 1), endTimeVal);
+        if (nextDayEnd != null && nextDayEnd - startMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
+          endMs = nextDayEnd;
+        }
+      }
+      if (startMs == null || endMs == null || endMs <= startMs) {
+        preview.classList.add('is-warn');
+        preview.textContent = '⚠️ 結束時間必須遲過開始時間';
+        return;
+      }
+      const diffMin = Math.round((endMs - startMs) / 60000);
+      if (diffMin > SHELL_CONSTANTS.FEED_MAX_DURATION_MIN) {
+        preview.classList.add('is-warn');
+        preview.textContent = '⚠️ 單次食奶時長不可超過 ' + SHELL_CONSTANTS.FEED_MAX_DURATION_MIN + ' 分鐘';
+        return;
+      }
+      const crossDay = Utils.toLocalDateKey(startMs) !== Utils.toLocalDateKey(endMs);
+      preview.classList.remove('is-warn');
+      preview.textContent = '⏱️ ' + Utils.formatTimeHM(startMs) + ' → ' + Utils.formatTimeHM(endMs) +
+        '（共 ' + Utils.formatDurationLabel(Math.round((endMs - startMs) / 1000)) + '）' +
+        (crossDay ? ' · 跨日' : '');
+      return;
+    }
+
+    const endMs = combineDateTimeMs(baseDate, ui.editTime ? ui.editTime.value : '');
+
+    if (category === 'sleep') {
+      const sDateEl = document.getElementById('edit-sleep-start-date');
+      const sTimeEl = document.getElementById('edit-sleep-start-time');
+      const startMs = combineDateTimeMs(sDateEl?.value || '', sTimeEl?.value || '');
+      if (startMs == null || endMs == null) {
+        preview.classList.add('is-warn');
+        preview.textContent = '⚠️ 請填寫開始及結束時間';
+        return;
+      }
+      if (endMs <= startMs) {
+        preview.classList.add('is-warn');
+        preview.textContent = '⚠️ 起身時間必須遲過開始瞓覺時間';
+        return;
+      }
+      const diffMs = endMs - startMs;
+      if (diffMs > Utils.MAX_DURATION_MIN * 60000) {
+        preview.classList.add('is-warn');
+        preview.textContent = '⚠️ 單次瞓覺時長不可超過 24 小時';
+        return;
+      }
+      const crossDay = Utils.toLocalDateKey(startMs) !== Utils.toLocalDateKey(endMs);
+      preview.classList.remove('is-warn');
+      preview.textContent = '⏱️ ' + Utils.formatTimeHM(startMs) + ' → ' + Utils.formatTimeHM(endMs) +
+        '（共 ' + Utils.formatDurationLabel(Math.round(diffMs / 1000)) + '）' +
+        (crossDay ? ' · 跨日' : '');
+    }
+  }
+
+  function syncEditTimeFields(changedField) {
+    if (editState.isSyncingTime) return;
+    const cat = ui.editCategory ? ui.editCategory.value : 'feed';
+    if (cat !== 'feed' && cat !== 'sleep') return;
+
+    const q = (id) => document.getElementById(id);
+    editState.isSyncingTime = true;
+    try {
+      if (cat === 'feed') {
+        const baseDate = ui.editDate?.value || Utils.toLocalDateKey(Date.now());
+        const startEl = q('edit-feed-start-time');
+        const endEl = q('edit-feed-end-time');
+        const durEl = q('edit-feed-dur');
+        const startTimeVal = startEl ? startEl.value.trim() : '';
+        const endTimeVal = endEl ? endEl.value.trim() : '';
+        const durRaw = durEl ? durEl.value.trim() : '';
+        const durationMin = /^\d+$/.test(durRaw) && Number(durRaw) > 0 ? Number(durRaw) : null;
+
+        if (changedField === 'duration' && durRaw === '') {
+          editState.feedDurVal = '';
+          updateTimePreview('feed');
+          return;
+        }
+
+        let sDateKey = editState.feedStartDateKey || baseDate;
+        let eDateKey = editState.feedEndDateKey || baseDate;
+        let startMs = startTimeVal ? combineDateTimeMs(sDateKey, startTimeVal) : null;
+        let endMs = endTimeVal ? combineDateTimeMs(eDateKey, endTimeVal) : null;
+
+        if (startMs != null && endMs != null && startMs > endMs && sDateKey === eDateKey) {
+          if (changedField === 'start') {
+            const prevKey = Utils.shiftDateKey(baseDate, -1);
+            const prevMs = combineDateTimeMs(prevKey, startTimeVal);
+            if (prevMs != null && endMs - prevMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
+              sDateKey = prevKey;
+              startMs = prevMs;
+            }
+          } else if (changedField === 'end') {
+            const nextKey = Utils.shiftDateKey(baseDate, 1);
+            const nextMs = combineDateTimeMs(nextKey, endTimeVal);
+            if (nextMs != null && nextMs - startMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
+              eDateKey = nextKey;
+              endMs = nextMs;
+            }
+          }
+        }
+
+        let anchor = editState.timeAnchor;
+        if (changedField === 'start') {
+          anchor = 'start';
+          if (durationMin == null && !editState.feedEndTouched) {
+            editState.timeAnchor = 'start';
+            editState.feedStartTimeVal = startTimeVal;
+            editState.feedStartDateKey = sDateKey;
+            updateTimePreview('feed');
+            return;
+          }
+        } else if (changedField === 'end') {
+          anchor = 'end';
+          editState.feedEndTouched = true;
+        } else if (changedField === 'duration') {
+          if (startMs != null && endMs == null) anchor = 'start';
+          else if (endMs != null && startMs == null) anchor = 'end';
+        }
+
+        const res = Utils.resolveTimeSpanLinkage({
+          changedField,
+          anchor,
+          startMs,
+          endMs,
+          durationMin,
+          maxDurationMin: SHELL_CONSTANTS.FEED_MAX_DURATION_MIN,
+          allowInferDuration: editState.feedEndTouched
+        });
+        editState.timeAnchor = res.anchor;
+
+        if (changedField !== 'end' && res.endMs != null) {
+          if (endEl) endEl.value = Utils.formatTimeHM(res.endMs);
+          editState.feedEndDateKey = Utils.toLocalDateKey(res.endMs);
+        } else {
+          editState.feedEndDateKey = eDateKey;
+        }
+        if (changedField !== 'start' && res.startMs != null) {
+          if (startEl) startEl.value = Utils.formatTimeHM(res.startMs);
+          editState.feedStartDateKey = Utils.toLocalDateKey(res.startMs);
+        } else {
+          editState.feedStartDateKey = sDateKey;
+        }
+        if (changedField !== 'duration' && res.durationMin != null && durEl) {
+          durEl.value = String(res.durationMin);
+        }
+
+        editState.feedStartTimeVal = startEl ? startEl.value : '';
+        editState.feedEndTimeVal = endEl ? endEl.value : '';
+        editState.feedDurVal = durEl ? durEl.value : '';
+        updateTimePreview('feed');
+        return;
+      }
+
+      if (cat === 'sleep') {
+        const sDateEl = q('edit-sleep-start-date');
+        const sTimeEl = q('edit-sleep-start-time');
+        const durEl = q('edit-sleep-dur');
+        const startMs = combineDateTimeMs(sDateEl?.value || '', sTimeEl?.value || '');
+        const endMs = combineDateTimeMs(ui.editDate?.value || '', ui.editTime?.value || '');
+        const durRaw = durEl ? durEl.value.trim() : '';
+        const durationMin = /^\d+$/.test(durRaw) && Number(durRaw) > 0 ? Number(durRaw) : null;
+
+        if (changedField === 'duration' && durRaw === '') {
+          updateTimePreview('sleep');
+          return;
+        }
+
+        const res = Utils.resolveTimeSpanLinkage({
+          changedField,
+          anchor: editState.timeAnchor,
+          startMs,
+          endMs,
+          durationMin,
+          maxDurationMin: Utils.MAX_DURATION_MIN,
+          allowInferDuration: true
+        });
+        editState.timeAnchor = res.anchor;
+
+        if (changedField !== 'end' && res.endMs != null) {
+          if (ui.editTime) ui.editTime.value = Utils.formatTimeHM(res.endMs);
+          syncStaticDateDisplay(ui.editDate, ui.editDateDisplay, Utils.toLocalDateKey(res.endMs));
+        }
+        if (changedField !== 'start' && res.startMs != null) {
+          const nextSDate = Utils.toLocalDateKey(res.startMs);
+          if (sTimeEl) sTimeEl.value = Utils.formatTimeHM(res.startMs);
+          if (sDateEl && sDateEl.value !== nextSDate) {
+            sDateEl.value = nextSDate;
+            sDateEl.dispatchEvent(new Event('change'));
+          }
+        }
+        if (changedField !== 'duration' && res.durationMin != null && durEl) {
+          durEl.value = String(res.durationMin);
+        }
+        updateTimePreview('sleep');
+      }
+    } finally {
+      editState.isSyncingTime = false;
+    }
+  }
 
   const diaperPhotoActions = {
     reset(existingPhotoId = null) {
@@ -233,6 +491,7 @@ export function createEditRecordModal({
     const box = ui.editDynamicFields;
     if (!box) return;
     clearEl(box);
+    updateEditTimeLabels(category);
 
     if (ui.editNoteLabel && ui.editNote) {
       if (category === 'more' && editState.moreSubType === 'note_entry') {
@@ -243,8 +502,86 @@ export function createEditRecordModal({
         ui.editNote.maxLength = 120;
       }
     }
+    if (ui.editNoteTagsHost) {
+      clearEl(ui.editNoteTagsHost);
+      ui.editNoteTagsHost.appendChild(Utils.createQuickNoteTagsWidget({
+        category,
+        getValue: () => ui.editNote?.value || '',
+        setValue: (v) => { if (ui.editNote) ui.editNote.value = v; },
+        maxLen: ui.editNote?.maxLength || 120,
+        toast: actions.toast
+      }));
+    }
 
     if (category === 'feed') {
+      box.appendChild(el('div', { class: 'modal-grid-2' }, [
+        el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-feed-start-time', text: '開始時間（選填）' }),
+          el('input', {
+            id: 'edit-feed-start-time',
+            type: 'time',
+            value: editState.feedStartTimeVal || '',
+            onInput: () => syncEditTimeFields('start'),
+            onChange: () => syncEditTimeFields('start')
+          })
+        ]),
+        el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-feed-end-time', text: '結束時間（選填）' }),
+          el('input', {
+            id: 'edit-feed-end-time',
+            type: 'time',
+            value: editState.feedEndTimeVal || '',
+            onInput: () => syncEditTimeFields('end'),
+            onChange: () => syncEditTimeFields('end')
+          })
+        ])
+      ]));
+      box.appendChild(el('div', { class: 'form-field' }, [
+        el('label', { for: 'edit-feed-dur', text: '用時（分鐘，填寫即自動計另一端）' }),
+        el('input', {
+          id: 'edit-feed-dur',
+          type: 'text',
+          inputmode: 'numeric',
+          placeholder: '例：30',
+          value: editState.feedDurVal || '',
+          onInput: () => syncEditTimeFields('duration')
+        })
+      ]));
+      box.appendChild(el('div', { class: 'quick-tag-row', role: 'group', 'aria-label': '快捷用時' }, [
+        ...[10, 15, 20, 30, 45].map((m) => el('button', {
+          type: 'button',
+          class: 'quick-tag-btn',
+          text: m + '分',
+          onClick: () => {
+            const durInput = document.getElementById('edit-feed-dur');
+            if (durInput) durInput.value = String(m);
+            syncEditTimeFields('duration');
+          }
+        })),
+        el('button', {
+          type: 'button',
+          class: 'quick-tag-btn',
+          text: '清空時間',
+          onClick: () => {
+            const sEl = document.getElementById('edit-feed-start-time');
+            const eEl = document.getElementById('edit-feed-end-time');
+            const dEl = document.getElementById('edit-feed-dur');
+            if (sEl) sEl.value = '';
+            if (eEl) eEl.value = '';
+            if (dEl) dEl.value = '';
+            editState.feedStartTimeVal = '';
+            editState.feedEndTimeVal = '';
+            editState.feedDurVal = '';
+            editState.feedStartDateKey = ui.editDate?.value || '';
+            editState.feedEndDateKey = ui.editDate?.value || '';
+            editState.feedEndTouched = false;
+            editState.timeAnchor = 'end';
+            updateTimePreview('feed');
+          }
+        })
+      ]));
+      box.appendChild(el('div', { id: 'edit-time-preview', class: 'edit-time-preview' }));
+
       box.appendChild(el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '餵奶方式' }, [
         el('button', {
           type: 'button',
@@ -263,26 +600,14 @@ export function createEditRecordModal({
       ]));
 
       if (editState.feedMode === 'bottle') {
-        box.appendChild(el('div', { class: 'modal-grid-2' }, [
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'edit-feed-ml', text: '食奶量 (ml)' }),
-            el('input', {
-              id: 'edit-feed-ml',
-              type: 'text',
-              inputmode: 'numeric',
-              value: record && record.amountMl > 0 ? String(record.amountMl) : '120'
-            })
-          ]),
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'edit-feed-dur', text: '時長（分鐘，選填）' }),
-            el('input', {
-              id: 'edit-feed-dur',
-              type: 'text',
-              inputmode: 'numeric',
-              placeholder: '例：15',
-              value: record && record.durationSec ? String(Math.max(1, Math.round(record.durationSec / 60))) : ''
-            })
-          ])
+        box.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-feed-ml', text: '食奶量 (ml)' }),
+          el('input', {
+            id: 'edit-feed-ml',
+            type: 'text',
+            inputmode: 'numeric',
+            value: record && record.amountMl > 0 ? String(record.amountMl) : '120'
+          })
         ]));
 
         box.appendChild(el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' }, [
@@ -308,49 +633,50 @@ export function createEditRecordModal({
           text: lbl,
           onClick: () => { editState.breastSide = k; renderEditDynamicFields('feed', record); }
         }))));
-        box.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-feed-dur', text: '親餵時長（分鐘，選填）' }),
-          el('input', {
-            id: 'edit-feed-dur',
-            type: 'text',
-            inputmode: 'numeric',
-            placeholder: '例：20',
-            value: record && record.durationSec ? String(Math.max(1, Math.round(record.durationSec / 60))) : ''
-          })
-        ]));
       }
+      updateTimePreview('feed');
       return;
     }
 
     if (category === 'sleep') {
-      const defStartTs = record && record.startTime ? record.startTime : Date.now() - 60 * 60000;
+      const endTs = combineDateTimeMs(ui.editDate?.value || '', ui.editTime?.value || '') || Date.now();
+      const defStartTs = record && record.startTime ? record.startTime : endTs - 60 * 60000;
+      const defDurMin = Math.max(1, Math.round((endTs - defStartTs) / 60000));
       const startDatePicker = Utils.createUnifiedDateInput({
         id: 'edit-sleep-start-date',
         value: Utils.toLocalDateKey(defStartTs),
-        ariaLabel: '開始瞓覺日期'
+        ariaLabel: '開始瞓覺日期',
+        onChange: () => syncEditTimeFields('start')
       });
       box.appendChild(el('div', { class: 'modal-grid-datetime' }, [
         el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-sleep-start-time', text: '開始瞓覺時間' }),
-          el('input', { id: 'edit-sleep-start-time', type: 'time', value: Utils.formatTimeHM(defStartTs) })
+          el('input', {
+            id: 'edit-sleep-start-time',
+            type: 'time',
+            value: Utils.formatTimeHM(defStartTs),
+            onInput: () => syncEditTimeFields('start'),
+            onChange: () => syncEditTimeFields('start')
+          })
         ]),
         el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-sleep-start-date', text: '開始日期（支援跨午夜）' }),
           startDatePicker
         ])
       ]));
-      box.appendChild(el('div', { class: 'quick-tag-row', role: 'group', 'aria-label': '瞓覺快捷標籤' }, Utils.SLEEP_TAGS.map((tag) =>
-        el('button', {
-          type: 'button',
-          class: 'quick-tag-btn',
-          text: '+ ' + tag,
-          onClick: () => {
-            if (!ui.editNote) return;
-            const cur = ui.editNote.value.trim();
-            if (!cur.includes(tag)) ui.editNote.value = cur ? (cur + ' ' + tag) : tag;
-          }
+      box.appendChild(el('div', { class: 'form-field' }, [
+        el('label', { for: 'edit-sleep-dur', text: '用時（分鐘，填寫即自動計另一端）' }),
+        el('input', {
+          id: 'edit-sleep-dur',
+          type: 'text',
+          inputmode: 'numeric',
+          placeholder: '例：60',
+          value: String(defDurMin),
+          onInput: () => syncEditTimeFields('duration')
         })
-      )));
+      ]));
+      box.appendChild(el('div', { id: 'edit-time-preview', class: 'edit-time-preview' }));
+      updateTimePreview('sleep');
       return;
     }
 
@@ -527,6 +853,13 @@ export function createEditRecordModal({
     editState.urineColor = isEdit && record.urineColor ? record.urineColor : 'pale_yellow';
     editState.poopColor = isEdit && record.poopColor ? record.poopColor : 'yellow';
     editState.moreSubType = isEdit && record.subType ? record.subType : 'care';
+    editState.timeAnchor = 'end';
+    editState.feedEndTouched = Boolean(isEdit);
+    editState.feedStartDateKey = (isEdit && record.startTime) ? Utils.toLocalDateKey(record.startTime) : useDate;
+    editState.feedEndDateKey = useDate;
+    editState.feedStartTimeVal = (isEdit && record.startTime) ? Utils.formatTimeHM(record.startTime) : '';
+    editState.feedEndTimeVal = Utils.formatTimeHM(refTs);
+    editState.feedDurVal = (isEdit && record.durationSec) ? String(Math.max(1, Math.round(record.durationSec / 60))) : '';
 
     if (ui.modalEditTitle) ui.modalEditTitle.textContent = isEdit ? '✏️ 編輯記錄' : '＋ 補錄記錄';
     if (ui.editId) ui.editId.value = editState.id;
@@ -540,7 +873,8 @@ export function createEditRecordModal({
     if (ui.editError) ui.editError.hidden = true;
 
     renderEditDynamicFields(cat, record);
-    modals.push(ui.modalEdit, { focusEl: ui.editTime });
+    const focusTarget = cat === 'feed' ? (document.getElementById('edit-feed-start-time') || ui.editDate) : ui.editTime;
+    modals.push(ui.modalEdit, { focusEl: focusTarget });
   }
 
   async function handleEditSubmit(e) {
@@ -556,13 +890,53 @@ export function createEditRecordModal({
     await runAction(async () => {
       const cat = ui.editCategory ? ui.editCategory.value : 'feed';
       const dateVal = ui.editDate ? ui.editDate.value : '';
-      const timeVal = ui.editTime ? ui.editTime.value : '';
-      if (!dateVal || !timeVal) throw new AppError('請填寫日期與時間', 'VALIDATION');
+      const q = (id) => document.getElementById(id);
 
-      const dtParts = dateVal.split('-').map(Number);
-      const tmParts = timeVal.split(':').map(Number);
-      const ts = new Date(dtParts[0], dtParts[1] - 1, dtParts[2], tmParts[0], tmParts[1], 0, 0).getTime();
-      if (!Number.isFinite(ts)) throw new AppError('日期或時間格式無效', 'VALIDATION');
+      let ts = null;
+      let feedStartMs = null;
+      let feedEndMs = null;
+      let feedDurSec = null;
+
+      if (cat === 'feed') {
+        if (!dateVal) throw new AppError('請填寫日期', 'VALIDATION');
+        const startTimeVal = (q('edit-feed-start-time')?.value || '').trim();
+        const endTimeVal = (q('edit-feed-end-time')?.value || '').trim();
+        const durRaw = (q('edit-feed-dur')?.value || '').trim();
+        const durChk = Utils.validateDurationMinutes(durRaw, SHELL_CONSTANTS.FEED_MAX_DURATION_MIN);
+        if (!durChk.valid) throw new AppError(durChk.error, 'VALIDATION');
+        if (!startTimeVal && !endTimeVal) throw new AppError('請填寫「開始時間」或「結束時間」（至少一個）', 'VALIDATION');
+
+        const sDateKey = editState.feedStartDateKey || dateVal;
+        const eDateKey = editState.feedEndDateKey || dateVal;
+        let sMs = startTimeVal ? combineDateTimeMs(sDateKey, startTimeVal) : null;
+        let eMs = endTimeVal ? combineDateTimeMs(eDateKey, endTimeVal) : null;
+        if (sMs != null && eMs == null && durChk.durationSec) eMs = sMs + durChk.durationSec * 1000;
+        if (eMs != null && sMs == null && durChk.durationSec) sMs = eMs - durChk.durationSec * 1000;
+        if (sMs != null && eMs != null && sMs > eMs && sDateKey === eDateKey) {
+          const nextDayEnd = combineDateTimeMs(Utils.shiftDateKey(eDateKey, 1), endTimeVal);
+          if (nextDayEnd != null && nextDayEnd - sMs <= SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) eMs = nextDayEnd;
+        }
+        if (sMs != null && eMs != null) {
+          if (eMs <= sMs) throw new AppError('結束時間必須遲過開始時間', 'VALIDATION');
+          if ((eMs - sMs) > SHELL_CONSTANTS.FEED_MAX_DURATION_MIN * 60000) {
+            throw new AppError('單次食奶時長不可超過 ' + SHELL_CONSTANTS.FEED_MAX_DURATION_MIN + ' 分鐘', 'VALIDATION');
+          }
+          feedStartMs = sMs;
+          feedEndMs = eMs;
+          feedDurSec = Math.round((eMs - sMs) / 1000);
+          ts = eMs;
+        } else {
+          ts = eMs || sMs;
+        }
+        if (!Number.isFinite(ts)) throw new AppError('日期或時間格式無效', 'VALIDATION');
+      } else {
+        const timeVal = ui.editTime ? ui.editTime.value : '';
+        if (!dateVal || !timeVal) throw new AppError('請填寫日期與時間', 'VALIDATION');
+        const dtParts = dateVal.split('-').map(Number);
+        const tmParts = timeVal.split(':').map(Number);
+        ts = new Date(dtParts[0], dtParts[1] - 1, dtParts[2], tmParts[0], tmParts[1], 0, 0).getTime();
+        if (!Number.isFinite(ts)) throw new AppError('日期或時間格式無效', 'VALIDATION');
+      }
 
       const { records, customTypes } = getState();
       const existingRec = editState.id ? records.find((r) => r.id === editState.id) : null;
@@ -578,12 +952,8 @@ export function createEditRecordModal({
       };
       if (existingRec && existingRec.growthId) payload.growthId = existingRec.growthId;
 
-      const q = (id) => document.getElementById(id);
-
       if (cat === 'feed') {
         payload.feedMode = editState.feedMode;
-        const durChk = Utils.validateDurationMinutes(q('edit-feed-dur')?.value || '', SHELL_CONSTANTS.FEED_MAX_DURATION_MIN);
-        if (!durChk.valid) throw new AppError(durChk.error, 'VALIDATION');
         if (editState.feedMode === 'bottle') {
           const mlChk = Utils.validateAmount(q('edit-feed-ml')?.value || '', editState.milkType);
           if (!mlChk.valid) throw new AppError(mlChk.error, 'VALIDATION');
@@ -595,15 +965,9 @@ export function createEditRecordModal({
           payload.milkType = 'direct';
           payload.breastSide = editState.breastSide;
         }
-        if (durChk.durationSec) {
-          payload.endTime = ts;
-          payload.startTime = ts - durChk.durationSec * 1000;
-          payload.durationSec = durChk.durationSec;
-        } else {
-          payload.startTime = null;
-          payload.endTime = null;
-          payload.durationSec = null;
-        }
+        payload.startTime = feedStartMs;
+        payload.endTime = feedEndMs;
+        payload.durationSec = feedDurSec;
       } else if (cat === 'sleep') {
         const sDate = q('edit-sleep-start-date')?.value;
         const sTime = q('edit-sleep-start-time')?.value;
@@ -659,11 +1023,32 @@ export function createEditRecordModal({
     if (editEventsBound) return;
     editEventsBound = true;
 
-    ui.editCategory?.addEventListener('change', (e) => renderEditDynamicFields(e.target.value, null));
+    ui.editCategory?.addEventListener('change', (e) => {
+      const nextCat = e.target.value;
+      editState.timeAnchor = 'end';
+      editState.feedStartDateKey = ui.editDate?.value || '';
+      editState.feedEndDateKey = ui.editDate?.value || '';
+      editState.feedStartTimeVal = '';
+      editState.feedEndTimeVal = nextCat === 'feed' ? (ui.editTime?.value || Utils.formatTimeHM(Date.now())) : '';
+      editState.feedDurVal = '';
+      editState.feedEndTouched = false;
+      renderEditDynamicFields(nextCat, null);
+    });
     ui.editForm?.addEventListener('submit', handleEditSubmit);
     ui.btnCloseEdit?.addEventListener('click', () => modals.close(ui.modalEdit));
     ui.btnCancelEdit?.addEventListener('click', () => modals.close(ui.modalEdit));
-    ui.editDate?.addEventListener('change', (e) => syncStaticDateDisplay(ui.editDate, ui.editDateDisplay, e.target.value));
+    ui.editTime?.addEventListener('input', () => syncEditTimeFields('end'));
+    ui.editTime?.addEventListener('change', () => syncEditTimeFields('end'));
+    ui.editDate?.addEventListener('change', (e) => {
+      syncStaticDateDisplay(ui.editDate, ui.editDateDisplay, e.target.value);
+      if (ui.editCategory && ui.editCategory.value === 'feed') {
+        editState.feedStartDateKey = e.target.value;
+        editState.feedEndDateKey = e.target.value;
+        updateTimePreview('feed');
+      } else {
+        syncEditTimeFields('end');
+      }
+    });
     ui.editDate?.addEventListener('click', () => {
       if (typeof ui.editDate.showPicker === 'function') {
         try { ui.editDate.showPicker(); } catch (_) {}

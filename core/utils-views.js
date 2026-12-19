@@ -19,10 +19,13 @@ import {
   POOP_COLORS,
   BAG_SCENARIOS,
   BAG_DEFAULT_ITEMS,
+  DEFAULT_QUICK_NOTE_TAGS,
   WHO_GROWTH_MONTHS,
   WHO_GROWTH_STANDARDS
 } from './utils-constants.js';
 import {
+  el,
+  clearEl,
   generateId,
   sanitizeText,
   toLocalDateKey,
@@ -1240,4 +1243,239 @@ export function decodeFamilyInvite(code) {
     }
     return { valid: false, url: '', secret: '', error: '無法解讀家庭邀請碼，請確認有冇複製漏字' };
   }
+}
+
+const QUICK_NOTE_TAGS_STORAGE_KEY = 'bb_quick_note_tags_v1';
+const QUICK_NOTE_TAGS_EVENT = 'bb:qnotes-changed';
+
+function readQuickNoteTagsMap() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(QUICK_NOTE_TAGS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function sanitizeTagList(list) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(list)) return out;
+  for (let i = 0; i < list.length; i += 1) {
+    const clean = sanitizeText(list[i], 24);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function getQuickNoteTags(category) {
+  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
+  const map = readQuickNoteTagsMap();
+  if (Array.isArray(map[cat])) return sanitizeTagList(map[cat]);
+  return [...DEFAULT_QUICK_NOTE_TAGS[cat]];
+}
+
+export function saveQuickNoteTags(category, tags) {
+  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
+  const clean = sanitizeTagList(tags);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const map = readQuickNoteTagsMap();
+      map[cat] = clean;
+      localStorage.setItem(QUICK_NOTE_TAGS_STORAGE_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(QUICK_NOTE_TAGS_EVENT, { detail: { category: cat } }));
+    }
+  } catch (_) {}
+  return clean;
+}
+
+export function resetQuickNoteTags(category) {
+  const cat = Object.prototype.hasOwnProperty.call(DEFAULT_QUICK_NOTE_TAGS, category) ? category : 'more';
+  return saveQuickNoteTags(cat, [...DEFAULT_QUICK_NOTE_TAGS[cat]]);
+}
+
+export function toggleQuickNoteTagInText(currentText, tag, maxLen = 120) {
+  const cur = String(currentText || '');
+  const t = String(tag || '').trim();
+  if (!t) return cur;
+  if (cur.includes(t)) {
+    return cur.split(t).join('').replace(/\s+/g, ' ').trim();
+  }
+  return (cur.trim() ? cur.trim() + ' ' + t : t).slice(0, maxLen);
+}
+
+export function createQuickNoteTagsWidget({
+  category,
+  getValue,
+  setValue,
+  maxLen = 120,
+  compact = false,
+  toast = null
+}) {
+  let manageMode = false;
+  let draftText = '';
+  const wrap = el('div', { class: 'qnote-wrap' + (compact ? ' is-compact' : '') });
+  const strip = el('div', { class: 'qnote-strip', role: 'group', 'aria-label': '常用備註標籤' });
+  const manageBar = el('div', { class: 'qnote-manage-bar', hidden: 'hidden' });
+
+  function notify(msg) {
+    if (typeof toast === 'function' && msg) toast(msg);
+  }
+
+  function renderStrip() {
+    clearEl(strip);
+    const tags = getQuickNoteTags(category);
+    const curText = typeof getValue === 'function' ? String(getValue() || '') : '';
+
+    for (let i = 0; i < tags.length; i += 1) {
+      const tag = tags[i];
+      if (manageMode) {
+        strip.appendChild(el('button', {
+          type: 'button',
+          class: 'quick-tag-btn qnote-tag-del',
+          text: tag + ' ×',
+          'aria-label': '移除備註標籤：' + tag,
+          onClick: () => {
+            const next = tags.filter((x) => x !== tag);
+            saveQuickNoteTags(category, next);
+            notify('已移除「' + tag + '」');
+            renderAll();
+          }
+        }));
+      } else {
+        strip.appendChild(el('button', {
+          type: 'button',
+          class: 'quick-tag-btn',
+          'aria-pressed': String(curText.includes(tag)),
+          text: tag,
+          onClick: () => {
+            const next = toggleQuickNoteTagInText(getValue ? getValue() : '', tag, maxLen);
+            if (typeof setValue === 'function') setValue(next);
+            renderStrip();
+          }
+        }));
+      }
+    }
+
+    strip.appendChild(el('button', {
+      type: 'button',
+      class: 'quick-tag-btn qnote-edit-btn',
+      'aria-pressed': String(manageMode),
+      text: manageMode ? '✓ 完成' : '⚙️ 自訂',
+      onClick: () => {
+        manageMode = !manageMode;
+        draftText = '';
+        renderAll();
+      }
+    }));
+  }
+
+  function renderManageBar() {
+    clearEl(manageBar);
+    if (!manageMode) {
+      manageBar.hidden = true;
+      return;
+    }
+    manageBar.hidden = false;
+
+    const addInput = el('input', {
+      type: 'text',
+      maxlength: '24',
+      autocomplete: 'off',
+      placeholder: '新增常用備註（例：好乖、瞓唔冧…）',
+      value: draftText,
+      onInput: (e) => { draftText = e.target.value; }
+    });
+
+    const handleAdd = () => {
+      const clean = sanitizeText(draftText, 24);
+      if (!clean) {
+        notify('請先輸入要新增嘅備註標籤');
+        addInput.focus();
+        return;
+      }
+      const tags = getQuickNoteTags(category);
+      if (tags.includes(clean)) {
+        notify('呢個常用備註已經存在啦');
+        return;
+      }
+      if (tags.length >= 20) {
+        notify('每個分類最多可設 20 個常用備註');
+        return;
+      }
+      saveQuickNoteTags(category, tags.concat([clean]));
+      draftText = '';
+      notify('已加入常用備註「' + clean + '」');
+      renderAll();
+    };
+
+    manageBar.appendChild(el('div', { class: 'qnote-add-row' }, [
+      addInput,
+      el('button', {
+        type: 'button',
+        class: 'btn-mini btn-primary',
+        text: '＋ 加入',
+        onClick: handleAdd
+      })
+    ]));
+
+    manageBar.appendChild(el('div', { class: 'qnote-manage-actions' }, [
+      el('button', {
+        type: 'button',
+        class: 'btn-mini',
+        text: '↩️ 還原預設',
+        onClick: () => {
+          resetQuickNoteTags(category);
+          notify('已還原呢一類嘅預設常用備註');
+          renderAll();
+        }
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn-mini btn-accent',
+        text: '完成編輯',
+        onClick: () => {
+          manageMode = false;
+          draftText = '';
+          renderAll();
+        }
+      })
+    ]));
+  }
+
+  function renderAll() {
+    renderStrip();
+    renderManageBar();
+  }
+
+  wrap.appendChild(strip);
+  wrap.appendChild(manageBar);
+  wrap.syncActive = () => {
+    if (!manageMode) renderStrip();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onExternalChange = (e) => {
+      if (!wrap.isConnected) {
+        window.removeEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
+        return;
+      }
+      const targetCat = e && e.detail ? e.detail.category : '';
+      if (!targetCat || targetCat === category) {
+        renderAll();
+      }
+    };
+    window.addEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
+  }
+  renderAll();
+  return wrap;
 }

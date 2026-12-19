@@ -504,7 +504,18 @@ function renderFeedPanel() {
         el('label', { for: 'input-feed-note', class: 'sr-only', text: '食奶備註（最多 120 字）' }),
         noteInput,
         noteCounter
-      ])
+      ]),
+      ctx.utils.createQuickNoteTagsWidget({
+        category: 'feed',
+        compact: true,
+        getValue: () => local.feedNoteText,
+        setValue: (v) => {
+          local.feedNoteText = v;
+          noteInput.value = v;
+          noteCounter.textContent = v.length + '/120';
+        },
+        toast: ctx.toast
+      })
     ]),
 
     el('div', { class: 'submit-area' }, [
@@ -649,25 +660,16 @@ function renderSleepPanel() {
     ]),
 
     el('div', { class: 'card-block' }, [
-      el('div', { class: 'amount-header' }, [
-        el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
-        el('div', { class: 'quick-tag-row', role: 'group', 'aria-label': '瞓覺快捷標籤' },
-          ctx.utils.SLEEP_TAGS.map((tag) => el('button', {
-            type: 'button',
-            class: 'quick-tag-btn',
-            'aria-pressed': String(local.sleepNoteText.includes(tag)),
-            text: tag,
-            onClick: () => {
-              if (local.sleepNoteText.includes(tag)) {
-                local.sleepNoteText = local.sleepNoteText.replace(tag, '').replace(/\s+/g, ' ').trim();
-              } else {
-                local.sleepNoteText = (local.sleepNoteText ? local.sleepNoteText + ' ' + tag : tag).slice(0, 120);
-              }
-              render();
-            }
-          }))
-        )
-      ]),
+      el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
+      ctx.utils.createQuickNoteTagsWidget({
+        category: 'sleep',
+        getValue: () => local.sleepNoteText,
+        setValue: (v) => {
+          local.sleepNoteText = v;
+          noteInput.value = v;
+        },
+        toast: ctx.toast
+      }),
       noteInput,
       el('button', {
         type: 'button',

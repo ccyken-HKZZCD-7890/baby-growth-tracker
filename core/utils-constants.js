@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.3';
-export const CORE_BUILD = 'v1.5.3';
+export const APP_VERSION = 'v1.5.4';
+export const CORE_BUILD = 'v1.5.4';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -225,6 +225,13 @@ export const POOP_COLORS = Object.freeze({
 });
 
 export const SLEEP_TAGS = Object.freeze(['溢奶', '哭鬧']);
+export const DEFAULT_QUICK_NOTE_TAGS = Object.freeze({
+  feed: Object.freeze(['掃風好', '少少嘔奶', '食得快', '半夜餵']),
+  sleep: Object.freeze(['溢奶', '哭鬧', '自己訓著', '要抱睡']),
+  diaper: Object.freeze(['份量多', '有少少稀', '紅屁股', '搽護臀膏']),
+  health: Object.freeze(['耳探', '精神好', '打針後', '微燒']),
+  more: Object.freeze(['食咗D3', '食咗益生菌', '剪指甲', '沖涼'])
+});
 export const CARE_TAGS = Object.freeze(['臍帶乾爽', '臍帶護理', '搽護臀膏', '剪指甲', '抹面/口腔']);
 
 export const BUILTIN_MORE_TYPES = Object.freeze([
