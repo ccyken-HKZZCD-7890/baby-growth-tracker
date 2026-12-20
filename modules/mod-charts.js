@@ -9,6 +9,8 @@ let rootEl = null;
 
 const local = {
   days: 7,
+  subTab: 'milk_diaper', // 'milk_diaper' | 'sleep_temp' | 'growth'
+  milkView: 'daily', // 'daily' | 'cumulative'
   savedScrollTop: 0
 };
 
@@ -39,15 +41,15 @@ function captureScrollPos() {
 
 function buildMilkBarSvg(points) {
   const W = 360;
-  const H = 156;
+  const H = 166;
   const padL = 34;
   const padR = 10;
-  const padT = 18;
+  const padT = 26;
   const padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日總奶量柱狀圖' });
+  const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日總奶量堆疊柱狀圖' });
   const maxVal = Math.max(300, ...points.map((p) => p.value));
   const yMax = Math.ceil(maxVal / 100) * 100;
 
@@ -62,33 +64,206 @@ function buildMilkBarSvg(points) {
   const labelStride = points.length > 14 ? 5 : (points.length > 7 ? 2 : 1);
 
   points.forEach((p, idx) => {
-    const h = yMax > 0 ? Math.max(0, (p.value / yMax) * plotH) : 0;
     const x = padL + idx * step + (step - barW) / 2;
-    const y = padT + plotH - h;
+    const formulaMl = p.formulaMl != null ? p.formulaMl : (p.value || 0);
+    const breastMl = p.breastMl || 0;
+    const mixedMl = p.mixedMl || 0;
 
-    svg.appendChild(svgEl('rect', {
-      x: x.toFixed(1),
-      y: y.toFixed(1),
-      width: barW.toFixed(1),
-      height: h.toFixed(1),
-      rx: 3,
-      fill: 'var(--milk)'
-    }));
+    let yCursor = padT + plotH;
+    const mealSegs = Array.isArray(p.meals) && p.meals.length > 0
+      ? p.meals.map((m) => [
+          m.amountMl || 0,
+          m.milkType === 'breast_bottle' ? 'var(--sleep-day)' : (m.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)')
+        ])
+      : [
+          [formulaMl, 'var(--milk)'],
+          [breastMl, 'var(--sleep-day)'],
+          [mixedMl, 'var(--warn)']
+        ];
+    mealSegs.forEach(([val, fill]) => {
+      if (val <= 0 || yMax <= 0) return;
+      const segH = Math.max(1, (val / yMax) * plotH);
+      yCursor -= segH;
+      svg.appendChild(svgEl('rect', {
+        x: x.toFixed(1),
+        y: yCursor.toFixed(1),
+        width: barW.toFixed(1),
+        height: segH.toFixed(1),
+        rx: 1.5,
+        fill,
+        stroke: 'var(--surface)',
+        'stroke-width': 1.2
+      }));
+    });
 
-    if (points.length <= 7 && p.value > 0) {
+    if (points.length <= 7 && (p.value > 0 || p.feedCount > 0)) {
+      const topY = Math.max(18, yCursor - 3);
       svg.appendChild(svgEl('text', {
         x: (x + barW / 2).toFixed(1),
-        y: Math.max(11, y - 3).toFixed(1),
+        y: (topY - 9).toFixed(1),
         'text-anchor': 'middle',
-        'font-size': 8.5,
+        'font-size': 8.2,
         'font-weight': 700,
         fill: 'var(--text)'
-      }, p.value));
+      }, p.value > 0 ? String(p.value) : '親餵'));
+      if (p.feedCount > 0) {
+        svg.appendChild(svgEl('text', {
+          x: (x + barW / 2).toFixed(1),
+          y: topY.toFixed(1),
+          'text-anchor': 'middle',
+          'font-size': 7.5,
+          fill: 'var(--text-muted)'
+        }, p.feedCount + '次'));
+      }
     }
 
     if (idx % labelStride === 0 || idx === points.length - 1) {
       svg.appendChild(svgEl('text', {
         x: (x + barW / 2).toFixed(1),
+        y: H - 8,
+        'text-anchor': 'middle',
+        'font-size': 8.5,
+        fill: 'var(--text-muted)'
+      }, p.label));
+    }
+  });
+
+  return svg;
+}
+
+function buildMilkCumulativeSvg(points) {
+  const W = 360;
+  const H = 166;
+  const padL = 36;
+  const padR = 14;
+  const padT = 22;
+  const padB = 28;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '當日每次累計奶量折線圖' });
+  if (!points || points.length === 0) {
+    svg.appendChild(svgEl('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--text-muted)' }, '未有食奶記錄'));
+    return svg;
+  }
+
+  const maxVal = Math.max(200, ...points.map((p) => p.cumulativeMl));
+  const yMax = Math.ceil(maxVal / 100) * 100;
+
+  [0, 0.5, 1].forEach((ratio) => {
+    const y = padT + plotH * (1 - ratio);
+    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
+    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio)));
+  });
+
+  const coords = points.map((p, idx) => {
+    const x = points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
+    const y = padT + plotH - (p.cumulativeMl / yMax) * plotH;
+    return { x, y, p };
+  });
+
+  if (coords.length > 1) {
+    svg.appendChild(svgEl('polyline', {
+      fill: 'none',
+      stroke: 'var(--milk)',
+      'stroke-width': 2.5,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+      points: coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' ')
+    }));
+  }
+
+  const stride = coords.length > 8 ? 2 : 1;
+  coords.forEach((c, idx) => {
+    const dotColor = c.p.milkType === 'breast_bottle'
+      ? 'var(--sleep-day)'
+      : (c.p.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)');
+    svg.appendChild(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 3.5, fill: dotColor, stroke: 'var(--surface)', 'stroke-width': 1 }));
+    if (idx % stride === 0 || idx === coords.length - 1) {
+      svg.appendChild(svgEl('text', {
+        x: c.x.toFixed(1),
+        y: Math.max(12, c.y - 6).toFixed(1),
+        'text-anchor': 'middle',
+        'font-size': 8,
+        'font-weight': 700,
+        fill: 'var(--text)'
+      }, c.p.cumulativeMl));
+      svg.appendChild(svgEl('text', {
+        x: c.x.toFixed(1),
+        y: H - 8,
+        'text-anchor': 'middle',
+        'font-size': 8,
+        fill: 'var(--text-muted)'
+      }, c.p.timeLabel));
+    }
+  });
+
+  return svg;
+}
+
+function buildDiaperBarSvg(points) {
+  const W = 360;
+  const H = 152;
+  const padL = 26;
+  const padR = 10;
+  const padT = 18;
+  const padB = 26;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日濕片與大便次數柱狀圖' });
+  const maxVal = Math.max(6, ...points.map((p) => Math.max(p.wet || 0, p.dirty || 0)));
+  const yMax = Math.ceil(maxVal / 2) * 2;
+
+  [0, 0.5, 1].forEach((ratio) => {
+    const y = padT + plotH * (1 - ratio);
+    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
+    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio)));
+  });
+
+  const step = plotW / Math.max(1, points.length);
+  const pairW = Math.max(4, Math.min(24, step * 0.72));
+  const barW = Math.max(2, (pairW - 2) / 2);
+  const labelStride = points.length > 14 ? 5 : (points.length > 7 ? 2 : 1);
+
+  points.forEach((p, idx) => {
+    const baseX = padL + idx * step + (step - pairW) / 2;
+    const wetH = yMax > 0 ? ((p.wet || 0) / yMax) * plotH : 0;
+    const dirtyH = yMax > 0 ? ((p.dirty || 0) / yMax) * plotH : 0;
+
+    if (wetH > 0) {
+      svg.appendChild(svgEl('rect', {
+        x: baseX.toFixed(1),
+        y: (padT + plotH - wetH).toFixed(1),
+        width: barW.toFixed(1),
+        height: wetH.toFixed(1),
+        rx: 2,
+        fill: 'var(--diaper)'
+      }));
+    }
+    if (dirtyH > 0) {
+      svg.appendChild(svgEl('rect', {
+        x: (baseX + barW + 2).toFixed(1),
+        y: (padT + plotH - dirtyH).toFixed(1),
+        width: barW.toFixed(1),
+        height: dirtyH.toFixed(1),
+        rx: 2,
+        fill: 'var(--warn)'
+      }));
+    }
+
+    if (points.length <= 7) {
+      if (p.wet > 0) {
+        svg.appendChild(svgEl('text', { x: (baseX + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - wetH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.wet));
+      }
+      if (p.dirty > 0) {
+        svg.appendChild(svgEl('text', { x: (baseX + barW + 2 + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - dirtyH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.dirty));
+      }
+    }
+
+    if (idx % labelStride === 0 || idx === points.length - 1) {
+      svg.appendChild(svgEl('text', {
+        x: (baseX + pairW / 2).toFixed(1),
         y: H - 8,
         'text-anchor': 'middle',
         'font-size': 8.5,
@@ -306,87 +481,139 @@ function render(preserveScroll = false) {
     }
   })));
 
-  panel.appendChild(el('div', { class: 'panel-fixed-top' }, [rangeBar]));
+  const subTabBar = el('div', { class: 'rt-filter-row', role: 'group', 'aria-label': '圖表分類分頁' }, [
+    ['milk_diaper', '🍼 奶與換片'],
+    ['sleep_temp', '💤 睡眠與體溫'],
+    ['growth', '📈 生長']
+  ].map(([k, lbl]) => el('button', {
+    type: 'button',
+    class: 'rt-filter-btn',
+    'aria-pressed': String(local.subTab === k),
+    text: lbl,
+    onClick: () => {
+      if (local.subTab === k) return;
+      local.subTab = k;
+      render(false);
+    }
+  })));
+
+  panel.appendChild(el('div', { class: 'panel-fixed-top' }, [rangeBar, subTabBar]));
 
   const scrollBody = el('div', { class: 'panel-scroll-body' });
   const stack = el('div', { class: 'charts-stack' });
 
-  // 1. Daily Milk
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '每日總奶量 (ml)' }),
-      el('span', { class: 'chart-badge badge-milk', text: '平均：' + series.avgMilkMl + ' ml/日' })
-    ]),
-    el('div', { class: 'chart-canvas-box' }, buildMilkBarSvg(series.milkByDay))
-  ]));
-
-  // 2. Daily Sleep
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '每日總睡眠 (小時)' }),
-      el('span', { class: 'chart-badge badge-sleep', text: '平均：' + series.avgSleepHrs + 'h/日' })
-    ]),
-    el('div', { class: 'chart-sub-legend' }, [
-      el('span', null, [el('span', { class: 'legend-dot dot-sleep', 'aria-hidden': 'true' }), ' 夜睡 (19:00–07:00)']),
-      el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 日睡 (07:00–19:00)'])
-    ]),
-    el('div', { class: 'chart-canvas-box' }, buildSleepStackedSvg(series.sleepByDay))
-  ]));
-
-  // 3. Temperature Trend
-  const latestTemp = series.tempPoints.length > 0 ? series.tempPoints[series.tempPoints.length - 1] : null;
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '體溫走勢 (°C)' }),
-      el('span', { class: 'chart-badge badge-health', text: latestTemp ? ('最新：' + latestTemp.value + '°C') : '未有記錄' })
-    ]),
-    el('p', { class: 'helper-text', text: '紅虛線標示 37.5°C 參考線' }),
-    el('div', { class: 'chart-canvas-box' }, buildLineChartSvg(series.tempPoints, {
-      color: 'var(--health)',
-      fixedMin: 36.0,
-      fixedMax: 38.2,
-      refLineValue: 37.5,
-      ariaLabel: '體溫走勢折線圖'
-    }))
-  ]));
-
-  // 4. Dedicated Growth Percentile Curve Entry Card
-  const growthSummaryParts = [
-    dash.latestWeight ? ('體重 ' + dash.latestWeight.weightKg + ' kg') : '體重 --',
-    dash.latestHeight ? ('身高 ' + dash.latestHeight.heightCm + ' cm') : '身高 --',
-    dash.latestHead ? ('頭圍 ' + dash.latestHead.headCm + ' cm') : '頭圍 --'
-  ];
-
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '📈 生長百分位曲線 (0–36 個月)' }),
-      el('span', { class: 'chart-badge badge-diaper', text: 'WHO / 健康院標準' })
-    ]),
-    el('p', {
-      class: 'helper-text',
-      text: '最新量度：' + growthSummaryParts.join(' · ')
-    }),
-    el('button', {
+  if (local.subTab === 'milk_diaper') {
+    // 1. Daily Milk (Stacked: Formula / Breast / Mixed + Cumulative Toggle)
+    const isCumMilk = local.milkView === 'cumulative';
+    const cumCount = series.milkCumulative.length;
+    const cumTotal = cumCount > 0 ? series.milkCumulative[cumCount - 1].cumulativeMl : 0;
+    const milkToggle = el('div', { class: 'chart-milk-toggle', role: 'group', 'aria-label': '切換奶量圖表模式' }, [
+      ['daily', '總奶量'],
+      ['cumulative', '每次累計']
+    ].map(([k, lbl]) => el('button', {
       type: 'button',
-      class: 'btn-primary btn-full',
-      text: '📈 查看百分位生長曲線 (P3 / P50 / P97) ›',
-      onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
-    })
-  ]));
+      class: 'rt-filter-btn',
+      'aria-pressed': String(local.milkView === k),
+      text: lbl,
+      onClick: () => {
+        if (local.milkView === k) return;
+        local.milkView = k;
+        render(true);
+      }
+    })));
 
-  // 5. Diaper Stats
-  const ds = series.diaperStats;
-  stack.appendChild(el('div', { class: 'chart-card' }, [
-    el('div', { class: 'chart-head' }, [
-      el('h2', { text: '換片次數統計（監察水份吸收）' })
-    ]),
-    el('p', {
-      class: 'diaper-stat-text',
-      text: ds.daysWithData > 0
-        ? '最近 ' + ds.daysWithData + ' 個有記錄日子：平均每日 ' + ds.avgWet + ' 片濕片 (尿) · ' + ds.avgDirty + ' 次大便'
-        : '此範圍尚未有換片記錄'
-    })
-  ]));
+    stack.appendChild(el('div', { class: 'chart-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: isCumMilk ? ('每次累計奶量 (' + (series.cumulativeDateKey || '').slice(5) + ')') : '每日總奶量 (ml)' }),
+        el('span', {
+          class: 'chart-badge badge-milk',
+          text: isCumMilk
+            ? ('累計：' + cumTotal + ' ml · ' + cumCount + ' 次')
+            : ('平均：' + series.avgMilkMl + ' ml · ' + series.avgFeedCount + ' 次/日')
+        })
+      ]),
+      el('div', { class: 'chart-sub-bar' }, [
+        el('div', { class: 'chart-sub-legend' }, [
+          el('span', null, [el('span', { class: 'legend-dot dot-milk', 'aria-hidden': 'true' }), ' 配方奶']),
+          el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 母乳瓶餵']),
+          el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 混合'])
+        ]),
+        milkToggle
+      ]),
+      el('div', { class: 'chart-canvas-box' }, isCumMilk ? buildMilkCumulativeSvg(series.milkCumulative) : buildMilkBarSvg(series.milkByDay))
+    ]));
+
+    // 2. Diaper Stats + Daily Wet/Dirty Bar Chart
+    const ds = series.diaperStats;
+    stack.appendChild(el('div', { class: 'chart-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '每日換片（濕片／大便）' }),
+        el('span', {
+          class: 'chart-badge badge-diaper',
+          text: ds.daysWithData > 0 ? ('平均：' + ds.avgWet + '尿 · ' + ds.avgDirty + '屎/日') : '未有記錄'
+        })
+      ]),
+      el('div', { class: 'chart-sub-legend' }, [
+        el('span', null, [el('span', { class: 'legend-dot dot-diaper', 'aria-hidden': 'true' }), ' 小便濕片']),
+        el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 大便次數'])
+      ]),
+      el('div', { class: 'chart-canvas-box' }, buildDiaperBarSvg(series.diaperByDay))
+    ]));
+  } else if (local.subTab === 'sleep_temp') {
+    // 1. Daily Sleep
+    stack.appendChild(el('div', { class: 'chart-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '每日總睡眠 (小時)' }),
+        el('span', { class: 'chart-badge badge-sleep', text: '平均：' + series.avgSleepHrs + 'h/日' })
+      ]),
+      el('div', { class: 'chart-sub-legend' }, [
+        el('span', null, [el('span', { class: 'legend-dot dot-sleep', 'aria-hidden': 'true' }), ' 夜睡 (19:00–07:00)']),
+        el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 日睡 (07:00–19:00)'])
+      ]),
+      el('div', { class: 'chart-canvas-box' }, buildSleepStackedSvg(series.sleepByDay))
+    ]));
+
+    // 2. Temperature Trend
+    const latestTemp = series.tempPoints.length > 0 ? series.tempPoints[series.tempPoints.length - 1] : null;
+    stack.appendChild(el('div', { class: 'chart-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '體溫走勢 (°C)' }),
+        el('span', { class: 'chart-badge badge-health', text: latestTemp ? ('最新：' + latestTemp.value + '°C') : '未有記錄' })
+      ]),
+      el('p', { class: 'helper-text', text: '紅虛線標示 37.5°C 參考線' }),
+      el('div', { class: 'chart-canvas-box' }, buildLineChartSvg(series.tempPoints, {
+        color: 'var(--health)',
+        fixedMin: 36.0,
+        fixedMax: 38.2,
+        refLineValue: 37.5,
+        ariaLabel: '體溫走勢折線圖'
+      }))
+    ]));
+  } else {
+    // Dedicated Growth Percentile Curve Entry Card
+    const growthSummaryParts = [
+      dash.latestWeight ? ('體重 ' + dash.latestWeight.weightKg + ' kg') : '體重 --',
+      dash.latestHeight ? ('身高 ' + dash.latestHeight.heightCm + ' cm') : '身高 --',
+      dash.latestHead ? ('頭圍 ' + dash.latestHead.headCm + ' cm') : '頭圍 --'
+    ];
+
+    stack.appendChild(el('div', { class: 'chart-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '📈 生長百分位曲線 (0–36 個月)' }),
+        el('span', { class: 'chart-badge badge-diaper', text: 'WHO / 健康院標準' })
+      ]),
+      el('p', {
+        class: 'helper-text',
+        text: '最新量度：' + growthSummaryParts.join(' · ')
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn-primary btn-full',
+        text: '📈 查看百分位生長曲線 (P3 / P50 / P97) ›',
+        onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
+      })
+    ]));
+  }
 
   scrollBody.appendChild(stack);
   panel.appendChild(scrollBody);

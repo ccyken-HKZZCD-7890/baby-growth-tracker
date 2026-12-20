@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.4c — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
+   BB成長記錄表 v1.5.5 — core/shell-modal-edit.js（編輯／睇相／換片相簿懶加載模組）
    由 core/shell-modals.js 拆出：僅於開啟編輯、睇相或當日相簿時載入，加速首屏啟動
    ========================================================================== */
 
@@ -607,14 +607,44 @@ export function createEditRecordModal({
       ]));
 
       if (editState.feedMode === 'bottle') {
+        const defaultMl = Utils.getDefaultMilkMl();
+        const mlInput = el('input', {
+          id: 'edit-feed-ml',
+          type: 'text',
+          inputmode: 'numeric',
+          value: record && record.amountMl > 0 ? String(record.amountMl) : String(defaultMl)
+        });
+        const quickMlWidget = Utils.createQuickMlPresetsWidget({
+          getValue: () => mlInput.value,
+          setValue: (v) => { mlInput.value = v; },
+          toast
+        });
+        mlInput.addEventListener('input', () => {
+          if (typeof quickMlWidget.syncPressed === 'function') quickMlWidget.syncPressed();
+        });
+
+        const defaultBtn = el('button', {
+          type: 'button',
+          class: 'btn-mini',
+          text: '★ 設為預設（現 ' + defaultMl + '）',
+          onClick: () => {
+            const saved = Utils.saveDefaultMilkMl(mlInput.value);
+            if (!saved) {
+              toast('請先輸入有效奶量（1–500 ml）');
+              return;
+            }
+            defaultBtn.textContent = '★ 已設預設（' + saved + ' ml）';
+            toast('★ 已將預設補錄奶量設為 ' + saved + ' ml');
+          }
+        });
+
         box.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-feed-ml', text: '食奶量 (ml)' }),
-          el('input', {
-            id: 'edit-feed-ml',
-            type: 'text',
-            inputmode: 'numeric',
-            value: record && record.amountMl > 0 ? String(record.amountMl) : '120'
-          })
+          el('div', { class: 'amount-header' }, [
+            el('label', { for: 'edit-feed-ml', text: '食奶量 (ml)' }),
+            defaultBtn
+          ]),
+          mlInput,
+          quickMlWidget
         ]));
 
         box.appendChild(el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' }, [

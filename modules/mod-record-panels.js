@@ -466,12 +466,54 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             }
           })
         ]));
+      } else if (selectedItem.id === 'doctor') {
+        const nowMs = Date.now();
+        const defaultDateKey = local.doctorApptDate || ctx.utils.toLocalDateKey(nowMs);
+        const defaultTimeVal = local.doctorApptTime || ctx.utils.formatTimeHM(nowMs);
+        const dateWrap = ctx.utils.createUnifiedDateInput({
+          id: 'more-doctor-date',
+          value: defaultDateKey,
+          ariaLabel: '睇醫生／覆診日期',
+          onChange: (nextVal) => { local.doctorApptDate = nextVal; }
+        });
+
+        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'more-detail-input', text: '地點／覆診項目（選填）' }),
+          el('input', {
+            id: 'more-detail-input',
+            type: 'text',
+            maxlength: '80',
+            autocomplete: 'off',
+            placeholder: '例：母嬰健康院覆診／兒科診所',
+            onInput: (e) => { detailVal = e.target.value; }
+          })
+        ]));
+
+        dynamicBox.appendChild(el('div', { class: 'modal-grid-datetime appt-datetime-grid' }, [
+          el('div', { class: 'form-field' }, [
+            el('label', { for: 'more-doctor-date', text: '日期（選填，預設今日）' }),
+            dateWrap
+          ]),
+          el('div', { class: 'form-field' }, [
+            el('label', { for: 'more-doctor-time', text: '時間（選填）' }),
+            el('input', {
+              id: 'more-doctor-time',
+              type: 'time',
+              value: defaultTimeVal,
+              onInput: (e) => { local.doctorApptTime = e.target.value; },
+              onChange: (e) => { local.doctorApptTime = e.target.value; }
+            })
+          ])
+        ]));
+        dynamicBox.appendChild(el('p', {
+          class: 'helper-text',
+          text: '💡 揀未來日期／時間會自動當作預約覆診，前 3 日起一開「快記」就會自動提醒你（並同步到家人手機）。'
+        }));
       } else {
         const placeholders = {
           med: '例：維他命 D3 1 滴、退燒藥 2.5ml…',
           bath: '例：暖水沖涼＋搽潤膚膏',
-          tooth: '例：下排左門牙冒白點',
-          doctor: '例：母嬰健康院覆診／兒科診所'
+          tooth: '例：下排左門牙冒白點'
         };
         dynamicBox.appendChild(el('div', { class: 'form-field' }, [
           el('label', { for: 'more-detail-input', text: '項目詳情（選填）' }),
@@ -510,6 +552,33 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             })
           ]);
 
+      let doctorUpcomingBox = null;
+      const isDoctorItem = selectedItem.id === 'doctor';
+      if (isDoctorItem) {
+        const upcomingAll = ctx.utils.getUpcomingDoctorAppointments(ctx.getState().records, Date.now(), Infinity);
+        if (upcomingAll.length > 0) {
+          doctorUpcomingBox = el('div', { class: 'appt-upcoming-list' }, [
+            el('span', { class: 'field-label', text: '📅 即將覆診／預約（' + upcomingAll.length + '）' }),
+            ...upcomingAll.map((item) => {
+              const badgeCls = 'appt-badge' + (item.daysLeft === 0 ? ' is-today' : (item.daysLeft === 1 ? ' is-soon' : ''));
+              return el('div', { class: 'appt-upcoming-row' }, [
+                el('span', { class: badgeCls, text: item.relativeLabel }),
+                el('div', { class: 'appt-upcoming-main' }, [
+                  el('strong', { text: item.shortDate + ' ' + item.timeHM }),
+                  el('span', { class: 'appt-upcoming-summary', text: item.summary })
+                ]),
+                el('button', {
+                  type: 'button',
+                  class: 'btn-mini',
+                  text: '✏️ 改期',
+                  onClick: () => ctx.openEditModal({ record: item.record })
+                })
+              ]);
+            })
+          ]);
+        }
+      }
+
       entryCard = el('div', { class: 'card-block more-entry-card' }, [
         el('div', { class: 'amount-header' }, [
           el('strong', { class: 'field-label', text: (selectedItem.emoji || '⭐') + ' 記錄：' + selectedItem.label }),
@@ -530,6 +599,34 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
 
             try {
               const now = Date.now();
+              let targetTs = now;
+              let successMsg = '✅ 已記錄 ' + selectedItem.label;
+
+              let isFutureAppt = false;
+              if (isDoctorItem) {
+                const dateVal = (document.getElementById('more-doctor-date')?.value || local.doctorApptDate || ctx.utils.toLocalDateKey(now)).trim();
+                const timeVal = (document.getElementById('more-doctor-time')?.value || local.doctorApptTime || ctx.utils.formatTimeHM(now)).trim();
+                const parsedDate = ctx.utils.parseLocalDateKey(dateVal);
+                const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(timeVal);
+                if (!parsedDate || !timeMatch) {
+                  errEl.textContent = '請選擇正確嘅日期及時間';
+                  errEl.hidden = false;
+                  return;
+                }
+                const hh = Number(timeMatch[1]);
+                const mm = Number(timeMatch[2]);
+                if (hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+                  errEl.textContent = '請選擇正確嘅時間';
+                  errEl.hidden = false;
+                  return;
+                }
+                targetTs = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate(), hh, mm, 0, 0).getTime();
+                isFutureAppt = targetTs > now + 60000;
+                if (isFutureAppt) {
+                  successMsg = '📅 已預約覆診：' + (parsedDate.getMonth() + 1) + '月' + parsedDate.getDate() + '日 ' + ctx.utils.pad2(hh) + ':' + ctx.utils.pad2(mm) + '（前 3 日自動提醒）';
+                }
+              }
+
               const rec = {
                 id: ctx.utils.generateId('bt'),
                 category: 'more',
@@ -538,7 +635,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 subEmoji: selectedItem.emoji || '⭐',
                 detailText: detailVal,
                 note: noteVal,
-                timestamp: now,
+                timestamp: targetTs,
                 createdAt: now,
                 updatedAt: now,
                 deletedAt: null
@@ -562,8 +659,12 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 return;
               }
 
-              await ctx.saveRecord(rec, '✅ 已記錄 ' + selectedItem.label);
-              local.activeMoreId = '';
+              await ctx.saveRecord(rec, successMsg);
+              if (isDoctorItem) {
+                local.doctorApptDate = '';
+                local.doctorApptTime = '';
+              }
+              local.activeMoreId = isFutureAppt ? 'doctor' : '';
               render();
             } finally {
               local.submitGuard.releaseInFlight();
@@ -573,8 +674,13 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           dynamicBox,
           noteField,
           errEl,
-          el('button', { type: 'submit', class: 'btn-primary-save btn-theme-more', text: '✅ 即時儲存此項記錄' })
-        ])
+          el('button', {
+            type: 'submit',
+            class: 'btn-primary-save btn-theme-more',
+            text: isDoctorItem ? '✅ 儲存睇醫生／覆診記錄' : '✅ 即時儲存此項記錄'
+          })
+        ]),
+        doctorUpcomingBox
       ]);
     }
 

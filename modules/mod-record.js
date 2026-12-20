@@ -179,33 +179,20 @@ function renderFeedPanel() {
     }
   });
 
-  const quickButtons = [];
+  let quickGrid = null;
   function syncQuickMlPressed() {
-    for (let i = 0; i < quickButtons.length; i += 1) {
-      const b = quickButtons[i];
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-ml') === local.feedAmountText));
-    }
+    if (quickGrid && typeof quickGrid.syncPressed === 'function') quickGrid.syncPressed();
   }
 
-  const quickGrid = el('div', { class: 'quick-ml-grid', role: 'group', 'aria-label': '常用奶量快捷鍵' },
-    [30, 60, 90, 120, 180, 240].map((ml) => {
-      const btn = el('button', {
-        type: 'button',
-        class: 'ml-chip',
-        'data-ml': String(ml),
-        'aria-pressed': String(local.feedAmountText === String(ml)),
-        text: String(ml),
-        onClick: () => {
-          local.feedAmountText = String(ml);
-          mlInput.value = String(ml);
-          errEl.hidden = true;
-          syncQuickMlPressed();
-        }
-      });
-      quickButtons.push(btn);
-      return btn;
-    })
-  );
+  quickGrid = ctx.utils.createQuickMlPresetsWidget({
+    getValue: () => local.feedAmountText,
+    setValue: (v) => {
+      local.feedAmountText = v;
+      mlInput.value = v;
+      errEl.hidden = true;
+    },
+    toast: ctx.toast
+  });
 
   const noteCounter = el('span', { class: 'note-counter', 'aria-live': 'off', text: local.feedNoteText.length + '/120' });
   const noteInput = el('input', {
@@ -681,6 +668,64 @@ function renderSleepPanel() {
   ]);
 }
 
+const dismissedApptPopups = new Set();
+
+function renderApptReminderModal(upcomingAppts) {
+  const backdrop = el('div', {
+    class: 'modal-backdrop appt-popup-backdrop',
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-label': '覆診與睇醫生提醒'
+  });
+
+  const markDismissed = () => {
+    const todayKey = ctx.utils.toLocalDateKey(Date.now());
+    upcomingAppts.forEach((item) => dismissedApptPopups.add(item.record.id + '_' + todayKey));
+    if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+  };
+
+  const card = el('div', { class: 'modal-card appt-popup-card' }, [
+    el('div', { class: 'modal-header' }, [
+      el('h2', { text: '📅 覆診／睇醫生提醒' })
+    ]),
+    el('div', { class: 'modal-body appt-popup-body' }, [
+      el('p', { class: 'helper-text', text: '3 日內有以下已預約嘅覆診，請留意時間：' }),
+      el('div', { class: 'appt-popup-list' }, upcomingAppts.map((item) => {
+        const badgeCls = 'appt-badge' + (item.daysLeft === 0 ? ' is-today' : (item.daysLeft === 1 ? ' is-soon' : ''));
+        return el('div', { class: 'appt-upcoming-row' }, [
+          el('span', { class: badgeCls, text: item.relativeLabel }),
+          el('div', { class: 'appt-upcoming-main' }, [
+            el('strong', { text: item.shortDate + ' ' + item.timeHM }),
+            el('span', { class: 'appt-upcoming-summary', text: item.summary })
+          ])
+        ]);
+      })),
+      el('div', { class: 'appt-popup-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'btn-secondary',
+          text: '查看／改期',
+          onClick: () => {
+            markDismissed();
+            local.mode = 'more';
+            local.activeMoreId = 'doctor';
+            render();
+          }
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn-primary',
+          text: '我知道了，關閉',
+          onClick: markDismissed
+        })
+      ])
+    ])
+  ]);
+
+  backdrop.appendChild(card);
+  return backdrop;
+}
+
 function render() {
   if (!rootEl || !ctx) return;
   clear(rootEl);
@@ -689,6 +734,10 @@ function render() {
   const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
 
   const panel = el('section', { class: 'tab-panel' });
+
+  const todayKey = ctx.utils.toLocalDateKey(Date.now());
+  const upcomingAppts = ctx.utils.getUpcomingDoctorAppointments(records, Date.now(), 3)
+    .filter((item) => !dismissedApptPopups.has(item.record.id + '_' + todayKey));
 
   const modes = [
     ['feed', '食奶'],
@@ -740,6 +789,9 @@ function render() {
   ]));
 
   rootEl.appendChild(panel);
+  if (upcomingAppts.length > 0 && !document.querySelector('.appt-popup-backdrop')) {
+    document.body.appendChild(renderApptReminderModal(upcomingAppts));
+  }
   updateLiveTimersUI(Date.now());
 }
 

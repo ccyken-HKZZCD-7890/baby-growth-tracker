@@ -13,6 +13,8 @@ const local = {
   category: 'all',
   range: 'today',
   selectedDateKey: '',
+  searchQuery: '',
+  sortOrder: 'desc', // 'asc' (由早到晚) | 'desc' (由晚到早)
   driveLoading: false,
   driveError: '',
   driveMonths: [],
@@ -142,18 +144,61 @@ function renderLocalHistory(fixedTop, scrollBody) {
     : (local.range === 'date' ? local.selectedDateKey : todayKey);
   const dayPhotosCount = ctx.utils.getDiaperPhotosForDate(records, targetPhotoDate).length;
 
-  const singleAnchorDate = (local.range === 'today' || local.range === 'yesterday' || local.range === 'date')
+  const trimmedQ = local.searchQuery.trim().toLowerCase();
+  const isSearching = trimmedQ.length > 0;
+  const singleAnchorDate = (!isSearching && (local.range === 'today' || local.range === 'yesterday' || local.range === 'date'))
     ? targetPhotoDate
     : '';
 
-  const filtered = ctx.utils.filterRecords(records, {
+  let filtered = ctx.utils.filterRecords(records, {
     category: local.category,
-    range: local.range,
+    range: isSearching ? 'all' : local.range,
     selectedDateKey: local.selectedDateKey
   });
+  if (isSearching) {
+    filtered = filtered.filter((r) => {
+      const hay = [
+        r.subLabel || '',
+        r.detailText || '',
+        r.note || '',
+        ctx.utils.formatRecordShortSummary(r)
+      ].join(' ').toLowerCase();
+      return hay.includes(trimmedQ);
+    });
+  }
   const groups = ctx.utils.groupHistoryByDay(filtered, { anchorDateKey: singleAnchorDate });
 
+  const searchInput = el('input', {
+    id: 'input-hist-search',
+    type: 'search',
+    class: 'hist-search-input',
+    autocomplete: 'off',
+    placeholder: '🔍 搜尋備註／項目（例：甩臍帶、健康院）',
+    value: local.searchQuery,
+    onInput: (e) => {
+      local.searchQuery = e.target.value;
+      render(false);
+      const nextInp = document.getElementById('input-hist-search');
+      if (nextInp) {
+        nextInp.focus();
+        const len = nextInp.value.length;
+        try { nextInp.setSelectionRange(len, len); } catch (_) {}
+      }
+    }
+  });
+
   const controls = el('div', { class: 'history-controls' }, [
+    el('div', { class: 'hist-search-row' }, [
+      searchInput,
+      isSearching ? el('button', {
+        type: 'button',
+        class: 'btn-mini',
+        'aria-label': '清除搜尋',
+        text: '✕',
+        onClick: () => { local.searchQuery = ''; render(false); }
+      }) : null
+    ]),
+
     el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按類別篩選' }, [
       ['all', '全部'],
       ['feed', '食奶'],
@@ -246,7 +291,19 @@ function renderLocalHistory(fixedTop, scrollBody) {
     el('div', { class: 'history-summary-row' }, [
       el('div', {
         class: 'history-summary',
-        text: '篩選結果：共 ' + filtered.length + ' 筆記錄（每日由早到晚排列）'
+        text: isSearching
+          ? ('搜尋「' + local.searchQuery.trim() + '」：' + filtered.length + ' 筆（已搵全部熱資料）')
+          : ('篩選結果：共 ' + filtered.length + ' 筆（' + (local.sortOrder === 'desc' ? '倒序：新→舊' : '順序：舊→新') + '）')
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn-mini',
+        'aria-pressed': String(local.sortOrder === 'desc'),
+        text: local.sortOrder === 'desc' ? '↓ 倒序' : '↑ 順序',
+        onClick: () => {
+          local.sortOrder = local.sortOrder === 'desc' ? 'asc' : 'desc';
+          render(false);
+        }
       }),
       el('button', {
         type: 'button',
@@ -262,23 +319,34 @@ function renderLocalHistory(fixedTop, scrollBody) {
   if (groups.length === 0) {
     listWrap.appendChild(el('div', { class: 'empty-state', text: '此範圍暫無符合條件嘅記錄。' }));
   } else {
-    groups.forEach((grp) => {
+    const orderedGroups = local.sortOrder === 'asc' ? groups.slice().reverse() : groups;
+    orderedGroups.forEach((grp) => {
       const grpPhotos = ctx.utils.getDiaperPhotosForDate(records, grp.dateKey).length;
+      const dayRecords = local.sortOrder === 'desc' ? grp.records.slice().reverse() : grp.records;
+      let grpWet = 0;
+      let grpDirty = 0;
+      dayRecords.forEach((rec) => {
+        if (rec.category === 'diaper') {
+          if (rec.diaperType === 'wet' || rec.diaperType === 'both') grpWet += 1;
+          if (rec.diaperType === 'dirty' || rec.diaperType === 'both') grpDirty += 1;
+        }
+      });
       const dayEl = el('div', { class: 'day-group' }, [
         el('div', { class: 'day-header' }, [
           el('span', { text: '📅 ' + ctx.utils.formatDateChineseWithWeekday(grp.dateKey) + (grp.dateKey === todayKey ? '（今日）' : '') }),
           el('span', { class: 'day-header-right' }, [
+            (grpWet > 0 || grpDirty > 0) ? el('span', { class: 'day-diaper-count', text: grpWet + '尿 ' + grpDirty + '屎' }) : null,
             grpPhotos > 0 ? el('button', {
               type: 'button',
               class: 'btn-day-gallery-pill',
               text: '📷 睇全日相 (' + grpPhotos + ')',
               onClick: () => ctx.openDiaperGalleryModal(grp.dateKey)
             }) : null,
-            el('span', { text: grp.records.length + ' 筆' })
+            el('span', { text: dayRecords.length + ' 筆' })
           ])
         ])
       ]);
-      grp.records.forEach((rec) => dayEl.appendChild(renderRecordCard(rec, false)));
+      dayRecords.forEach((rec) => dayEl.appendChild(renderRecordCard(rec, false)));
       listWrap.appendChild(dayEl);
     });
   }

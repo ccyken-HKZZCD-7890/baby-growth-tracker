@@ -12,6 +12,7 @@ let selectedDateKey = '';
 let pngPreviewUrl = '';
 let savedScrollTop = 0;
 let viewMode = 'detail';
+let detailFilter = 'all';
 let routineFilter = 'all';
 let routineDays = 7;
 
@@ -88,7 +89,11 @@ function renderOptionBExpand(tl, isToday) {
 
   for (let h = 0; h < 24; h += 1) {
     const b = buckets[h];
-    const hasSleep = b.sleepBands.length > 0;
+    const hourEvents = detailFilter === 'all'
+      ? b.events
+      : b.events.filter((ev) => ev && ev.record && ev.record.category === detailFilter);
+    const showSleepBands = detailFilter === 'all' || detailFilter === 'sleep';
+    const hasSleep = showSleepBands && b.sleepBands.length > 0;
     const isNightSleep = hasSleep && b.sleepBands.some((s) => s.sleepKind === 'night');
     const isNowRow = isToday && h === nowHour;
 
@@ -109,10 +114,10 @@ function renderOptionBExpand(tl, isToday) {
     ]);
 
     const rightCell = el('div', {
-      class: 'tl-hour-right' + (b.events.length > 0 ? ' has-events' : '')
+      class: 'tl-hour-right' + (hourEvents.length > 0 ? ' has-events' : '')
     });
 
-    if (b.events.length === 0) {
+    if (hourEvents.length === 0) {
       if (hasSleep) {
         const seg = b.sleepBands[0];
         const linkedSleepRec = sleepRecordById.get(seg.recordId) || null;
@@ -131,8 +136,8 @@ function renderOptionBExpand(tl, isToday) {
         }));
       }
     } else {
-      for (let i = 0; i < b.events.length; i += 1) {
-        const ev = b.events[i];
+      for (let i = 0; i < hourEvents.length; i += 1) {
+        const ev = hourEvents[i];
         rightCell.appendChild(el('button', {
           type: 'button',
           class: 'tl-event-btn ' + getEventToneClass(ev),
@@ -576,10 +581,24 @@ function render(preserveScroll = false) {
     lbl
   ])));
 
+  const detailFilterBar = el('div', { class: 'rt-filter-row', role: 'group', 'aria-label': '篩選時間線項目' }, [
+    ['all', '✨ 全部'],
+    ['feed', '🍼 食奶'],
+    ['diaper', '🧷 換片'],
+    ['sleep', '💤 瞓覺']
+  ].map(([fKey, lbl]) => el('button', {
+    type: 'button',
+    class: 'rt-filter-btn',
+    'aria-pressed': String(detailFilter === fKey),
+    text: lbl,
+    onClick: () => { detailFilter = fKey; render(false); }
+  })));
+
   panel.appendChild(el('div', { class: 'panel-fixed-top' }, [
     modeSwitch,
     dateNavCard,
     summaryCard,
+    detailFilterBar,
     legendEl
   ]));
 

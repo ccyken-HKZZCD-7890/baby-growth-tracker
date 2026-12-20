@@ -169,6 +169,9 @@ export function formatRecordShortSummary(r) {
 function createEmptyDayBucket() {
   return {
     totalMilkMl: 0,
+    formulaMl: 0,
+    breastMl: 0,
+    mixedMl: 0,
     feedCount: 0,
     totalSleepSec: 0,
     nightSleepSec: 0,
@@ -216,8 +219,12 @@ export function buildDailySummaryIndex(allRecords) {
     const b = getBucket(dk);
 
     if (r.category === 'feed') {
+      const ml = r.amountMl || 0;
       b.feedCount += 1;
-      b.totalMilkMl += r.amountMl || 0;
+      b.totalMilkMl += ml;
+      if (r.milkType === 'breast_bottle') b.breastMl += ml;
+      else if (r.milkType === 'mixed') b.mixedMl += ml;
+      else if (ml > 0) b.formulaMl += ml;
     } else if (r.category === 'diaper') {
       if (r.diaperType === 'wet' || r.diaperType === 'both') b.wetCount += 1;
       if (r.diaperType === 'dirty' || r.diaperType === 'both') b.dirtyCount += 1;
@@ -516,6 +523,8 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     sleepStateLabel = '清醒中';
   }
 
+  const latestCompleted = active.find((r) => r.timestamp <= now) || (active.length > 0 ? active[0] : null);
+
   return {
     todayKey,
     sinceFeedLabel: latestFeed ? formatSinceLabel(latestFeed.timestamp, now) : '--',
@@ -525,11 +534,55 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     todayWet,
     todayDirty,
     latestBreast,
-    latestRecord: active.length > 0 ? active[0] : null,
+    latestRecord: latestCompleted,
     latestWeight,
     latestHeight,
     latestHead
   };
+}
+
+/**
+ * 篩選今日起及未來 N 日內嘅「睇醫生／覆診」預約記錄（由最近排至最遠）
+ * @param {any[]} allRecords
+ * @param {number} [nowMs]
+ * @param {number} [withinDays] 傳入 null/undefined/Infinity 代表列出全部未來預約
+ */
+export function getUpcomingDoctorAppointments(allRecords, nowMs, withinDays) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const todayKey = toLocalDateKey(now);
+  const todayDate = parseLocalDateKey(todayKey);
+  if (!todayDate) return [];
+  const capDays = Number.isFinite(withinDays) ? Math.max(0, Math.floor(withinDays)) : Infinity;
+
+  const list = [];
+  const active = getActiveRecords(allRecords);
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r || r.category !== 'more' || r.subType !== 'doctor') continue;
+    const dateKey = toLocalDateKey(r.timestamp);
+    const apptDate = parseLocalDateKey(dateKey);
+    if (!apptDate) continue;
+    const daysLeft = Math.round((apptDate.getTime() - todayDate.getTime()) / 86400000);
+    if (daysLeft < 0 || daysLeft > capDays) continue;
+
+    let relativeLabel = daysLeft + '日後';
+    if (daysLeft === 0) relativeLabel = '今日';
+    else if (daysLeft === 1) relativeLabel = '聽日';
+    else if (daysLeft === 2) relativeLabel = '後日';
+
+    list.push({
+      record: r,
+      dateKey,
+      timeHM: formatTimeHM(r.timestamp),
+      daysLeft,
+      relativeLabel,
+      shortDate: (apptDate.getMonth() + 1) + '月' + apptDate.getDate() + '日',
+      summary: (r.detailText || r.note || '睇醫生／覆診').trim()
+    });
+  }
+
+  list.sort((a, b) => a.record.timestamp - b.record.timestamp);
+  return list;
 }
 
 export function computeChartSeries(allRecords, daysCount, nowMs) {
@@ -547,7 +600,9 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
 
   const milkByDay = [];
   const sleepByDay = [];
+  const diaperByDay = [];
   let totalMilk = 0;
+  let totalFeeds = 0;
   let milkDaysActive = 0;
   let totalSleepHrs = 0;
   let sleepDaysActive = 0;
@@ -555,13 +610,42 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
   let totalDirty = 0;
   let diaperDaysActive = 0;
 
+  const feedsByDay = new Map();
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r || r.category !== 'feed') continue;
+    const dk = toLocalDateKey(r.timestamp);
+    if (!dk) continue;
+    if (!feedsByDay.has(dk)) feedsByDay.set(dk, []);
+    feedsByDay.get(dk).push(r);
+  }
+
   for (let i = 0; i < dateKeys.length; i += 1) {
     const dk = dateKeys[i];
     const s = dailyIndex.get(dk) || createEmptyDayBucket();
+    const dayMeals = (feedsByDay.get(dk) || [])
+      .slice()
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .filter((r) => (r.amountMl || 0) > 0)
+      .map((r) => ({
+        amountMl: r.amountMl || 0,
+        milkType: r.milkType || 'formula',
+        timestamp: r.timestamp
+      }));
 
-    milkByDay.push({ dateKey: dk, label: dk.slice(5), value: s.totalMilkMl });
-    if (s.totalMilkMl > 0) {
+    milkByDay.push({
+      dateKey: dk,
+      label: dk.slice(5),
+      value: s.totalMilkMl,
+      formulaMl: s.formulaMl,
+      breastMl: s.breastMl,
+      mixedMl: s.mixedMl,
+      feedCount: s.feedCount,
+      meals: dayMeals
+    });
+    if (s.totalMilkMl > 0 || s.feedCount > 0) {
       totalMilk += s.totalMilkMl;
+      totalFeeds += s.feedCount;
       milkDaysActive += 1;
     }
 
@@ -574,12 +658,35 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
       sleepDaysActive += 1;
     }
 
+    diaperByDay.push({ dateKey: dk, label: dk.slice(5), wet: s.wetCount, dirty: s.dirtyCount });
     if (s.wetCount > 0 || s.dirtyCount > 0) {
       totalWet += s.wetCount;
       totalDirty += s.dirtyCount;
       diaperDaysActive += 1;
     }
   }
+
+  // 當日每次累計奶量（若今日未有記錄，退而顯示最近一個有食奶嘅日子）
+  let cumulativeDateKey = todayKey;
+  if (!feedsByDay.has(cumulativeDateKey)) {
+    for (let i = dateKeys.length - 1; i >= 0; i -= 1) {
+      if (feedsByDay.has(dateKeys[i])) {
+        cumulativeDateKey = dateKeys[i];
+        break;
+      }
+    }
+  }
+  const cumDayFeeds = (feedsByDay.get(cumulativeDateKey) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+  let cumRunning = 0;
+  const milkCumulative = cumDayFeeds.map((r) => {
+    cumRunning += r.amountMl || 0;
+    return {
+      timeLabel: formatTimeHM(r.timestamp),
+      amountMl: r.amountMl || 0,
+      milkType: r.milkType || 'formula',
+      cumulativeMl: cumRunning
+    };
+  });
 
   const minDateKey = dateKeys[0];
   const healthRecords = active
@@ -605,8 +712,12 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     days,
     milkByDay,
     avgMilkMl: milkDaysActive > 0 ? Math.round(totalMilk / milkDaysActive) : 0,
+    avgFeedCount: milkDaysActive > 0 ? Math.round((totalFeeds / milkDaysActive) * 10) / 10 : 0,
+    cumulativeDateKey,
+    milkCumulative,
     sleepByDay,
     avgSleepHrs: sleepDaysActive > 0 ? Math.round((totalSleepHrs / sleepDaysActive) * 10) / 10 : 0,
+    diaperByDay,
     tempPoints,
     growth: {
       weightKg: weightAll.slice(-12),
@@ -619,6 +730,204 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
       avgDirty: diaperDaysActive > 0 ? Math.round((totalDirty / diaperDaysActive) * 10) / 10 : 0
     }
   };
+}
+
+const DEFAULT_MILK_ML_KEY = 'bb_default_milk_ml_v1';
+
+export function getDefaultMilkMl() {
+  try {
+    const raw = Number.parseInt(localStorage.getItem(DEFAULT_MILK_ML_KEY) || '', 10);
+    if (Number.isFinite(raw) && raw >= 1 && raw <= 500) return raw;
+  } catch (_) {}
+  return 60;
+}
+
+export function saveDefaultMilkMl(val) {
+  const num = Number.parseInt(String(val || ''), 10);
+  if (!Number.isFinite(num) || num < 1 || num > 500) return null;
+  try {
+    localStorage.setItem(DEFAULT_MILK_ML_KEY, String(num));
+  } catch (_) {}
+  return num;
+}
+
+const QUICK_ML_PRESETS_KEY = 'bb_quick_ml_presets_v1';
+const QUICK_ML_EVENT = 'bb:qml-changed';
+export const DEFAULT_QUICK_ML_PRESETS = Object.freeze([30, 60, 90, 120, 180, 240]);
+export const MAX_QUICK_ML_PRESETS = 6;
+
+function normalizeQuickMlList(list) {
+  if (!Array.isArray(list)) return DEFAULT_QUICK_ML_PRESETS.slice();
+  const seen = new Set();
+  const clean = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const n = Number.parseInt(String(list[i] ?? ''), 10);
+    if (!Number.isFinite(n) || n < 1 || n > 500 || seen.has(n)) continue;
+    seen.add(n);
+    clean.push(n);
+    if (clean.length >= MAX_QUICK_ML_PRESETS) break;
+  }
+  if (clean.length === 0) return DEFAULT_QUICK_ML_PRESETS.slice();
+  clean.sort((a, b) => a - b);
+  return clean;
+}
+
+export function getQuickMlPresets() {
+  try {
+    const raw = localStorage.getItem(QUICK_ML_PRESETS_KEY);
+    if (raw) return normalizeQuickMlList(JSON.parse(raw));
+  } catch (_) {}
+  return DEFAULT_QUICK_ML_PRESETS.slice();
+}
+
+export function saveQuickMlPresets(list) {
+  const clean = normalizeQuickMlList(list);
+  try {
+    localStorage.setItem(QUICK_ML_PRESETS_KEY, JSON.stringify(clean));
+  } catch (_) {}
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(QUICK_ML_EVENT));
+  }
+  return clean;
+}
+
+export function resetQuickMlPresets() {
+  try {
+    localStorage.removeItem(QUICK_ML_PRESETS_KEY);
+  } catch (_) {}
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(QUICK_ML_EVENT));
+  }
+  return DEFAULT_QUICK_ML_PRESETS.slice();
+}
+
+export function createQuickMlPresetsWidget({ getValue, setValue, toast }) {
+  const wrap = el('div', { class: 'qml-wrap' });
+  let editing = false;
+  let currentButtons = [];
+
+  const syncPressed = () => {
+    const cur = String(getValue() || '').trim();
+    for (let i = 0; i < currentButtons.length; i += 1) {
+      const b = currentButtons[i];
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-ml') === cur));
+    }
+  };
+
+  function draw() {
+    clearEl(wrap);
+    currentButtons = [];
+    const presets = getQuickMlPresets();
+    const curVal = String(getValue() || '').trim();
+
+    const grid = el('div', { class: 'quick-ml-grid', role: 'group', 'aria-label': '常用奶量快捷鍵' },
+      presets.map((ml) => {
+        const btn = el('button', {
+          type: 'button',
+          class: 'ml-chip',
+          'data-ml': String(ml),
+          'aria-pressed': String(curVal === String(ml)),
+          text: String(ml),
+          onClick: () => {
+            setValue(String(ml));
+            syncPressed();
+          }
+        });
+        currentButtons.push(btn);
+        return btn;
+      })
+    );
+    wrap.appendChild(grid);
+
+    const bar = el('div', { class: 'qml-meta-bar' }, [
+      el('button', {
+        type: 'button',
+        class: 'qml-gear-btn',
+        'aria-expanded': String(editing),
+        text: editing ? '✕ 完成自訂' : '⚙️ 自訂常用奶量 (' + presets.length + '/6)',
+        onClick: () => {
+          editing = !editing;
+          draw();
+        }
+      })
+    ]);
+    wrap.appendChild(bar);
+
+    if (!editing) return;
+
+    const addInput = el('input', {
+      type: 'text',
+      inputmode: 'numeric',
+      maxlength: '3',
+      class: 'qml-add-input',
+      placeholder: '輸入 ml（1–500）'
+    });
+
+    const doAdd = () => {
+      const n = Number.parseInt(addInput.value.replace(/[^\d]/g, ''), 10);
+      if (!Number.isFinite(n) || n < 1 || n > 500) {
+        if (toast) toast('請輸入有效奶量（1–500 ml）');
+        return;
+      }
+      const list = getQuickMlPresets();
+      if (list.includes(n)) {
+        if (toast) toast('已經有 ' + n + ' ml 快捷掣');
+        return;
+      }
+      if (list.length >= MAX_QUICK_ML_PRESETS) {
+        if (toast) toast('最多只可設 6 粒，請先刪除舊項目');
+        return;
+      }
+      saveQuickMlPresets(list.concat(n));
+      if (toast) toast('✅ 已新增 ' + n + ' ml（快記＋補錄同步）');
+    };
+
+    const editorBox = el('div', { class: 'qml-editor' }, [
+      el('div', { class: 'qml-edit-chips' }, presets.map((ml) => el('button', {
+        type: 'button',
+        class: 'qml-del-chip',
+        'aria-label': '移除 ' + ml + ' ml',
+        text: ml + ' ×',
+        onClick: () => {
+          const list = getQuickMlPresets();
+          if (list.length <= 1) {
+            if (toast) toast('最少要保留 1 粒快捷奶量');
+            return;
+          }
+          saveQuickMlPresets(list.filter((x) => x !== ml));
+        }
+      }))),
+      el('div', { class: 'qml-add-row' }, [
+        addInput,
+        el('button', { type: 'button', class: 'btn-mini btn-accent', text: '+ 新增', onClick: doAdd }),
+        el('button', {
+          type: 'button',
+          class: 'btn-mini',
+          text: '還原',
+          onClick: () => {
+            resetQuickMlPresets();
+            if (toast) toast('已還原預設 30 / 60 / 90 / 120 / 180 / 240');
+          }
+        })
+      ])
+    ]);
+    wrap.appendChild(editorBox);
+  }
+
+  const onSync = () => {
+    if (!wrap.isConnected) {
+      window.removeEventListener(QUICK_ML_EVENT, onSync);
+      return;
+    }
+    draw();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(QUICK_ML_EVENT, onSync);
+  }
+
+  draw();
+  wrap.syncPressed = syncPressed;
+  return wrap;
 }
 
 /* ==========================================================================

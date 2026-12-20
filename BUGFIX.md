@@ -167,3 +167,13 @@
 
 * **真正成因**：`modules/mod-timeline.js` 嘅 `formatShortDateWithWeekday()` 誤將 `parseLocalDateKey()` 回傳嘅 `Date` 物件當成 `{ y, m, d }` 讀取。
 * **修復方法**：直接讀取 `d.getMonth() + 1`、`d.getDate()` 與 `d.getDay()`，回復正常顯示（例：`12/20 (週日)`）。
+
+## 28. 圖表「每日換片（濕片／大便）」卡片喺寬芒變成其他卡片 2 倍闊（v1.5.5 已修復，2026-12-21）
+
+* **真正成因**：`charts-growth.css` 設有寬芒規則 `.charts-stack > .chart-card:last-child:nth-child(odd) { grid-column: 1 / -1 }`；圖表原本共 5 張卡（單數），導致最後嘅換片卡橫跨兩欄。
+* **修復方法（`modules/mod-charts.js`）**：將圖表拆成 3 個細分頁，令 `🍼 奶與換片` 與 `💤 睡眠與體溫` 各佔 **2 張卡（雙數）**，所有卡片大細回復一致。
+
+## 29. 補錄彈窗撳「★ 設為預設」奶量掣後文字未即時更新（v1.5.5 已修復，2026-12-21）
+
+* **真正成因**：原本撳完觸發整組 `renderEditDynamicFields()` 重繪，容易令用戶以為未生效或影響輸入焦點。
+* **修復方法（`core/shell-modal-edit.js`）**：改為直接原地更新掣面文字為 `★ 已設預設（X ml）`，並保留原本輸入內容。

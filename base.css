@@ -437,6 +437,42 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .modal-gallery-card { max-width: 740px }
   .toast { bottom: 84px }
 }
+.chart-sub-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap }
+.chart-milk-toggle { display: flex; gap: 4px }
+.chart-milk-toggle .rt-filter-btn { min-height: 26px; padding: 2px 9px; font-size: 0.72rem }
+.dot-mixed { background: var(--warn) }
+.hist-search-row { display: flex; align-items: center; gap: 6px }
+.hist-search-input { min-height: 36px; padding: 4px 10px; font-size: 0.85rem; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface); color: var(--text) }
+.day-diaper-count { font-size: 0.74rem; font-weight: 800; color: var(--diaper) }
+#modal-edit .quick-ml-grid { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px }
+#modal-edit .ml-chip { min-height: 32px; padding: 2px 0; font-size: 15px; font-weight: 800; border-width: 1.5px }
+.qml-wrap { display: flex; flex-direction: column; gap: 4px }
+.qml-meta-bar { display: flex; justify-content: flex-end }
+.qml-gear-btn { border: 0; background: transparent; padding: 2px 4px; font-size: 0.72rem; font-weight: 700; color: var(--text-muted) }
+.qml-editor { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: var(--radius-sm); border: 1.5px dashed var(--border); background: var(--surface-alt) }
+.qml-edit-chips { display: flex; flex-wrap: wrap; gap: 5px }
+.qml-del-chip { min-height: 28px; padding: 2px 9px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 800 }
+.qml-add-row { display: flex; align-items: center; gap: 5px }
+.qml-add-input { flex: 1; min-height: 32px; padding: 2px 8px; font-size: 0.82rem }
+.appt-popup-backdrop { z-index: 120 }
+.appt-popup-card { max-width: 400px; border: 2px solid var(--more) }
+.appt-popup-body { display: flex; flex-direction: column; gap: 10px }
+.appt-popup-list { display: flex; flex-direction: column; gap: 6px }
+.appt-popup-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 4px }
+.appt-reminder-banner { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--more); background: var(--more-soft); color: var(--text); text-align: left; box-shadow: var(--shadow-sm) }
+.appt-reminder-text { flex: 1; min-width: 0; font-size: 0.8rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.appt-reminder-arrow { flex-shrink: 0; font-size: 1rem; font-weight: 800; color: var(--text-muted) }
+.appt-badge { flex-shrink: 0; font-size: 0.7rem; font-weight: 900; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--more); color: var(--on-accent); line-height: 1.2 }
+.appt-badge.is-soon { background: var(--warn); color: var(--on-accent) }
+.appt-badge.is-today { background: var(--danger); color: var(--on-accent) }
+.appt-mode-toggle { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
+.appt-mode-btn { min-height: var(--tap-size-sm); border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.84rem; font-weight: 800 }
+.appt-mode-btn[aria-pressed="true"] { border-color: var(--more); background: var(--more-soft); color: var(--more) }
+.appt-datetime-grid { margin-top: 2px }
+.appt-upcoming-list { margin-top: 10px; padding-top: 8px; border-top: 1.5px dashed var(--border); display: flex; flex-direction: column; gap: 6px }
+.appt-upcoming-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface-alt) }
+.appt-upcoming-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 0.78rem; line-height: 1.2 }
+.appt-upcoming-summary { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 @container (min-width: 520px) {
   .quick-ml-grid { grid-template-columns: repeat(6,minmax(0,1fr)) }
   .poop-color-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
