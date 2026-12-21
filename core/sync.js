@@ -432,12 +432,12 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         }
 
         const stateChanged =
-          JSON.stringify(finalTimers) !== JSON.stringify(localTimers) ||
-          JSON.stringify(mergedCustom) !== JSON.stringify(localCustom) ||
-          JSON.stringify(mergedHandover) !== JSON.stringify(localHandover) ||
-          JSON.stringify(mergedBabyProfile) !== JSON.stringify(localBabyProfile) ||
-          JSON.stringify(mergedBagChecklist) !== JSON.stringify(localBagChecklist) ||
-          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(localDiaperTracker);
+          JSON.stringify(finalTimers) !== JSON.stringify(latestLocal.timers) ||
+          JSON.stringify(mergedCustom) !== JSON.stringify(latestLocal.customTypes) ||
+          JSON.stringify(mergedHandover) !== JSON.stringify(latestLocal.handover) ||
+          JSON.stringify(mergedBabyProfile) !== JSON.stringify(latestLocal.babyProfile) ||
+          JSON.stringify(mergedBagChecklist) !== JSON.stringify(latestLocal.bagChecklist) ||
+          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(latestLocal.diaperTracker);
 
         const recordsChanged = !serverUnchanged || purgedChangedLocal || mergedRecs.added > 0 || mergedRecs.updated > 0;
         const anythingChanged = recordsChanged || growthSynced || stateChanged || reconciled.clearedKinds.length > 0;
