@@ -874,7 +874,7 @@ export function createEditRecordModal({
     }
   }
 
-  function openEditModal({ record = null, defaultCategory = 'feed', defaultDateKey = '' } = {}) {
+  function openEditModal({ record = null, defaultCategory = 'feed', defaultSubType = '', defaultDateKey = '' } = {}) {
     if (!ui.modalEdit) return;
     const isEdit = Boolean(record && record.id);
     const cat = isEdit ? record.category : defaultCategory;
@@ -891,7 +891,7 @@ export function createEditRecordModal({
     editState.diaperType = isEdit && record.diaperType ? record.diaperType : 'wet';
     editState.urineColor = isEdit && record.urineColor ? record.urineColor : 'pale_yellow';
     editState.poopColor = isEdit && record.poopColor ? record.poopColor : 'yellow';
-    editState.moreSubType = isEdit && record.subType ? record.subType : 'care';
+    editState.moreSubType = isEdit && record.subType ? record.subType : (defaultSubType || 'care');
     editState.timeAnchor = 'end';
     editState.feedEndTouched = Boolean(isEdit);
     editState.feedStartDateKey = (isEdit && record.startTime) ? Utils.toLocalDateKey(record.startTime) : useDate;
