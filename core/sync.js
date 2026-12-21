@@ -21,9 +21,11 @@ import {
   getActiveRecords
 } from './utils.js';
 
-const POLL_MS_ACTIVE_TIMER = 8000;
-const POLL_MS_IDLE = 15000;
-const DEFAULT_FETCH_TIMEOUT_MS = 15000;
+const POLL_MS_ACTIVE_TIMER = 15000;
+const POLL_MS_IDLE = 45000;
+const DEFAULT_FETCH_TIMEOUT_MS = 25000;
+const ERROR_BADGE_THRESHOLD = 2;
+const MAX_BACKOFF_MS = 180000;
 
 function computeMaxUpdatedAt(records) {
   const list = Array.isArray(records) ? records : [];
@@ -87,6 +89,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   let pollTimerId = null;
   let debounceTimer = null;
   let lastError = '';
+  let consecutiveErrors = 0;
   let lastSuccessfulPullAt = 0;
   let autoSyncStarted = false;
   let knownServerRecordCount = -1;
@@ -139,7 +142,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       emitStatus('pending', (cachedConfig.dirty || cachedConfig.growthDirty) ? '離線待傳' : '離線');
       return;
     }
-    if (lastError) {
+    if (lastError && consecutiveErrors >= ERROR_BADGE_THRESHOLD) {
       emitStatus('error', '同步異常');
       return;
     }
@@ -151,6 +154,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   }
 
   function getCurrentPollIntervalMs() {
+    let base = POLL_MS_IDLE;
     try {
       const snap = getState();
       const t = snap && snap.timers ? snap.timers : null;
@@ -160,10 +164,14 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           (t.sleep && t.sleep.status !== 'idle')
         )
       );
-      return anyActive ? POLL_MS_ACTIVE_TIMER : POLL_MS_IDLE;
+      base = anyActive ? POLL_MS_ACTIVE_TIMER : POLL_MS_IDLE;
     } catch (_) {
-      return POLL_MS_IDLE;
+      base = POLL_MS_IDLE;
     }
+    if (consecutiveErrors > 0) {
+      return Math.min(MAX_BACKOFF_MS, base * Math.min(4, Math.pow(2, consecutiveErrors - 1)));
+    }
+    return base;
   }
 
   function scheduleNextPoll() {
@@ -231,6 +239,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     if (!isConfigured(cachedConfig)) return;
     if (opts.growth) cachedConfig.growthDirty = true;
     else cachedConfig.dirty = true;
+    consecutiveErrors = 0;
     await db.saveSyncConfig(cachedConfig);
     refreshBadge();
 
@@ -443,11 +452,19 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
 
         syncing = false;
         lastError = '';
+        consecutiveErrors = 0;
         refreshBadge();
         scheduleNextPoll();
         return { ok: true, added: mergedRecs.added, updated: mergedRecs.updated };
       } catch (err) {
         syncing = false;
+        const hiddenSilentAbort = opts.silent && typeof document !== 'undefined' && document.hidden;
+        if (hiddenSilentAbort) {
+          refreshBadge();
+          scheduleNextPoll();
+          return { ok: false, reason: 'background_aborted', error: '' };
+        }
+        consecutiveErrors += 1;
         lastError = err && err.message ? err.message : '網路或權限錯誤';
         refreshBadge();
         scheduleNextPoll();
@@ -782,6 +799,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     autoSyncStarted = true;
 
     window.addEventListener('online', () => {
+      consecutiveErrors = 0;
       refreshBadge();
       if (isConfigured(cachedConfig)) {
         syncNow({ silent: true, includeGrowth: true });
@@ -794,6 +812,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && isConfigured(cachedConfig)) {
+        consecutiveErrors = 0;
         syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
         scheduleNextPoll();
       }
@@ -814,6 +833,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     saveConfig: async (nextCfg) => {
       cachedConfig = await db.saveSyncConfig(nextCfg);
       lastError = '';
+      consecutiveErrors = 0;
       resetKnownServerDigest();
       refreshBadge();
       scheduleNextPoll();
@@ -830,6 +850,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         growthDirty: false
       });
       lastError = '';
+      consecutiveErrors = 0;
       resetKnownServerDigest();
       if (pollTimerId) {
         window.clearTimeout(pollTimerId);

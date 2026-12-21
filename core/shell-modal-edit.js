@@ -500,9 +500,11 @@ export function createEditRecordModal({
       if (category === 'more' && editState.moreSubType === 'note_entry') {
         ui.editNoteLabel.textContent = '筆記內容（最多 500 字）';
         ui.editNote.maxLength = 500;
+        ui.editNote.rows = 7;
       } else {
         ui.editNoteLabel.textContent = '備註（最多 120 字）';
         ui.editNote.maxLength = 120;
+        ui.editNote.rows = 2;
       }
     }
     if (ui.editNoteTagsHost) {

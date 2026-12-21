@@ -86,6 +86,7 @@ function renderOptionBExpand(tl, isToday) {
   ]);
 
   const rowsWrap = el('div', { class: 'tl-rows-wrap' });
+  let renderedCount = 0;
 
   for (let h = 0; h < 24; h += 1) {
     const b = buckets[h];
@@ -94,11 +95,12 @@ function renderOptionBExpand(tl, isToday) {
       : b.events.filter((ev) => ev && ev.record && ev.record.category === detailFilter);
     const showSleepBands = detailFilter === 'all' || detailFilter === 'sleep';
     const hasSleep = showSleepBands && b.sleepBands.length > 0;
+    if (hourEvents.length === 0 && !hasSleep) continue;
     const isNightSleep = hasSleep && b.sleepBands.some((s) => s.sleepKind === 'night');
     const isNowRow = isToday && h === nowHour;
 
     const rowClasses = ['tl-hour-row'];
-    if (h === 0) rowClasses.push('is-first-hour');
+    if (renderedCount === 0) rowClasses.push('is-first-hour');
     else if (h % 3 === 0) rowClasses.push('is-major-hour');
 
     const leftClasses = ['tl-hour-left'];
@@ -157,6 +159,11 @@ function renderOptionBExpand(tl, isToday) {
     }
 
     rowsWrap.appendChild(el('div', { class: rowClasses.join(' ') }, [leftCell, rightCell]));
+    renderedCount += 1;
+  }
+
+  if (renderedCount === 0) {
+    rowsWrap.appendChild(el('div', { class: 'empty-state', text: '呢一日暫無符合條件嘅記錄。' }));
   }
 
   gridCard.appendChild(rowsWrap);

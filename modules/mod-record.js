@@ -46,6 +46,7 @@ const local = {
   sleepNoteText: '',
   diaperNoteText: '',
   healthInputs: { temp: '', weight: '', height: '', head: '', note: '' },
+  moreDrafts: {},
   isCheckingSave: false,
   submitGuard: null
 };
@@ -668,7 +669,77 @@ function renderSleepPanel() {
   ]);
 }
 
+const APPT_DISMISS_STORAGE_KEY = 'bb_appt_dismissed_v1';
 const dismissedApptPopups = new Set();
+
+function makeApptDismissKey(item, todayKey) {
+  return item.record.id + '_' + item.record.timestamp + '_' + todayKey;
+}
+
+function pruneOldDismissedKeys(keys, todayKey) {
+  const out = [];
+  const dateRe = /_(\d{4}-\d{2}-\d{2})$/;
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = String(keys[i] || '');
+    if (!k) continue;
+    const m = dateRe.exec(k);
+    if (m && m[1] < todayKey) continue;
+    out.push(k);
+  }
+  return out;
+}
+
+function loadDismissedApptKeys(todayKey) {
+  const merged = new Set(dismissedApptPopups);
+  try {
+    const raw = window.localStorage.getItem(APPT_DISMISS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const valid = pruneOldDismissedKeys(parsed, todayKey);
+        valid.forEach((k) => {
+          merged.add(k);
+          dismissedApptPopups.add(k);
+        });
+        if (valid.length !== parsed.length) {
+          window.localStorage.setItem(APPT_DISMISS_STORAGE_KEY, JSON.stringify(valid));
+        }
+      }
+    }
+  } catch (_) {}
+  return merged;
+}
+
+function saveDismissedApptKey(key, todayKey) {
+  dismissedApptPopups.add(key);
+  try {
+    const valid = pruneOldDismissedKeys(Array.from(dismissedApptPopups), todayKey);
+    window.localStorage.setItem(APPT_DISMISS_STORAGE_KEY, JSON.stringify(valid));
+  } catch (_) {}
+}
+
+function isUserTypingInRecordPanel() {
+  if (!rootEl) return false;
+  const active = document.activeElement;
+  if (!active || !rootEl.contains(active)) return false;
+  if (active.isContentEditable) return true;
+  const tag = active.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA';
+}
+
+function refreshPassiveStatusUI() {
+  if (!rootEl || !ctx) return;
+  const { records, timers } = ctx.getState();
+  const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
+  const previewEl = rootEl.querySelector('#last-preview-text');
+  if (previewEl) {
+    const latest = dash.latestRecord;
+    previewEl.textContent = latest
+      ? '最新：' + ctx.utils.formatTimeHM(latest.timestamp) + ' · ' + ctx.utils.formatRecordShortSummary(latest)
+      : '未有記錄・按此查看過往清單';
+  }
+  updateLiveTimersUI(Date.now());
+}
 
 function renderApptReminderModal(upcomingAppts) {
   const backdrop = el('div', {
@@ -680,7 +751,7 @@ function renderApptReminderModal(upcomingAppts) {
 
   const markDismissed = () => {
     const todayKey = ctx.utils.toLocalDateKey(Date.now());
-    upcomingAppts.forEach((item) => dismissedApptPopups.add(item.record.id + '_' + todayKey));
+    upcomingAppts.forEach((item) => saveDismissedApptKey(makeApptDismissKey(item, todayKey), todayKey));
     if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
   };
 
@@ -736,8 +807,9 @@ function render() {
   const panel = el('section', { class: 'tab-panel' });
 
   const todayKey = ctx.utils.toLocalDateKey(Date.now());
+  const dismissedKeys = loadDismissedApptKeys(todayKey);
   const upcomingAppts = ctx.utils.getUpcomingDoctorAppointments(records, Date.now(), 3)
-    .filter((item) => !dismissedApptPopups.has(item.record.id + '_' + todayKey));
+    .filter((item) => !dismissedKeys.has(makeApptDismissKey(item, todayKey)));
 
   const modes = [
     ['feed', '食奶'],
@@ -811,8 +883,13 @@ export default {
   unmount() {
     rootEl = null;
   },
-  onDataChange() {
-    if (!local.isCheckingSave) render();
+  onDataChange(source) {
+    if (local.isCheckingSave) return;
+    if (source === 'sync_merged' && (isUserTypingInRecordPanel() || (local.mode === 'more' && local.activeMoreId))) {
+      refreshPassiveStatusUI();
+      return;
+    }
+    render();
   },
   onTick(nowMs) {
     updateLiveTimersUI(nowMs);

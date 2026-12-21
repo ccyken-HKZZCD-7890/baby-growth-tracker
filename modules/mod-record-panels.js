@@ -3,7 +3,54 @@
    由 modules/mod-record.js 拆出：換片、體溫生長、更多記錄面板（延後載入加速首屏）
    ========================================================================== */
 
+const MORE_DRAFT_STORAGE_KEY = 'bb_more_drafts_v1';
+
 export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
+  function readAllMoreDrafts() {
+    if (!local.moreDrafts || typeof local.moreDrafts !== 'object') {
+      local.moreDrafts = {};
+    }
+    try {
+      const raw = window.localStorage.getItem(MORE_DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          local.moreDrafts = { ...parsed, ...local.moreDrafts };
+        }
+      }
+    } catch (_) {}
+    return local.moreDrafts;
+  }
+
+  function loadMoreDraft(subId) {
+    const all = readAllMoreDrafts();
+    const d = all[subId];
+    return d && typeof d === 'object'
+      ? {
+          detail: typeof d.detail === 'string' ? d.detail : '',
+          note: typeof d.note === 'string' ? d.note : '',
+          leftMl: typeof d.leftMl === 'string' ? d.leftMl : '',
+          rightMl: typeof d.rightMl === 'string' ? d.rightMl : ''
+        }
+      : { detail: '', note: '', leftMl: '', rightMl: '' };
+  }
+
+  function saveMoreDraft(subId, patch) {
+    const all = readAllMoreDrafts();
+    const cur = loadMoreDraft(subId);
+    all[subId] = { ...cur, ...patch };
+    try {
+      window.localStorage.setItem(MORE_DRAFT_STORAGE_KEY, JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function clearMoreDraft(subId) {
+    const all = readAllMoreDrafts();
+    delete all[subId];
+    try {
+      window.localStorage.setItem(MORE_DRAFT_STORAGE_KEY, JSON.stringify(all));
+    } catch (_) {}
+  }
   function renderDiaperPanel() {
     const ctx = getCtx();
     const errEl = el('p', { class: 'field-error', role: 'alert', hidden: true });
@@ -398,10 +445,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
     let entryCard = null;
     if (selectedItem) {
       const errEl = el('p', { class: 'field-error', role: 'alert', hidden: true });
-      let detailVal = '';
-      let leftMlVal = '';
-      let rightMlVal = '';
-      let noteVal = '';
+      const draft = loadMoreDraft(selectedItem.id);
+      let detailVal = draft.detail;
+      let leftMlVal = draft.leftMl;
+      let rightMlVal = draft.rightMl;
+      let noteVal = draft.note;
       const selectedCareTags = new Set();
 
       const dynamicBox = el('div', { class: 'more-dynamic-fields' });
@@ -434,7 +482,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               type: 'text',
               inputmode: 'numeric',
               placeholder: '0',
-              onInput: (e) => { leftMlVal = e.target.value; }
+              value: leftMlVal,
+              onInput: (e) => {
+                leftMlVal = e.target.value;
+                saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
+              }
             })
           ]),
           el('div', { class: 'form-field' }, [
@@ -444,12 +496,16 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               type: 'text',
               inputmode: 'numeric',
               placeholder: '0',
-              onInput: (e) => { rightMlVal = e.target.value; }
+              value: rightMlVal,
+              onInput: (e) => {
+                rightMlVal = e.target.value;
+                saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
+              }
             })
           ])
         ]));
       } else if (selectedItem.id === 'note_entry') {
-        const counter = el('span', { class: 'note-counter', text: '0/500' });
+        const counter = el('span', { class: 'note-counter', text: noteVal.length + '/500' });
         dynamicBox.appendChild(el('div', { class: 'form-field' }, [
           el('div', { class: 'amount-header' }, [
             el('label', { for: 'more-long-note', text: '詳細育兒筆記（最多 500 字）' }),
@@ -460,9 +516,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             rows: '4',
             maxlength: '500',
             placeholder: '記低 BB 今日趣事、飲食習慣或覆診要問醫生嘅問題…',
+            value: noteVal,
             onInput: (e) => {
               noteVal = e.target.value;
               counter.textContent = noteVal.length + '/500';
+              saveMoreDraft(selectedItem.id, { note: noteVal });
             }
           })
         ]));
@@ -485,7 +543,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             maxlength: '80',
             autocomplete: 'off',
             placeholder: '例：母嬰健康院覆診／兒科診所',
-            onInput: (e) => { detailVal = e.target.value; }
+            value: detailVal,
+            onInput: (e) => {
+              detailVal = e.target.value;
+              saveMoreDraft(selectedItem.id, { detail: detailVal });
+            }
           })
         ]));
 
@@ -523,7 +585,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             maxlength: '80',
             autocomplete: 'off',
             placeholder: placeholders[selectedItem.id] || '輸入補充資料（選填）',
-            onInput: (e) => { detailVal = e.target.value; }
+            value: detailVal,
+            onInput: (e) => {
+              detailVal = e.target.value;
+              saveMoreDraft(selectedItem.id, { detail: detailVal });
+            }
           })
         ]));
       }
@@ -538,13 +604,18 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               maxlength: '120',
               autocomplete: 'off',
               placeholder: '輸入補充備註（選填）',
-              onInput: (e) => { noteVal = e.target.value; }
+              value: noteVal,
+              onInput: (e) => {
+                noteVal = e.target.value;
+                saveMoreDraft(selectedItem.id, { note: noteVal });
+              }
             }),
             ctx.utils.createQuickNoteTagsWidget({
               category: 'more:' + selectedItem.id,
               getValue: () => noteVal,
               setValue: (v) => {
                 noteVal = v;
+                saveMoreDraft(selectedItem.id, { note: noteVal });
                 const inp = document.getElementById('input-more-note');
                 if (inp) inp.value = v;
               },
@@ -660,6 +731,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               }
 
               await ctx.saveRecord(rec, successMsg);
+              clearMoreDraft(selectedItem.id);
               if (isDoctorItem) {
                 local.doctorApptDate = '';
                 local.doctorApptTime = '';

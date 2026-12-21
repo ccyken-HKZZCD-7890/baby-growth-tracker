@@ -559,6 +559,7 @@ export function getUpcomingDoctorAppointments(allRecords, nowMs, withinDays) {
   for (let i = 0; i < active.length; i += 1) {
     const r = active[i];
     if (!r || r.category !== 'more' || r.subType !== 'doctor') continue;
+    if (!Number.isFinite(r.timestamp) || r.timestamp <= now) continue;
     const dateKey = toLocalDateKey(r.timestamp);
     const apptDate = parseLocalDateKey(dateKey);
     if (!apptDate) continue;
