@@ -39,7 +39,9 @@ function syncFromAppState() {
 }
 
 async function persistBagState(toastMsg) {
+  const curBag = ctx.utils.normalizeBagChecklist(ctx.getState().bagChecklist);
   await ctx.updateBagChecklist({
+    ...curBag,
     activeScenario: local.activeScenario,
     lists: local.lists
   }, toastMsg);

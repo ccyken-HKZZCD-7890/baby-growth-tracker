@@ -20,6 +20,12 @@ let docSubEl = null;
 let docArrowEl = null;
 let docDetailEl = null;
 let doctorExpanded = false;
+let todoCardEl = null;
+let todoSubEl = null;
+let todoArrowEl = null;
+let todoDetailEl = null;
+let todoExpanded = false;
+let todoDraftTitle = '';
 
 function formatWnCardStatus(wn) {
   if (wn && wn.isPlaying) {
@@ -191,6 +197,182 @@ function updateDoctorCardLive() {
   if (doctorExpanded) renderDoctorDetailBody(snap);
 }
 
+function getNewbornTodos() {
+  if (!ctx) return [];
+  return ctx.utils.normalizeBagChecklist(ctx.getState().bagChecklist).newbornTodos;
+}
+
+async function saveNewbornTodos(nextTodos, toastMsg) {
+  if (!ctx) return;
+  const curBag = ctx.utils.normalizeBagChecklist(ctx.getState().bagChecklist);
+  await ctx.updateBagChecklist({
+    ...curBag,
+    newbornTodos: nextTodos,
+    newbornTodosInitialized: true
+  }, toastMsg);
+  updateTodoCardLive();
+}
+
+function formatTodoHubStatus(items) {
+  const total = items.length;
+  const done = items.filter((x) => x.checked).length;
+  const left = total - done;
+  if (total === 0) return '暫無待辦項目 · 撳此新增辦證或育兒待辦';
+  if (left === 0) return '🎉 全部 ' + total + ' 項已辦妥！';
+  return '已完成 ' + done + ' / ' + total + ' 項 · 仲有 ' + left + ' 項未辦';
+}
+
+function renderTodoDetailBody(items) {
+  if (!todoDetailEl || !ctx) return;
+  const { el, clearEl, sanitizeText, generateId } = ctx.utils;
+  clearEl(todoDetailEl);
+
+  const total = items.length;
+  const done = items.filter((x) => x.checked).length;
+  const allDone = total > 0 && done === total;
+
+  todoDetailEl.appendChild(el('div', { class: 'amount-header' }, [
+    el('strong', { class: 'field-label', text: '✅ 新生兒辦證／待辦清單' }),
+    el('div', { class: 'day-header-right' }, [
+      el('span', {
+        class: 'chart-badge ' + (allDone ? 'badge-diaper' : 'badge-milk'),
+        text: '已完成 ' + done + '/' + total
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn-mini',
+        text: '收起',
+        onClick: () => {
+          todoExpanded = false;
+          updateTodoCardLive();
+        }
+      })
+    ])
+  ]));
+
+  const listWrap = el('div', { class: 'growth-section-list' });
+  if (items.length === 0) {
+    listWrap.appendChild(el('div', { class: 'empty-state', text: '暫無待辦項目，可於下方新增或按「↺ 還原預設清單」。' }));
+  } else {
+    items.forEach((item) => {
+      const toggleItem = async () => {
+        const next = items.map((x) => (x.id === item.id ? { ...x, checked: !x.checked } : x));
+        await saveNewbornTodos(next);
+      };
+
+      listWrap.appendChild(el('div', { class: 'growth-item-row' + (item.checked ? ' is-done' : '') }, [
+        el('div', {
+          class: 'growth-item-left bag-item-clickable',
+          onClick: toggleItem
+        }, [
+          el('button', {
+            type: 'button',
+            class: 'growth-check-btn',
+            'aria-label': (item.checked ? '取消已完成：' : '標記已完成：') + item.title,
+            text: item.checked ? '✓' : '',
+            onClick: (e) => {
+              e.stopPropagation();
+              toggleItem();
+            }
+          }),
+          el('div', { class: 'growth-item-info' }, [
+            el('span', {
+              class: 'growth-item-title' + (item.checked ? ' is-checked-title' : ''),
+              text: item.title
+            }),
+            item.note ? el('span', { class: 'growth-item-sub', text: item.note }) : null
+          ])
+        ]),
+        el('div', { class: 'growth-item-actions' }, [
+          el('button', {
+            type: 'button',
+            class: 'btn-row-action btn-row-delete',
+            'aria-label': '移除待辦：' + item.title,
+            text: '移除',
+            onClick: async () => {
+              const next = items.filter((x) => x.id !== item.id);
+              await saveNewbornTodos(next, '已移除「' + item.title + '」');
+            }
+          })
+        ])
+      ]));
+    });
+  }
+  todoDetailEl.appendChild(listWrap);
+
+  const addInput = el('input', {
+    id: 'more-todo-add-input',
+    type: 'text',
+    maxlength: '48',
+    autocomplete: 'off',
+    placeholder: '新增待辦（例：申請公司陪產假、預約出世紙）',
+    value: todoDraftTitle,
+    onInput: (e) => { todoDraftTitle = e.target.value; }
+  });
+
+  todoDetailEl.appendChild(el('form', {
+    class: 'hist-search-row',
+    onSubmit: async (e) => {
+      e.preventDefault();
+      const title = sanitizeText(todoDraftTitle, 48);
+      if (!title) {
+        ctx.toast('請先輸入待辦內容');
+        addInput.focus();
+        return;
+      }
+      const next = items.concat([{
+        id: generateId('nb'),
+        title,
+        note: '',
+        checked: false,
+        isCustom: true
+      }]);
+      todoDraftTitle = '';
+      await saveNewbornTodos(next, '已新增待辦「' + title + '」');
+    }
+  }, [
+    addInput,
+    el('button', {
+      type: 'submit',
+      class: 'btn-mini btn-accent',
+      text: '＋ 新增'
+    })
+  ]));
+
+  todoDetailEl.appendChild(el('div', { class: 'history-summary-row' }, [
+    el('span', { class: 'helper-text', text: '同家人自動同步，同媽媽袋清單分開保存。' }),
+    el('button', {
+      type: 'button',
+      class: 'btn-mini',
+      text: '↺ 還原預設清單',
+      onClick: async () => {
+        const yes = await ctx.openConfirmModal({
+          title: '確定還原預設新生兒待辦清單？',
+          desc: '會還原為預設 7 項香港新手爸媽辦證清單，並清除現有打剔狀態。',
+          okText: '還原預設',
+          cancelText: '取消'
+        });
+        if (yes) {
+          todoDraftTitle = '';
+          await saveNewbornTodos(ctx.utils.buildDefaultNewbornTodos(), '已還原預設待辦清單');
+        }
+      }
+    })
+  ]));
+}
+
+function updateTodoCardLive() {
+  if (!todoCardEl || !todoSubEl || !todoArrowEl || !todoDetailEl) return;
+  const items = getNewbornTodos();
+  todoCardEl.className = 'hub-card' + (todoExpanded ? ' is-active' : '');
+  todoSubEl.textContent = formatTodoHubStatus(items);
+  todoArrowEl.textContent = todoExpanded ? '▾' : '›';
+  todoDetailEl.hidden = !todoExpanded;
+  if (todoExpanded && (!document.activeElement || document.activeElement.id !== 'more-todo-add-input')) {
+    renderTodoDetailBody(items);
+  }
+}
+
 function render() {
   if (!rootEl || !ctx) return;
   const { el, clearEl } = ctx.utils;
@@ -255,6 +437,28 @@ function render() {
   ]);
   docDetailEl = el('div', { class: 'card-block', hidden: !doctorExpanded });
 
+  todoSubEl = el('small', { text: '' });
+  todoArrowEl = el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: todoExpanded ? '▾' : '›' });
+  todoCardEl = el('button', {
+    type: 'button',
+    class: 'hub-card',
+    'aria-label': '展開或收起新生兒待辦清單',
+    onClick: () => {
+      todoExpanded = !todoExpanded;
+      updateTodoCardLive();
+    }
+  }, [
+    el('div', { class: 'hub-card-left' }, [
+      el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '✅' }),
+      el('div', { class: 'hub-card-text' }, [
+        el('strong', { text: '新生兒待辦清單' }),
+        todoSubEl
+      ])
+    ]),
+    todoArrowEl
+  ]);
+  todoDetailEl = el('div', { class: 'card-block', hidden: !todoExpanded });
+
   const panel = el('section', { class: 'tab-panel' }, [
     el('div', { class: 'card-block' }, [
       el('div', { class: 'amount-header' }, [
@@ -263,6 +467,7 @@ function render() {
       ]),
       el('div', { class: 'hub-grid' }, [
         docCardEl,
+        todoCardEl,
         dpCardEl,
         wnCardEl,
 
@@ -285,6 +490,7 @@ function render() {
     ]),
 
     docDetailEl,
+    todoDetailEl,
 
     el('div', { class: 'more-reserved-card' }, [
       el('div', { class: 'more-reserved-icon', 'aria-hidden': 'true', text: '✨' }),
@@ -298,6 +504,7 @@ function render() {
 
   rootEl.appendChild(panel);
   updateDoctorCardLive();
+  updateTodoCardLive();
 }
 
 export default {
@@ -326,10 +533,15 @@ export default {
     docSubEl = null;
     docArrowEl = null;
     docDetailEl = null;
+    todoCardEl = null;
+    todoSubEl = null;
+    todoArrowEl = null;
+    todoDetailEl = null;
     rootEl = null;
   },
   onDataChange() {
     updateDiaperCardLive();
     updateDoctorCardLive();
+    updateTodoCardLive();
   }
 };

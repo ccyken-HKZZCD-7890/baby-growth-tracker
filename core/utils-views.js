@@ -19,6 +19,7 @@ import {
   POOP_COLORS,
   BAG_SCENARIOS,
   BAG_DEFAULT_ITEMS,
+  NEWBORN_TODO_DEFAULT_ITEMS,
   DEFAULT_QUICK_NOTE_TAGS,
   WHO_GROWTH_MONTHS,
   WHO_GROWTH_STANDARDS
@@ -967,6 +968,16 @@ export function buildDefaultBagListFor(scenarioId) {
   }));
 }
 
+export function buildDefaultNewbornTodos() {
+  return NEWBORN_TODO_DEFAULT_ITEMS.map((it) => ({
+    id: it.id,
+    title: it.title,
+    note: it.note || '',
+    checked: false,
+    isCustom: false
+  }));
+}
+
 export function normalizeBagChecklist(raw) {
   const validScenarioIds = BAG_SCENARIOS.map((s) => s.id);
   const hasSavedObj = Boolean(raw && typeof raw === 'object');
@@ -994,7 +1005,23 @@ export function normalizeBagChecklist(raw) {
     }
   });
 
-  return { activeScenario, lists, updatedAt };
+  const newbornTodosInitialized = Boolean(hasSavedObj && (raw.newbornTodosInitialized || Array.isArray(raw.newbornTodos)));
+  let newbornTodos = [];
+  if (Array.isArray(raw && raw.newbornTodos) && (raw.newbornTodos.length > 0 || newbornTodosInitialized)) {
+    newbornTodos = raw.newbornTodos
+      .filter((it) => it && typeof it.title === 'string' && it.title.trim())
+      .map((it) => ({
+        id: typeof it.id === 'string' && it.id ? it.id.slice(0, LIMITS.maxIdLen) : generateId('nb'),
+        title: sanitizeText(it.title, 48),
+        note: sanitizeText(it.note || '', 60),
+        checked: Boolean(it.checked),
+        isCustom: Boolean(it.isCustom)
+      }));
+  } else {
+    newbornTodos = buildDefaultNewbornTodos();
+  }
+
+  return { activeScenario, lists, newbornTodos, newbornTodosInitialized, updatedAt };
 }
 
 export function mergeBagChecklist(localBag, remoteBag) {

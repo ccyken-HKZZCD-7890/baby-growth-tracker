@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.5';
-export const CORE_BUILD = 'v1.5.5';
+export const APP_VERSION = 'v1.5.6';
+export const CORE_BUILD = 'v1.5.6';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const DEFAULT_HOT_DAYS = 60;
@@ -170,6 +170,16 @@ export const BAG_DEFAULT_ITEMS = Object.freeze({
     { id: 'ov_10', title: 'BB 車雨罩／蚊怕水／薄被', note: '應對戶外天氣變化' }
   ]
 });
+
+export const NEWBORN_TODO_DEFAULT_ITEMS = Object.freeze([
+  { id: 'nb_1', title: '辦理出生登記及領取出世紙', note: 'BB 出世後 42 日內辦理（免費），可網上預約' },
+  { id: 'nb_2', title: '申請 $20,000 新生嬰兒獎勵金', note: '須於出世後 6 個月內連同出生登記／網上提交' },
+  { id: 'nb_3', title: '登記母嬰健康院預約系統', note: '帶出世紙、父母身份證及出院紙／針卡' },
+  { id: 'nb_4', title: '幫 BB 影證件相', note: '申請回港證、護照或身份證備用' },
+  { id: 'nb_5', title: '申請兒童身份證／特區護照／回港證', note: '視乎外遊或北上需要辦理' },
+  { id: 'nb_6', title: '處理醫療保險／公司福利／報稅免稅額', note: '幫 BB 加保、申請子女免稅額及陪產假' },
+  { id: 'nb_7', title: '問屯門會計部找出院數', note: '' }
+]);
 
 export const HANDOVER_PRESETS = Object.freeze([
   '已食維他命D',
