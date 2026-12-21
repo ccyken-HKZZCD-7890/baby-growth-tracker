@@ -359,9 +359,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .rt-day-pills { display: flex; flex-wrap: wrap; gap: 4px }
 .rt-pill { font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap }
 .rt-pill.is-dim { opacity: 0.3 }
-.rt-pill-feed { background: #fff0e5; color: #9a3e13; border-color: #f3c8ae }
-.rt-pill-sleep { background: #eaeefb; color: #364784; border-color: #c6d0ee }
-.rt-pill-diaper { background: #e1f3f0; color: #165e55; border-color: #b4ddd6 }
+.rt-pill-feed { background: var(--milk-soft); color: #9a3e13; border-color: #f3c8ae }
+.rt-pill-sleep { background: var(--sleep-soft); color: #364784; border-color: #c6d0ee }
+.rt-pill-diaper { background: var(--diaper-soft); color: #165e55; border-color: #b4ddd6 }
 [data-theme="dark"] .rt-pill-feed { background: rgba(235,140,95,0.18); color: #f6b898; border-color: rgba(235,140,95,0.32) }
 [data-theme="dark"] .rt-pill-sleep { background: rgba(130,152,225,0.2); color: #c4d1f9; border-color: rgba(130,152,225,0.34) }
 [data-theme="dark"] .rt-pill-diaper { background: rgba(94,191,179,0.18); color: #a7e4dc; border-color: rgba(94,191,179,0.32) }
@@ -369,7 +369,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .rt-night-left { position: absolute; top: 0; bottom: 0; left: 0; width: 25%; background: rgba(68,86,148,0.08); pointer-events: none }
 .rt-night-right { position: absolute; top: 0; bottom: 0; right: 0; width: 12.5%; background: rgba(68,86,148,0.08); pointer-events: none }
 .rt-grid-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.65; pointer-events: none }
-.rt-sleep-block { position: absolute; top: 5px; bottom: 5px; border: 1px solid #5d76bf; border-radius: 6px; background: rgba(93,118,191,0.42); padding: 0; cursor: pointer }
+.rt-sleep-block { position: absolute; top: 5px; bottom: 5px; border: 1px solid var(--sleep-day); border-radius: 6px; background: rgba(93,118,191,0.42); padding: 0; cursor: pointer }
 .rt-dot-feed { position: absolute; top: 9px; width: 8px; height: 15px; margin-left: -4px; border: 0; border-radius: 4px; background: #e07b47; padding: 0; cursor: pointer; z-index: 2 }
 .rt-dot-diaper { position: absolute; bottom: 7px; width: 10px; height: 10px; margin-left: -5px; border: 0; border-radius: 50%; padding: 0; cursor: pointer; z-index: 2 }
 .rt-dot-diaper.is-wet { background: #48a9b8 }
@@ -384,7 +384,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .qnote-tag-del { background: var(--danger-soft); border-color: var(--danger); color: var(--danger) }
 .qnote-manage-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface-alt); border: 1px dashed var(--border) }
 .qnote-add-row { display: flex; gap: 6px; align-items: center }
-.qnote-add-row input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 0.85rem; padding: 4px 8px }
+.qnote-add-row input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 16px; padding: 4px 8px }
 .qnote-manage-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px }
 .sync-status-box, .cloud-stat-card { padding: 9px 11px; border-radius: var(--radius-md); background: var(--surface-alt); border: 1.5px solid var(--border); font-size: 0.8rem; font-weight: 700; line-height: 1.48 }
 .share-section { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px dashed var(--border) }
@@ -453,21 +453,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .qml-edit-chips { display: flex; flex-wrap: wrap; gap: 5px }
 .qml-del-chip { min-height: 28px; padding: 2px 9px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 800 }
 .qml-add-row { display: flex; align-items: center; gap: 5px }
-.qml-add-input { flex: 1; min-height: 32px; padding: 2px 8px; font-size: 0.82rem }
+.qml-add-input { flex: 1; min-height: 32px; padding: 2px 8px; font-size: 16px }
 .appt-popup-backdrop { z-index: 120 }
 .appt-popup-card { max-width: 400px; border: 2px solid var(--more) }
 .appt-popup-body { display: flex; flex-direction: column; gap: 10px }
 .appt-popup-list { display: flex; flex-direction: column; gap: 6px }
 .appt-popup-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 4px }
-.appt-reminder-banner { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--more); background: var(--more-soft); color: var(--text); text-align: left; box-shadow: var(--shadow-sm) }
-.appt-reminder-text { flex: 1; min-width: 0; font-size: 0.8rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.appt-reminder-arrow { flex-shrink: 0; font-size: 1rem; font-weight: 800; color: var(--text-muted) }
 .appt-badge { flex-shrink: 0; font-size: 0.7rem; font-weight: 900; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--more); color: var(--on-accent); line-height: 1.2 }
 .appt-badge.is-soon { background: var(--warn); color: var(--on-accent) }
 .appt-badge.is-today { background: var(--danger); color: var(--on-accent) }
-.appt-mode-toggle { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
-.appt-mode-btn { min-height: var(--tap-size-sm); border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.84rem; font-weight: 800 }
-.appt-mode-btn[aria-pressed="true"] { border-color: var(--more); background: var(--more-soft); color: var(--more) }
 .appt-datetime-grid { margin-top: 2px }
 .appt-upcoming-list { margin-top: 10px; padding-top: 8px; border-top: 1.5px dashed var(--border); display: flex; flex-direction: column; gap: 6px }
 .appt-upcoming-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface-alt) }
@@ -486,8 +480,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 @media (max-width: 360px) {
   .version-badge { display: none }
-  .brand-title { font-size: 0.8rem }
-  .icon-btn { padding: 3px 5px; font-size: 0.68rem }
+  .brand-title { font-size: 11px }
+  .icon-btn { padding: 3px 5px; font-size: 10px }
   .modal-grid-2, .archive-cutoff-3 { grid-template-columns: minmax(0,1fr) }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -505,7 +499,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media print {
   html, body { background: #ffffff; color: #000000; font-size: 14px }
   .app-shell:has(.tab-panel.is-fixed-scroll), .app-shell:has(.tab-panel.is-fixed-scroll) .main-content, .tab-panel.is-fixed-scroll, .panel-scroll-body { height: auto !important; overflow: visible !important }
-  .app-header, .bottom-nav, .live-timer-strip, .live-wn-strip, .header-actions, .record-actions, .modal-backdrop, .wn-blackout-overlay, .toast, .source-switch-bar, button:not(.tl-event-btn):not(.tl-sleep-cont-btn) { display: none !important }
+  .app-header, .bottom-nav, .live-timer-strip, .live-wn-strip, .header-actions, .record-actions, .modal-backdrop, .wn-blackout-overlay, .toast, .source-switch-bar, button:not(.tl-event-btn):not(.tl-sleep-cont-btn):not(.handover-text-btn):not(.rt-day-title):not(.rt-sleep-block):not(.rt-dot-feed):not(.rt-dot-diaper) { display: none !important }
   .app-shell { max-width: none; padding: 0 }
   .card-block, .stats-bar, .record-card, .day-group { break-inside: avoid; box-shadow: none; background: #ffffff; border-color: #cccccc }
 }

@@ -43,7 +43,6 @@ export function createUiRefs(doc = document) {
   };
 
   return {
-    byId,
     appShell: doc && typeof doc.querySelector === 'function' ? doc.querySelector('.app-shell') : null,
     // Announcer, Banner, Header
     srAnnouncer: byId('sr-announcer'),
@@ -107,7 +106,6 @@ export function createUiRefs(doc = document) {
     editNoteTagsHost: byId('edit-note-tags-host'),
     editError: byId('edit-error'),
     btnCancelEdit: byId('btn-cancel-edit'),
-    btnSaveEdit: byId('btn-save-edit'),
 
     // Modals: Sync
     modalSync: byId('modal-sync'),
@@ -294,7 +292,9 @@ export function createModalStack({
 
   function syncInertLayers() {
     const shellEl = appShell || (doc && typeof doc.querySelector === 'function' ? doc.querySelector('.app-shell') : null);
-    const hasOpen = stack.length > 0;
+    const wnBlackout = doc && typeof doc.getElementById === 'function' ? doc.getElementById('wn-blackout-overlay') : null;
+    const blackoutOpen = Boolean(wnBlackout && !wnBlackout.hidden);
+    const hasOpen = stack.length > 0 || blackoutOpen;
     if (shellEl) {
       shellEl.inert = hasOpen;
       if (hasOpen) shellEl.setAttribute('aria-hidden', 'true');
@@ -454,8 +454,6 @@ export function createModalStack({
     resolveTopConfirm,
     openDynamic,
     closeDynamic,
-    size: () => stack.length,
-    isOpen: (modalEl) => stack.some((e) => e.el === modalEl),
     hasOpenModals: () => stack.length > 0
   };
 }

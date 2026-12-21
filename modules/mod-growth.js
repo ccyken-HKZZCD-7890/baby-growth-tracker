@@ -34,8 +34,6 @@ const FOOD_ALLERGEN_HINTS = Object.freeze({
   '蝦': '甲殼類/蝦蟹'
 });
 
-const DEFAULT_LOCATION_PRESETS = Object.freeze(['母嬰健康院', '兒科診所', '出生醫院']);
-
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
 }
@@ -84,7 +82,6 @@ const vaccineCtrl = createVaccineGrowthController({
   getCtx: () => ctx,
   local,
   el,
-  render: (...args) => render(...args),
   combineDateTimeToMs
 });
 
@@ -168,7 +165,7 @@ function renderSolidTab(panel, allGrowth) {
       if (!name) return ctx.toast('請輸入或點選試食食材名稱');
       const now = Date.now();
       await ctx.saveGrowthItem({
-        id: 'solid_' + ctx.utils.generateId('s').slice(0, 8),
+        id: 'solid_' + ctx.utils.generateId('s'),
         kind: 'solid',
         title: name,
         foodName: name,
@@ -184,7 +181,6 @@ function renderSolidTab(panel, allGrowth) {
         deletedAt: null
       }, '🥣 已記錄加固試食「' + name + '」並同步至時間線及清單');
       resetSolidForm();
-      render();
     }
   }, [
     el('span', { class: 'field-label', text: '🥣 新增加固試食／食物敏感測試' }),
@@ -505,6 +501,7 @@ function renderMilestoneTab(panel, growthMap) {
           class: 'card-block',
           onSubmit: async (e) => {
             e.preventDefault();
+            local.editingMilestoneId = '';
             await ctx.saveGrowthItem({
               id: it.id,
               kind: 'milestone',
@@ -518,7 +515,6 @@ function renderMilestoneTab(panel, growthMap) {
               updatedAt: Date.now(),
               deletedAt: null
             }, '🌟 已儲存里程碑日期並同步至時間線與清單');
-            local.editingMilestoneId = '';
           }
         }, [
           el('div', { class: 'modal-grid-datetime' }, [

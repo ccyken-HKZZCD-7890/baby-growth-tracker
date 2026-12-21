@@ -24,6 +24,10 @@ let mediaStream = null;
 let recordChunks = [];
 let recordStopTimer = null;
 let recordStartMs = 0;
+let playSeq = 0;
+let recordingStarting = false;
+let cachedClipId = '';
+let cachedSeamlessBuf = null;
 
 const listeners = new Set();
 
@@ -196,15 +200,14 @@ export function makeSeamlessAudioBuffer(ctx, audioBuf) {
       dst[i] = src[i] * gainIn + src[newLen + i] * gainOut;
     }
 
-    for (let i = fadeSamples; i < newLen; i += 1) {
-      dst[i] = src[i];
-    }
+    dst.set(src.subarray(fadeSamples, newLen), fadeSamples);
   }
   return outBuf;
 }
 
 export async function playCustomAudioClip({ id, name, dataUrl }) {
   if (!dataUrl) throw new Error('音檔尚未載入');
+  const mySeq = ++playSeq;
   clearActiveAudioNodes();
 
   const displayName = '🎙️ ' + (name || '自訂安撫音檔');
@@ -212,10 +215,21 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
   let playedViaWebAudio = false;
   try {
     const ctx = await ensureAudioContext();
-    const resp = await fetch(dataUrl);
-    const arrayBuf = await resp.arrayBuffer();
-    const rawBuf = await ctx.decodeAudioData(arrayBuf.slice(0));
-    const seamlessBuf = makeSeamlessAudioBuffer(ctx, rawBuf);
+    if (mySeq !== playSeq) return;
+    let seamlessBuf = (id && id === cachedClipId && cachedSeamlessBuf) ? cachedSeamlessBuf : null;
+    if (!seamlessBuf) {
+      const resp = await fetch(dataUrl);
+      if (mySeq !== playSeq) return;
+      const arrayBuf = await resp.arrayBuffer();
+      if (mySeq !== playSeq) return;
+      const rawBuf = await ctx.decodeAudioData(arrayBuf);
+      if (mySeq !== playSeq) return;
+      seamlessBuf = makeSeamlessAudioBuffer(ctx, rawBuf);
+      if (id) {
+        cachedClipId = id;
+        cachedSeamlessBuf = seamlessBuf;
+      }
+    }
 
     const src = ctx.createBufferSource();
     src.buffer = seamlessBuf;
@@ -229,8 +243,11 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
     applyEffectiveGain(state.volume, 0.6);
     playedViaWebAudio = true;
   } catch (_) {
+    if (mySeq !== playSeq) return;
     playedViaWebAudio = false;
   }
+
+  if (mySeq !== playSeq) return;
 
   if (!playedViaWebAudio) {
     const audio = new Audio();
@@ -239,6 +256,10 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
     audio.playsInline = true;
     audio.volume = toPerceptualGain(state.volume);
     await audio.play();
+    if (mySeq !== playSeq) {
+      try { audio.pause(); audio.src = ''; } catch (_) {}
+      return;
+    }
     fallbackAudioEl = audio;
   }
 
@@ -253,6 +274,7 @@ export async function playCustomAudioClip({ id, name, dataUrl }) {
 }
 
 export function stopWhiteNoise() {
+  playSeq += 1;
   if (!state.isPlaying && activeNodes.length === 0 && !fallbackAudioEl) return;
 
   if (tickIntervalId) {
@@ -350,66 +372,74 @@ export async function startParentVoiceRecording(onCompleted, onError) {
   if (!isRecordingSupported()) {
     throw new Error('此瀏覽器不支援網頁錄音，你可改用手機「語音備忘錄」錄音再經「揀選音檔」匯入');
   }
-  if (state.isRecording) return;
+  if (state.isRecording || recordingStarting) return;
+  recordingStarting = true;
 
   if (state.isPlaying) stopWhiteNoise();
 
-  mediaStream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true
-    }
-  });
-
-  const mimeType = pickSupportedRecorderMime();
-  recordChunks = [];
-  mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
-
-  mediaRecorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) recordChunks.push(e.data);
-  };
-
-  mediaRecorder.onerror = () => {
-    cleanupRecorder();
-    if (typeof onError === 'function') onError(new Error('錄音中途發生異常'));
-  };
-
-  mediaRecorder.onstop = async () => {
-    const durationSec = Math.max(1, Math.min(AUDIO_MAX_RECORD_SEC, Math.round((Date.now() - recordStartMs) / 1000)));
-    const finalMime = (mediaRecorder && mediaRecorder.mimeType) || mimeType || 'audio/webm';
-    const blob = new Blob(recordChunks, { type: finalMime });
-    cleanupRecorder();
-
-    if (!blob || blob.size === 0) {
-      if (typeof onError === 'function') onError(new Error('錄音內容為空，請再試一次'));
-      return;
-    }
-
-    try {
-      const dataUrl = await blobToDataUrl(blob);
-      const base64 = dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : '';
-      const ext = finalMime.includes('mp4') ? 'm4a' : (finalMime.includes('ogg') ? 'ogg' : 'webm');
-      if (typeof onCompleted === 'function') {
-        onCompleted({
-          dataUrl,
-          base64,
-          mimeType: finalMime.split(';')[0],
-          ext,
-          durationSec,
-          sizeBytes: blob.size
-        });
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
       }
-    } catch (err) {
-      if (typeof onError === 'function') onError(err);
-    }
-  };
+    });
 
-  recordStartMs = Date.now();
-  state.isRecording = true;
-  state.recordingElapsedSec = 0;
-  mediaRecorder.start(250);
-  emit();
+    const mimeType = pickSupportedRecorderMime();
+    recordChunks = [];
+    mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) recordChunks.push(e.data);
+    };
+
+    mediaRecorder.onerror = () => {
+      cleanupRecorder();
+      if (typeof onError === 'function') onError(new Error('錄音中途發生異常'));
+    };
+
+    mediaRecorder.onstop = async () => {
+      const durationSec = Math.max(1, Math.min(AUDIO_MAX_RECORD_SEC, Math.round((Date.now() - recordStartMs) / 1000)));
+      const finalMime = (mediaRecorder && mediaRecorder.mimeType) || mimeType || 'audio/webm';
+      const blob = new Blob(recordChunks, { type: finalMime });
+      cleanupRecorder();
+
+      if (!blob || blob.size === 0) {
+        if (typeof onError === 'function') onError(new Error('錄音內容為空，請再試一次'));
+        return;
+      }
+
+      try {
+        const dataUrl = await blobToDataUrl(blob);
+        const base64 = dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : '';
+        const ext = finalMime.includes('mp4') ? 'm4a' : (finalMime.includes('ogg') ? 'ogg' : 'webm');
+        if (typeof onCompleted === 'function') {
+          onCompleted({
+            dataUrl,
+            base64,
+            mimeType: finalMime.split(';')[0],
+            ext,
+            durationSec,
+            sizeBytes: blob.size
+          });
+        }
+      } catch (err) {
+        if (typeof onError === 'function') onError(err);
+      }
+    };
+
+    recordStartMs = Date.now();
+    state.isRecording = true;
+    state.recordingElapsedSec = 0;
+    mediaRecorder.start(250);
+    emit();
+  } catch (err) {
+    cleanupRecorder();
+    throw err;
+  } finally {
+    recordingStarting = false;
+  }
 
   if (recordStopTimer) window.clearInterval(recordStopTimer);
   recordStopTimer = window.setInterval(() => {
@@ -464,6 +494,10 @@ function cleanupRecorder() {
 export async function requestBlackoutWakeLock() {
   if (typeof navigator === 'undefined' || !navigator.wakeLock) return false;
   try {
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch (_) {}
+      wakeLockSentinel = null;
+    }
     wakeLockSentinel = await navigator.wakeLock.request('screen');
     wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
     return true;

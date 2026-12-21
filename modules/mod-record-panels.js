@@ -6,20 +6,36 @@
 const MORE_DRAFT_STORAGE_KEY = 'bb_more_drafts_v1';
 
 export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
+  let moreDraftLoaded = false;
+  let draftWriteTimer = null;
+
   function readAllMoreDrafts() {
     if (!local.moreDrafts || typeof local.moreDrafts !== 'object') {
       local.moreDrafts = {};
     }
-    try {
-      const raw = window.localStorage.getItem(MORE_DRAFT_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          local.moreDrafts = { ...parsed, ...local.moreDrafts };
+    if (!moreDraftLoaded) {
+      moreDraftLoaded = true;
+      try {
+        const raw = window.localStorage.getItem(MORE_DRAFT_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            local.moreDrafts = { ...parsed, ...local.moreDrafts };
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     return local.moreDrafts;
+  }
+
+  function flushMoreDrafts() {
+    if (draftWriteTimer) {
+      clearTimeout(draftWriteTimer);
+      draftWriteTimer = null;
+    }
+    try {
+      window.localStorage.setItem(MORE_DRAFT_STORAGE_KEY, JSON.stringify(readAllMoreDrafts()));
+    } catch (_) {}
   }
 
   function loadMoreDraft(subId) {
@@ -37,19 +53,18 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
 
   function saveMoreDraft(subId, patch) {
     const all = readAllMoreDrafts();
-    const cur = loadMoreDraft(subId);
-    all[subId] = { ...cur, ...patch };
-    try {
-      window.localStorage.setItem(MORE_DRAFT_STORAGE_KEY, JSON.stringify(all));
-    } catch (_) {}
+    const prev = all[subId] && typeof all[subId] === 'object'
+      ? all[subId]
+      : { detail: '', note: '', leftMl: '', rightMl: '' };
+    all[subId] = { ...prev, ...patch };
+    if (draftWriteTimer) clearTimeout(draftWriteTimer);
+    draftWriteTimer = setTimeout(flushMoreDrafts, 200);
   }
 
   function clearMoreDraft(subId) {
     const all = readAllMoreDrafts();
     delete all[subId];
-    try {
-      window.localStorage.setItem(MORE_DRAFT_STORAGE_KEY, JSON.stringify(all));
-    } catch (_) {}
+    flushMoreDrafts();
   }
   function renderDiaperPanel() {
     const ctx = getCtx();
@@ -450,7 +465,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       let leftMlVal = draft.leftMl;
       let rightMlVal = draft.rightMl;
       let noteVal = draft.note;
-      const selectedCareTags = new Set();
+      const selectedCareTags = new Set(
+        selectedItem.id === 'care' && detailVal
+          ? detailVal.split(/[、,，]/).map((s) => s.trim()).filter(Boolean)
+          : []
+      );
 
       const dynamicBox = el('div', { class: 'more-dynamic-fields' });
 
@@ -460,13 +479,14 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           const chip = el('button', {
             type: 'button',
             class: 'preset-chip',
-            'aria-pressed': 'false',
+            'aria-pressed': String(selectedCareTags.has(tag)),
             text: tag,
             onClick: () => {
               if (selectedCareTags.has(tag)) selectedCareTags.delete(tag);
               else selectedCareTags.add(tag);
               chip.setAttribute('aria-pressed', String(selectedCareTags.has(tag)));
               detailVal = Array.from(selectedCareTags).join('、');
+              saveMoreDraft('care', { detail: detailVal });
             }
           });
           chipsWrap.appendChild(chip);

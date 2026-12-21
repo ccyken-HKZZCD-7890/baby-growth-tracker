@@ -13,7 +13,6 @@ import {
   SHELL_CONSTANTS,
   AppError,
   runAction,
-  syncStaticDateDisplay,
   copyTextSafe,
   downloadBlobFile
 } from './shell-ui.js';
@@ -37,11 +36,16 @@ export function createShellModals({
   async function ensureEditMod() {
     if (editMod) return editMod;
     if (!editModPromise) {
-      editModPromise = import('./shell-modal-edit.js').then(({ createEditRecordModal }) => {
-        editMod = createEditRecordModal({ ui, modals, getPhoto, getState, actions });
-        editMod.bindEditEvents();
-        return editMod;
-      });
+      editModPromise = import('./shell-modal-edit.js')
+        .then(({ createEditRecordModal }) => {
+          editMod = createEditRecordModal({ ui, modals, getPhoto, getState, actions });
+          editMod.bindEditEvents();
+          return editMod;
+        })
+        .catch((err) => {
+          editModPromise = null;
+          throw err;
+        });
     }
     return editModPromise;
   }
@@ -309,18 +313,23 @@ export function createShellModals({
     });
 
     ui.btnApplyInvite?.addEventListener('click', async () => {
-      await runAction(async () => {
-        const sync = getSync();
-        if (!sync) throw new AppError('同步引擎尚未就緒');
-        const decoded = Utils.decodeFamilyInvite(ui.inputInviteCode ? ui.inputInviteCode.value : '');
-        if (!decoded.valid) throw new AppError(decoded.error);
-        const prev = sync.getConfig();
-        await sync.saveConfig({ ...prev, url: decoded.url, secret: decoded.secret, dirty: true, growthDirty: true });
-        if (ui.inputInviteCode) ui.inputInviteCode.value = '';
-        const res = await sync.syncNow({ silent: false, includeGrowth: true });
-        await refreshSyncModalInfo();
-        if (!res.ok) throw new AppError('連線異常：' + (res.error || ''));
-      }, { toast: actions.toast, successMessage: '✅ 已成功加入家庭同步！' });
+      if (ui.btnApplyInvite) ui.btnApplyInvite.disabled = true;
+      try {
+        await runAction(async () => {
+          const sync = getSync();
+          if (!sync) throw new AppError('同步引擎尚未就緒');
+          const decoded = Utils.decodeFamilyInvite(ui.inputInviteCode ? ui.inputInviteCode.value : '');
+          if (!decoded.valid) throw new AppError(decoded.error);
+          const prev = sync.getConfig();
+          await sync.saveConfig({ ...prev, url: decoded.url, secret: decoded.secret, dirty: true, growthDirty: true });
+          if (ui.inputInviteCode) ui.inputInviteCode.value = '';
+          const res = await sync.syncNow({ silent: false, includeGrowth: true });
+          await refreshSyncModalInfo();
+          if (!res.ok) throw new AppError('連線異常：' + (res.error || ''));
+        }, { toast: actions.toast, successMessage: '✅ 已成功加入家庭同步！' });
+      } finally {
+        if (ui.btnApplyInvite) ui.btnApplyInvite.disabled = false;
+      }
     });
 
     ui.btnClearPhotoCache?.addEventListener('click', async () => {

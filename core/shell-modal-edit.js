@@ -23,6 +23,7 @@ export function createEditRecordModal({
   let currentPhotoShareData = { dataUrl: '', fileName: '' };
   let galleryDateKey = Utils.toLocalDateKey(Date.now());
   let galleryLoadSeq = 0;
+  let photoViewerSeq = 0;
   let editEventsBound = false;
 
   const editState = {
@@ -88,10 +89,8 @@ export function createEditRecordModal({
     if (category === 'feed') {
       const startEl = document.getElementById('edit-feed-start-time');
       const endEl = document.getElementById('edit-feed-end-time');
-      const durEl = document.getElementById('edit-feed-dur');
       const startTimeVal = startEl ? startEl.value.trim() : '';
       const endTimeVal = endEl ? endEl.value.trim() : '';
-      const durRaw = durEl ? durEl.value.trim() : '';
 
       if (!startTimeVal && !endTimeVal) {
         preview.classList.remove('is-warn');
@@ -366,6 +365,7 @@ export function createEditRecordModal({
 
   async function openPhotoViewer({ photoId, dataUrl, metaText, fileName } = {}) {
     if (!ui.modalPhoto) return;
+    const seq = ++photoViewerSeq;
     if (ui.photoViewerMeta) ui.photoViewerMeta.textContent = metaText || '';
     if (ui.photoViewerImg) {
       ui.photoViewerImg.hidden = true;
@@ -400,6 +400,7 @@ export function createEditRecordModal({
     if (ui.photoViewerLoading) ui.photoViewerLoading.hidden = false;
     const photo = getPhoto();
     const res = photo ? await photo.loadPhotoDataUrl(photoId) : { ok: false, error: '相片模組未就緒' };
+    if (seq !== photoViewerSeq || !ui.modalPhoto || ui.modalPhoto.hidden) return;
     if (ui.photoViewerLoading) ui.photoViewerLoading.hidden = true;
 
     if (res.ok && res.dataUrl) {
@@ -451,33 +452,40 @@ export function createEditRecordModal({
     }
 
     const photo = getPhoto();
-    for (let i = 0; i < placeholders.length; i += 1) {
-      if (seq !== galleryLoadSeq || !ui.modalPhotoGallery || ui.modalPhotoGallery.hidden) return;
-      const { r, card, statusBox } = placeholders[i];
-      statusBox.textContent = '載入中…';
-      const res = photo ? await photo.loadPhotoDataUrl(r.photoId) : { ok: false, error: '相片模組未就緒' };
-      if (seq !== galleryLoadSeq || !ui.modalPhotoGallery || ui.modalPhotoGallery.hidden) return;
+    let nextIdx = 0;
+    const concurrency = Math.min(3, placeholders.length);
+    const loadWorker = async () => {
+      while (nextIdx < placeholders.length) {
+        if (seq !== galleryLoadSeq || !ui.modalPhotoGallery || ui.modalPhotoGallery.hidden) return;
+        const idx = nextIdx;
+        nextIdx += 1;
+        const { r, card, statusBox } = placeholders[idx];
+        statusBox.textContent = '載入中…';
+        const res = photo ? await photo.loadPhotoDataUrl(r.photoId) : { ok: false, error: '相片模組未就緒' };
+        if (seq !== galleryLoadSeq || !ui.modalPhotoGallery || ui.modalPhotoGallery.hidden) return;
 
-      if (res.ok && res.dataUrl) {
-        const imgBtn = el('button', {
-          type: 'button',
-          class: 'gallery-img-btn',
-          'aria-label': '放大查看 ' + Utils.formatTimeHM(r.timestamp) + ' 換片相片',
-          onClick: () => openPhotoViewer({
-            photoId: r.photoId,
-            dataUrl: res.dataUrl,
-            metaText: galleryDateKey + ' ' + Utils.formatTimeHM(r.timestamp) + ' · ' + Utils.formatRecordShortSummary(r),
-            fileName: 'diaper_' + galleryDateKey + '_' + Utils.formatTimeHM(r.timestamp).replace(':', '') + '.jpg'
-          })
-        }, [
-          el('img', { src: res.dataUrl, alt: Utils.formatTimeHM(r.timestamp) + ' 換片相片' })
-        ]);
-        card.replaceChild(imgBtn, statusBox);
-      } else {
-        statusBox.className = 'gallery-status is-error';
-        statusBox.textContent = res.error || '未能讀取相片';
+        if (res.ok && res.dataUrl) {
+          const imgBtn = el('button', {
+            type: 'button',
+            class: 'gallery-img-btn',
+            'aria-label': '放大查看 ' + Utils.formatTimeHM(r.timestamp) + ' 換片相片',
+            onClick: () => openPhotoViewer({
+              photoId: r.photoId,
+              dataUrl: res.dataUrl,
+              metaText: galleryDateKey + ' ' + Utils.formatTimeHM(r.timestamp) + ' · ' + Utils.formatRecordShortSummary(r),
+              fileName: 'diaper_' + galleryDateKey + '_' + Utils.formatTimeHM(r.timestamp).replace(':', '') + '.jpg'
+            })
+          }, [
+            el('img', { src: res.dataUrl, alt: Utils.formatTimeHM(r.timestamp) + ' 換片相片' })
+          ]);
+          card.replaceChild(imgBtn, statusBox);
+        } else {
+          statusBox.className = 'gallery-status is-error';
+          statusBox.textContent = res.error || '未能讀取相片';
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => loadWorker()));
   }
 
   function openDiaperGalleryModal(dateKey) {
@@ -619,7 +627,7 @@ export function createEditRecordModal({
         const quickMlWidget = Utils.createQuickMlPresetsWidget({
           getValue: () => mlInput.value,
           setValue: (v) => { mlInput.value = v; },
-          toast
+          toast: actions.toast
         });
         mlInput.addEventListener('input', () => {
           if (typeof quickMlWidget.syncPressed === 'function') quickMlWidget.syncPressed();
@@ -632,11 +640,11 @@ export function createEditRecordModal({
           onClick: () => {
             const saved = Utils.saveDefaultMilkMl(mlInput.value);
             if (!saved) {
-              toast('請先輸入有效奶量（1–500 ml）');
+              actions.toast('請先輸入有效奶量（1–500 ml）');
               return;
             }
             defaultBtn.textContent = '★ 已設預設（' + saved + ' ml）';
-            toast('★ 已將預設補錄奶量設為 ' + saved + ' ml');
+            actions.toast('★ 已將預設補錄奶量設為 ' + saved + ' ml');
           }
         });
 
@@ -649,17 +657,26 @@ export function createEditRecordModal({
           quickMlWidget
         ]));
 
-        box.appendChild(el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' }, [
+        const milkChipsWrap = el('div', { class: 'milk-type-row', role: 'group', 'aria-label': '奶類' });
+        const milkChipBtns = [
           ['formula', '配方奶'],
           ['breast_bottle', '母乳瓶餵'],
           ['mixed', '混合']
-        ].map(([k, lbl]) => el('button', {
-          type: 'button',
-          class: 'milk-chip',
-          'aria-pressed': String(editState.milkType === k),
-          text: lbl,
-          onClick: () => { editState.milkType = k; renderEditDynamicFields('feed', record); }
-        }))));
+        ].map(([k, lbl]) => {
+          const btn = el('button', {
+            type: 'button',
+            class: 'milk-chip',
+            'aria-pressed': String(editState.milkType === k),
+            text: lbl,
+            onClick: () => {
+              editState.milkType = k;
+              milkChipBtns.forEach(([ck, cb]) => cb.setAttribute('aria-pressed', String(ck === k)));
+            }
+          });
+          return [k, btn];
+        });
+        milkChipBtns.forEach(([, cb]) => milkChipsWrap.appendChild(cb));
+        box.appendChild(milkChipsWrap);
       } else {
         box.appendChild(el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '親餵邊' }, [
           ['left', '左邊'],
@@ -968,9 +985,7 @@ export function createEditRecordModal({
       } else {
         const timeVal = ui.editTime ? ui.editTime.value : '';
         if (!dateVal || !timeVal) throw new AppError('請填寫日期與時間', 'VALIDATION');
-        const dtParts = dateVal.split('-').map(Number);
-        const tmParts = timeVal.split(':').map(Number);
-        ts = new Date(dtParts[0], dtParts[1] - 1, dtParts[2], tmParts[0], tmParts[1], 0, 0).getTime();
+        ts = combineDateTimeMs(dateVal, timeVal);
         if (!Number.isFinite(ts)) throw new AppError('日期或時間格式無效', 'VALIDATION');
       }
 
@@ -1008,9 +1023,8 @@ export function createEditRecordModal({
         const sDate = q('edit-sleep-start-date')?.value;
         const sTime = q('edit-sleep-start-time')?.value;
         if (!sDate || !sTime) throw new AppError('請填寫開始瞓覺日期及時間', 'VALIDATION');
-        const sd = sDate.split('-').map(Number);
-        const st = sTime.split(':').map(Number);
-        const startTs = new Date(sd[0], sd[1] - 1, sd[2], st[0], st[1], 0, 0).getTime();
+        const startTs = combineDateTimeMs(sDate, sTime);
+        if (!Number.isFinite(startTs)) throw new AppError('開始瞓覺日期或時間格式無效', 'VALIDATION');
         if (ts <= startTs) throw new AppError('起身時間必須遲過開始瞓覺時間', 'VALIDATION');
         if ((ts - startTs) > Utils.MAX_DURATION_MIN * 60000) throw new AppError('單次瞓覺時長不可超過 24 小時', 'VALIDATION');
         payload.startTime = startTs;

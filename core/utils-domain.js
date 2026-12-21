@@ -38,7 +38,7 @@ const ALLOWED_DOM_ATTRS = new Set([
   'id', 'type', 'name', 'for', 'role', 'tabindex', 'placeholder',
   'autocomplete', 'autocapitalize', 'autocorrect', 'spellcheck',
   'inputmode', 'pattern', 'maxlength', 'min', 'max', 'step', 'rows',
-  'accept', 'src', 'alt', 'href', 'download', 'target', 'rel',
+  'accept', 'capture', 'src', 'alt', 'href', 'download', 'target', 'rel',
   'style', 'title', 'novalidate', 'required'
 ]);
 
@@ -51,7 +51,13 @@ function isSafeDomUrl(rawUrl) {
   if (!s) return true;
   // Strip hidden control characters before protocol inspection
   const normalized = s.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-  if (normalized.startsWith('javascript:') || normalized.startsWith('vbscript:') || normalized.startsWith('data:text/html')) {
+  if (
+    normalized.startsWith('javascript:') ||
+    normalized.startsWith('vbscript:') ||
+    normalized.startsWith('data:text/html') ||
+    normalized.startsWith('data:image/svg+xml') ||
+    normalized.startsWith('data:application/xhtml+xml')
+  ) {
     return false;
   }
   return true;
@@ -146,6 +152,7 @@ export function pad2(n) {
 
 /** Convert epoch ms or Date into local calendar dateKey (YYYY-MM-DD) */
 export function toLocalDateKey(input) {
+  if (input == null || input === '') return '';
   const d = input instanceof Date ? input : new Date(input);
   if (Number.isNaN(d.getTime())) return '';
   return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
@@ -180,6 +187,7 @@ export function shiftDateKey(dateKey, deltaDays) {
 }
 
 export function formatDateChineseWithWeekday(input) {
+  if (input == null || input === '') return '';
   let d = null;
   if (typeof input === 'string') {
     d = parseLocalDateKey(input);
@@ -236,6 +244,7 @@ export function createUnifiedDateInput({ id = '', value = '', ariaLabel = 'ÈÅ∏Êì
 }
 
 export function formatTimeHM(ms) {
+  if (ms == null || ms === '') return '--:--';
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '--:--';
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
@@ -299,6 +308,7 @@ export function sanitizeText(raw, maxLen) {
   const cleaned = String(raw)
     .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .trim();
+  if (cleaned.length <= cap) return cleaned;
   const codePoints = Array.from(cleaned);
   return codePoints.length > cap ? codePoints.slice(0, cap).join('') : cleaned;
 }
@@ -527,7 +537,9 @@ export function normalizeRecord(raw) {
 
   if (category === 'feed') {
     const feedMode = raw.feedMode === 'breast' || raw.milkType === 'direct' ? 'breast' : 'bottle';
-    const breastSide = hasKey(BREAST_SIDES, raw.breastSide) ? raw.breastSide : (feedMode === 'breast' ? 'left' : null);
+    const breastSide = feedMode === 'breast'
+      ? (hasKey(BREAST_SIDES, raw.breastSide) ? raw.breastSide : 'left')
+      : null;
     let rawMl = raw.amountMl;
     if (rawMl === undefined) rawMl = raw.ml;
     if (rawMl === undefined) rawMl = raw.amount;
@@ -553,7 +565,7 @@ export function normalizeRecord(raw) {
     let endTime = parseOptionalPositiveNum(raw.endTime);
     let durationSec = parseOptionalPositiveNum(raw.durationSec);
     if (startTime !== null && endTime !== null && endTime >= startTime) {
-      durationSec = Math.round((endTime - startTime) / 1000);
+      durationSec = Math.min(LIMITS.maxFeedDurationMin * 60, Math.round((endTime - startTime) / 1000));
     } else if (durationSec !== null) {
       durationSec = Math.min(LIMITS.maxFeedDurationMin * 60, Math.round(durationSec));
       if (endTime === null) endTime = timestamp;
@@ -681,6 +693,8 @@ export function normalizeGrowthItem(raw) {
     const lat = Number(raw.locationCoords.lat);
     const lng = Number(raw.locationCoords.lng);
     if (
+      raw.locationCoords.lat != null &&
+      raw.locationCoords.lng != null &&
       raw.locationCoords.lat !== '' &&
       raw.locationCoords.lng !== '' &&
       Number.isFinite(lat) && Number.isFinite(lng) &&
@@ -710,7 +724,7 @@ export function normalizeGrowthItem(raw) {
     status: sanitizeText(raw.status || '', 24),
     reaction: kind === 'solid' ? (hasKey(SOLID_REACTIONS, raw.reaction) ? raw.reaction : 'safe') : '',
     date: typeof raw.date === 'string' && parseLocalDateKey(raw.date) ? raw.date : '',
-    time: typeof raw.time === 'string' && /^\d{2}:\d{2}$/.test(raw.time) ? raw.time : '',
+    time: typeof raw.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.time) ? raw.time : '',
     location: kind === 'vaccine' ? sanitizeText(raw.location || '', LIMITS.maxDetailLen) : '',
     locationCoords: kind === 'vaccine' ? locationCoords : null,
     reaction48h: kind === 'vaccine' ? sanitizeText(raw.reaction48h || '', 160) : '',
@@ -1034,18 +1048,54 @@ export function mergeRecordsById(existing, incoming) {
   };
 }
 
-export function mergeGrowthItems(existing, incoming) {
+export function mergeByIdLww(existing, incoming, normalizeFn) {
   const map = new Map();
-  const all = (Array.isArray(existing) ? existing : []).concat(Array.isArray(incoming) ? incoming : []);
-  for (let i = 0; i < all.length; i += 1) {
-    const it = normalizeGrowthItem(all[i]);
-    if (!it) continue;
+  const norm = typeof normalizeFn === 'function' ? normalizeFn : (x) => x;
+  const a = Array.isArray(existing) ? existing : [];
+  const b = Array.isArray(incoming) ? incoming : [];
+  for (let i = 0; i < a.length + b.length; i += 1) {
+    const raw = i < a.length ? a[i] : b[i - a.length];
+    const it = norm(raw);
+    if (!it || !it.id) continue;
     const prev = map.get(it.id);
-    if (!prev || it.updatedAt > prev.updatedAt) {
+    if (!prev || (Number(it.updatedAt) || 0) > (Number(prev.updatedAt) || 0)) {
       map.set(it.id, it);
     }
   }
   return Array.from(map.values());
+}
+
+export function captureScrollPos(rootEl) {
+  if (!rootEl) return 0;
+  const scroller = rootEl.querySelector('.panel-scroll-body');
+  return scroller ? scroller.scrollTop : 0;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function svgEl(tag, attrs, children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (attrs && typeof attrs === 'object') {
+    const keys = Object.keys(attrs);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      if (attrs[k] !== undefined && attrs[k] !== null) {
+        node.setAttribute(k, String(attrs[k]));
+      }
+    }
+  }
+  if (children !== undefined && children !== null) {
+    const list = Array.isArray(children) ? children : [children];
+    for (let i = 0; i < list.length; i += 1) {
+      const c = list[i];
+      if (c === undefined || c === null || c === false) continue;
+      node.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    }
+  }
+  return node;
+}
+
+export function mergeGrowthItems(existing, incoming) {
+  return mergeByIdLww(existing, incoming, normalizeGrowthItem);
 }
 
 export function pruneRecordsForArchive(allRecords, cutoffMs) {
@@ -1228,17 +1278,7 @@ export function normalizeCustomType(raw) {
 }
 
 export function mergeCustomTypes(localList, remoteList) {
-  const map = new Map();
-  const all = (Array.isArray(localList) ? localList : []).concat(Array.isArray(remoteList) ? remoteList : []);
-  for (let i = 0; i < all.length; i += 1) {
-    const item = normalizeCustomType(all[i]);
-    if (!item) continue;
-    const prev = map.get(item.id);
-    if (!prev || item.updatedAt > prev.updatedAt) {
-      map.set(item.id, item);
-    }
-  }
-  return Array.from(map.values());
+  return mergeByIdLww(localList, remoteList, normalizeCustomType);
 }
 
 export function createEmptyHandover(updatedAt) {

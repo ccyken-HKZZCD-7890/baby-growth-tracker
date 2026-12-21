@@ -5,7 +5,7 @@
 
 const DEFAULT_LOCATION_PRESETS = Object.freeze(['母嬰健康院', '兒科診所', '出生醫院']);
 
-export function createVaccineGrowthController({ getCtx, local, el, render, combineDateTimeToMs }) {
+export function createVaccineGrowthController({ getCtx, local, el, combineDateTimeToMs }) {
   function getSavedLocations(allGrowth) {
     const seen = new Set();
     const list = [];
@@ -256,7 +256,7 @@ export function createVaccineGrowthController({ getCtx, local, el, render, combi
           return;
         }
         const ts = Date.now();
-        const targetId = existing.id || ('vac_custom_' + ctx.utils.generateId('v').slice(0, 8));
+        const targetId = existing.id || ('vac_custom_' + ctx.utils.generateId('v'));
         await ctx.saveGrowthItem({
           id: targetId,
           kind: 'vaccine',
@@ -560,5 +560,5 @@ export function createVaccineGrowthController({ getCtx, local, el, render, combi
     panel.appendChild(listWrap);
   }
 
-  return { openVaccineDetailModal, renderVaccineTab };
+  return { renderVaccineTab };
 }

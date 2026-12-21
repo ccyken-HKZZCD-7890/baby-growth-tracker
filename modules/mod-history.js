@@ -118,12 +118,15 @@ async function loadDriveArchiveList() {
   }
 }
 
+let driveMonthSeq = 0;
 async function selectDriveMonth(month, forceRefresh = false) {
+  const seq = ++driveMonthSeq;
   local.driveSelectedMonth = month;
   local.driveMonthLoading = true;
   local.driveError = '';
   render(false);
   const res = await ctx.sync.fetchDriveArchiveMonth(month, forceRefresh);
+  if (seq !== driveMonthSeq) return;
   local.driveMonthLoading = false;
   if (!res.ok) {
     local.driveError = res.error || '無法讀取該月份封存檔';
@@ -135,8 +138,25 @@ async function selectDriveMonth(month, forceRefresh = false) {
 }
 
 let isSearchComposing = false;
+let searchDebounceTimer = null;
+const HISTORY_GROUP_BATCH = 30;
+let renderedGroupLimit = HISTORY_GROUP_BATCH;
 
-function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey) {
+function buildDiaperPhotoCountMap(records) {
+  const map = new Map();
+  const list = Array.isArray(records) ? records : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const r = list[i];
+    if (!r || r.deletedAt || r.category !== 'diaper' || !r.photoId) continue;
+    const dk = ctx.utils.toLocalDateKey(r.timestamp);
+    if (!dk) continue;
+    map.set(dk, (map.get(dk) || 0) + 1);
+  }
+  return map;
+}
+
+function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey, resetLimit = true) {
+  if (resetLimit) renderedGroupLimit = HISTORY_GROUP_BATCH;
   const targetPhotoDate = local.range === 'yesterday'
     ? ctx.utils.shiftDateKey(todayKey, -1)
     : (local.range === 'date' ? local.selectedDateKey : todayKey);
@@ -177,9 +197,11 @@ function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey) 
     listWrap.appendChild(el('div', { class: 'empty-state', text: '此範圍暫無符合條件嘅記錄。' }));
     return;
   }
+  const photoCountMap = buildDiaperPhotoCountMap(records);
   const orderedGroups = local.sortOrder === 'asc' ? groups.slice().reverse() : groups;
-  orderedGroups.forEach((grp) => {
-    const grpPhotos = ctx.utils.getDiaperPhotosForDate(records, grp.dateKey).length;
+  const sliceGroups = orderedGroups.slice(0, renderedGroupLimit);
+  sliceGroups.forEach((grp) => {
+    const grpPhotos = photoCountMap.get(grp.dateKey) || 0;
     const dayRecords = local.sortOrder === 'desc' ? grp.records.slice().reverse() : grp.records;
     let grpWet = 0;
     let grpDirty = 0;
@@ -207,6 +229,19 @@ function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey) 
     dayRecords.forEach((rec) => dayEl.appendChild(renderRecordCard(rec, false)));
     listWrap.appendChild(dayEl);
   });
+
+  if (orderedGroups.length > renderedGroupLimit) {
+    const remaining = orderedGroups.length - renderedGroupLimit;
+    listWrap.appendChild(el('button', {
+      type: 'button',
+      class: 'btn-secondary btn-full',
+      text: '載入更多日子（仲有 ' + remaining + ' 日）',
+      onClick: () => {
+        renderedGroupLimit += HISTORY_GROUP_BATCH;
+        fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey, false);
+      }
+    }));
+  }
 }
 
 function renderLocalHistory(fixedTop, scrollBody) {
@@ -238,7 +273,11 @@ function renderLocalHistory(fixedTop, scrollBody) {
 
   const refreshLiveSearch = (val) => {
     local.searchQuery = val;
-    fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey);
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = null;
+      fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey, true);
+    }, 150);
   };
 
   const searchInput = el('input', {

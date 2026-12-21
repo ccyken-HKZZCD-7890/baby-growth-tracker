@@ -261,14 +261,6 @@ export function parseDiaperOcrText(rawInput) {
 
   const urlMatch = compact.match(/https?:\/\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+/);
   const sourceUrl = urlMatch ? sanitizeExternalHttpUrl(urlMatch[0]) : '';
-  if (!sourceName && sourceUrl) {
-    for (let i = 0; i < SOURCE_RULES.length; i += 1) {
-      if (SOURCE_RULES[i].re.test(sourceUrl)) {
-        sourceName = SOURCE_RULES[i].name;
-        break;
-      }
-    }
-  }
 
   // Extract price (prefer promo / discounted price, ignore shipping thresholds & crossed-out original prices)
   let totalPrice = 0;
@@ -383,9 +375,9 @@ export async function readClipboardImageBlob() {
 }
 
 /**
- * 將截圖單次縮放至最多 1600px：輸出預覽／AI 用 JPEG Base64 及強化字體對比度嘅本機 OCR 圖
+ * 將截圖單次縮放至最多 maxSide px：按需輸出預覽／AI 用 JPEG Base64 及強化對比度嘅本機 OCR 圖
  */
-export function prepareOcrImage(fileOrBlob, maxSide = 1600) {
+export function prepareOcrImage(fileOrBlob, maxSide = 1600, { includeOcrPreprocess = true } = {}) {
   return new Promise((resolve, reject) => {
     if (!fileOrBlob) {
       reject(new Error('未選擇任何圖片'));
@@ -409,7 +401,7 @@ export function prepareOcrImage(fileOrBlob, maxSide = 1600) {
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const ctx = canvas.getContext('2d', includeOcrPreprocess ? { willReadFrequently: true } : undefined);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
@@ -417,26 +409,29 @@ export function prepareOcrImage(fileOrBlob, maxSide = 1600) {
         const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.84);
         const jpegBase64 = jpegDataUrl.indexOf(',') > -1 ? jpegDataUrl.split(',')[1] : '';
 
-        // Mild grayscale + contrast stretch on same canvas for sharper local Tesseract recognition
-        const imgData = ctx.getImageData(0, 0, w, h);
-        const d = imgData.data;
-        let minLum = 255;
-        let maxLum = 0;
-        for (let i = 0; i < d.length; i += 16) {
-          const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-          if (lum < minLum) minLum = lum;
-          if (lum > maxLum) maxLum = lum;
+        let ocrDataUrl = '';
+        if (includeOcrPreprocess) {
+          // Mild grayscale + contrast stretch on same canvas for sharper local Tesseract recognition
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          let minLum = 255;
+          let maxLum = 0;
+          for (let i = 0; i < d.length; i += 16) {
+            const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+            if (lum < minLum) minLum = lum;
+            if (lum > maxLum) maxLum = lum;
+          }
+          const span = Math.max(40, maxLum - minLum);
+          for (let i = 0; i < d.length; i += 4) {
+            let lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+            lum = Math.max(0, Math.min(255, Math.round(((lum - minLum) * 255) / span)));
+            d[i] = lum;
+            d[i + 1] = lum;
+            d[i + 2] = lum;
+          }
+          ctx.putImageData(imgData, 0, 0);
+          ocrDataUrl = canvas.toDataURL('image/jpeg', 0.9);
         }
-        const span = Math.max(40, maxLum - minLum);
-        for (let i = 0; i < d.length; i += 4) {
-          let lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-          lum = Math.max(0, Math.min(255, Math.round(((lum - minLum) * 255) / span)));
-          d[i] = lum;
-          d[i + 1] = lum;
-          d[i + 2] = lum;
-        }
-        ctx.putImageData(imgData, 0, 0);
-        const ocrDataUrl = canvas.toDataURL('image/jpeg', 0.9);
 
         if (typeof cleanupFn === 'function') cleanupFn();
         resolve({
@@ -524,9 +519,12 @@ async function loadTesseractModule() {
 }
 
 export async function recognizeByLocalOcr(fileOrBlob, onProgress) {
+  if (workerBusy) {
+    throw new Error('上一次識字仲處理緊，請稍等片刻再試');
+  }
   const report = typeof onProgress === 'function' ? onProgress : () => {};
   report('正在準備截圖畫面…');
-  const prepared = await prepareOcrImage(fileOrBlob, 1600);
+  const prepared = await prepareOcrImage(fileOrBlob, 1600, { includeOcrPreprocess: true });
 
   report('正在啟動本機中英識字工具（首次用需下載一次字庫，之後會自動快取）…');
   const Tesseract = await loadTesseractModule();
@@ -538,12 +536,13 @@ export async function recognizeByLocalOcr(fileOrBlob, onProgress) {
   }
 
   let timeoutId = null;
+  let timedOut = false;
   try {
     const runTask = (async () => {
       if (!activeWorker) {
-        activeWorker = await Tesseract.createWorker('chi_tra+eng', 1, {
+        const w = await Tesseract.createWorker('chi_tra+eng', 1, {
           logger: (m) => {
-            if (!m || !m.status) return;
+            if (!m || !m.status || timedOut) return;
             const pct = Number.isFinite(m.progress) ? Math.round(m.progress * 100) : null;
             if (m.status.includes('loading language') || m.status.includes('initializing')) {
               report('正在準備繁體中文＋英文字庫' + (pct !== null ? '（' + pct + '%）' : '') + '…');
@@ -552,13 +551,22 @@ export async function recognizeByLocalOcr(fileOrBlob, onProgress) {
             }
           }
         });
+        if (timedOut) {
+          try { await w.terminate(); } catch (_) {}
+          return '';
+        }
+        activeWorker = w;
       }
+      if (timedOut) return '';
       const ret = await activeWorker.recognize(prepared.ocrDataUrl);
       return ret && ret.data && typeof ret.data.text === 'string' ? ret.data.text : '';
     })();
 
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('識字逾時，請裁細張圖或手動輸入')), OCR_TIMEOUT_MS);
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        reject(new Error('識字逾時，請裁細張圖或手動輸入'));
+      }, OCR_TIMEOUT_MS);
     });
 
     const rawText = await Promise.race([runTask, timeoutPromise]);
@@ -698,7 +706,7 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress, re
 
   const report = typeof onProgress === 'function' ? onProgress : () => {};
   report('正在壓縮截圖並交由 AI 分析價錢與片數…');
-  const prepared = await prepareOcrImage(fileOrBlob, 1080);
+  const prepared = await prepareOcrImage(fileOrBlob, 1080, { includeOcrPreprocess: false });
 
   const prompt = [
     '你係香港超市、藥房及網店（HKTVmall、萬寧、屈臣氏、百佳、惠康、一田、AEON、Amazon JP）尿片格價助手。',
@@ -737,6 +745,21 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress, re
       let respStatus = 0;
       let data = null;
 
+      const callDirectGemini = async () => {
+        const directEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+          encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
+        const directResp = await fetch(directEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
+          body: JSON.stringify(requestPayload)
+        });
+        return {
+          status: directResp.status,
+          data: await directResp.json().catch(() => ({}))
+        };
+      };
+
       if (hasRelay) {
         const relayResp = await fetch(relayCfg.url, {
           method: 'POST',
@@ -763,28 +786,14 @@ export async function recognizeByGeminiVision(fileOrBlob, apiKey, onProgress, re
           data = relayJson.body || {};
         } else {
           // 舊版 Code.gs 尚未加入 geminiProxy，改為直接呼叫測試
-          const directEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-            encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
-          const directResp = await fetch(directEndpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller ? controller.signal : undefined,
-            body: JSON.stringify(requestPayload)
-          });
-          respStatus = directResp.status;
-          data = await directResp.json().catch(() => ({}));
+          const directRes = await callDirectGemini();
+          respStatus = directRes.status;
+          data = directRes.data;
         }
       } else {
-        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-          encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key);
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller ? controller.signal : undefined,
-          body: JSON.stringify(requestPayload)
-        });
-        respStatus = resp.status;
-        data = await resp.json().catch(() => ({}));
+        const directRes = await callDirectGemini();
+        respStatus = directRes.status;
+        data = directRes.data;
       }
 
       if (respStatus < 200 || respStatus >= 300) {

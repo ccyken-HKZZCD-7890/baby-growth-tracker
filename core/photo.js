@@ -3,6 +3,7 @@
    ========================================================================== */
 
 import { generateId, toLocalDateKey, formatTimeHM } from './utils.js';
+import { downloadBlobFile } from './shell-ui.js';
 
 export function createPhotoManager({ db, getSync }) {
   /**
@@ -97,8 +98,8 @@ export function createPhotoManager({ db, getSync }) {
     const ts = Number.isFinite(Number(recordTimestamp)) ? Number(recordTimestamp) : Date.now();
     const datePart = toLocalDateKey(ts) || 'date';
     const timePart = formatTimeHM(ts).replace(':', '');
-    const photoId = 'dp_' + datePart.replace(/-/g, '') + '_' + timePart + '_' + generateId('p').slice(0, 6);
-    const fileName = 'diaper_' + datePart + '_' + timePart + '_' + photoId.slice(-6) + '.jpg';
+    const photoId = 'dp_' + datePart.replace(/-/g, '') + '_' + timePart + '_' + generateId('p');
+    const fileName = 'diaper_' + datePart + '_' + timePart + '_' + photoId.slice(-8) + '.jpg';
 
     await db.putPhoto({
       photoId,
@@ -170,14 +171,7 @@ export function createPhotoManager({ db, getSync }) {
         return { ok: true, method: 'share' };
       }
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = safeName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      downloadBlobFile(blob, safeName);
       return { ok: true, method: 'download' };
     } catch (err) {
       if (err && err.name === 'AbortError') return { ok: false, cancelled: true };

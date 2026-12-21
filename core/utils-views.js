@@ -241,6 +241,8 @@ export function buildDailySummaryIndex(allRecords) {
 export function getTimelineDataForDate(allRecords, dateKey) {
   const active = getActiveRecords(allRecords);
   const bounds = getLocalDayBounds(dateKey);
+  const startMs = bounds ? bounds.start : -Infinity;
+  const endMs = bounds ? bounds.end : Infinity;
   const sleepSegments = [];
   const events = [];
 
@@ -257,6 +259,9 @@ export function getTimelineDataForDate(allRecords, dateKey) {
   for (let i = 0; i < active.length; i += 1) {
     const r = active[i];
     if (r.category === 'sleep') {
+      const sStart = Number.isFinite(r.startTime) ? r.startTime : r.timestamp;
+      const sEnd = Number.isFinite(r.endTime) ? r.endTime : r.timestamp;
+      if (sEnd <= startMs || sStart >= endMs) continue;
       const segs = splitSleepByLocalDay(r);
       for (let s = 0; s < segs.length; s += 1) {
         if (segs[s].dateKey === dateKey) {
@@ -286,29 +291,34 @@ export function getTimelineDataForDate(allRecords, dateKey) {
         }
       }
     } else if (r.category === 'feed' && Number.isFinite(r.startTime) && Number.isFinite(r.endTime) && r.endTime > r.startTime) {
-      if (toLocalDateKey(r.timestamp) === dateKey) {
+      const inDayTs = r.timestamp >= startMs && r.timestamp < endMs;
+      const overlaps = r.endTime > startMs && r.startTime < endMs;
+      if (!inDayTs && !overlaps) continue;
+      if (inDayTs) {
         feedCount += 1;
         totalMilkMl += r.amountMl || 0;
       }
-      const fSegs = getCachedRecordIntervalSplits(r);
-      for (let s = 0; s < fSegs.length; s += 1) {
-        if (fSegs[s].dateKey === dateKey) {
-          const seg = fSegs[s];
-          events.push({
-            record: r,
-            hasDuration: true,
-            startHour: seg.startHour,
-            endHour: seg.endHour,
-            hourFloat: seg.startHour,
-            durationSec: seg.durationSec,
-            timeLabel: seg.startLabel + '–' + seg.endLabel,
-            isCrossFromPrev: seg.isCrossFromPrev,
-            isCrossToNext: seg.isCrossToNext,
-            shortText: formatRecordShortSummary(r)
-          });
+      if (overlaps) {
+        const fSegs = getCachedRecordIntervalSplits(r);
+        for (let s = 0; s < fSegs.length; s += 1) {
+          if (fSegs[s].dateKey === dateKey) {
+            const seg = fSegs[s];
+            events.push({
+              record: r,
+              hasDuration: true,
+              startHour: seg.startHour,
+              endHour: seg.endHour,
+              hourFloat: seg.startHour,
+              durationSec: seg.durationSec,
+              timeLabel: seg.startLabel + '–' + seg.endLabel,
+              isCrossFromPrev: seg.isCrossFromPrev,
+              isCrossToNext: seg.isCrossToNext,
+              shortText: formatRecordShortSummary(r)
+            });
+          }
         }
       }
-    } else if (toLocalDateKey(r.timestamp) === dateKey) {
+    } else if (r.timestamp >= startMs && r.timestamp < endMs) {
       const hourFloat = bounds ? Math.max(0, Math.min(23.98, (r.timestamp - bounds.start) / 3600000)) : 0;
       events.push({
         record: r,
@@ -358,6 +368,132 @@ export function getTimelineDataForDate(allRecords, dateKey) {
       latestWeightKg: latestWeight ? latestWeight.weightKg : null
     }
   };
+}
+
+/**
+ * 單次 O(N) 分桶建立多日時間線（供 7/14 日作息圖使用，避免 O(14*N) 重覆掃描）
+ */
+export function getMultiDayTimelineData(allRecords, dateKeys) {
+  const keys = Array.isArray(dateKeys) ? dateKeys : [];
+  const result = new Map();
+  if (keys.length === 0) return result;
+
+  let minStart = Infinity;
+  let maxEnd = -Infinity;
+  const boundsMap = new Map();
+  for (let i = 0; i < keys.length; i += 1) {
+    const dk = keys[i];
+    const b = getLocalDayBounds(dk);
+    if (!b) continue;
+    boundsMap.set(dk, b);
+    if (b.start < minStart) minStart = b.start;
+    if (b.end > maxEnd) maxEnd = b.end;
+    result.set(dk, {
+      dateKey: dk,
+      sleepSegments: [],
+      events: [],
+      summary: {
+        totalMilkMl: 0, feedCount: 0,
+        totalSleepSec: 0, nightSleepSec: 0, daySleepSec: 0,
+        wetCount: 0, dirtyCount: 0,
+        latestTempC: null, latestWeightKg: null,
+        _latestTempTs: -Infinity, _latestWeightTs: -Infinity
+      }
+    });
+  }
+
+  const active = getActiveRecords(allRecords);
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (r.category === 'sleep') {
+      const sStart = Number.isFinite(r.startTime) ? r.startTime : r.timestamp;
+      const sEnd = Number.isFinite(r.endTime) ? r.endTime : r.timestamp;
+      if (sEnd <= minStart || sStart >= maxEnd) continue;
+      const segs = splitSleepByLocalDay(r);
+      for (let s = 0; s < segs.length; s += 1) {
+        const seg = segs[s];
+        const bucket = result.get(seg.dateKey);
+        if (!bucket) continue;
+        bucket.sleepSegments.push(seg);
+        bucket.summary.totalSleepSec += seg.durationSec;
+        bucket.summary.nightSleepSec += seg.nightSec;
+        bucket.summary.daySleepSec += seg.daySec;
+        const sleepTag = seg.isCrossFromPrev
+          ? '跨夜續瞓'
+          : (seg.isCrossToNext ? '入夜拆段' : (seg.sleepKind === 'night' ? '夜睡' : '小睡'));
+        bucket.events.push({
+          record: r, isSleep: true, sleepKind: seg.sleepKind, hasDuration: true,
+          startHour: seg.startHour, endHour: seg.endHour, hourFloat: seg.startHour,
+          durationSec: seg.durationSec, timeLabel: seg.startLabel + '–' + seg.endLabel,
+          isCrossFromPrev: seg.isCrossFromPrev, isCrossToNext: seg.isCrossToNext,
+          shortText: sleepTag + ' · ' + formatDurationLabel(seg.durationSec)
+        });
+      }
+    } else if (r.category === 'feed' && Number.isFinite(r.startTime) && Number.isFinite(r.endTime) && r.endTime > r.startTime) {
+      if (r.endTime <= minStart && r.timestamp < minStart) continue;
+      if (r.startTime >= maxEnd && r.timestamp >= maxEnd) continue;
+      const tsDk = toLocalDateKey(r.timestamp);
+      const tsBucket = result.get(tsDk);
+      if (tsBucket) {
+        tsBucket.summary.feedCount += 1;
+        tsBucket.summary.totalMilkMl += r.amountMl || 0;
+      }
+      const fSegs = getCachedRecordIntervalSplits(r);
+      for (let s = 0; s < fSegs.length; s += 1) {
+        const seg = fSegs[s];
+        const bucket = result.get(seg.dateKey);
+        if (!bucket) continue;
+        bucket.events.push({
+          record: r, hasDuration: true,
+          startHour: seg.startHour, endHour: seg.endHour, hourFloat: seg.startHour,
+          durationSec: seg.durationSec, timeLabel: seg.startLabel + '–' + seg.endLabel,
+          isCrossFromPrev: seg.isCrossFromPrev, isCrossToNext: seg.isCrossToNext,
+          shortText: formatRecordShortSummary(r)
+        });
+      }
+    } else if (r.timestamp >= minStart && r.timestamp < maxEnd) {
+      const dk = toLocalDateKey(r.timestamp);
+      const bucket = result.get(dk);
+      if (!bucket) continue;
+      const b = boundsMap.get(dk);
+      const hourFloat = b ? Math.max(0, Math.min(23.98, (r.timestamp - b.start) / 3600000)) : 0;
+      bucket.events.push({
+        record: r, hasDuration: false,
+        startHour: hourFloat, endHour: hourFloat, hourFloat, durationSec: 0,
+        timeLabel: formatTimeHM(r.timestamp),
+        isCrossFromPrev: false, isCrossToNext: false,
+        shortText: formatRecordShortSummary(r)
+      });
+      if (r.category === 'feed') {
+        bucket.summary.feedCount += 1;
+        bucket.summary.totalMilkMl += r.amountMl || 0;
+      } else if (r.category === 'diaper') {
+        if (r.diaperType === 'wet' || r.diaperType === 'both') bucket.summary.wetCount += 1;
+        if (r.diaperType === 'dirty' || r.diaperType === 'both') bucket.summary.dirtyCount += 1;
+      } else if (r.category === 'health') {
+        if (r.tempC != null && r.timestamp > bucket.summary._latestTempTs) {
+          bucket.summary.latestTempC = r.tempC;
+          bucket.summary._latestTempTs = r.timestamp;
+        }
+        if (r.weightKg != null && r.timestamp > bucket.summary._latestWeightTs) {
+          bucket.summary.latestWeightKg = r.weightKg;
+          bucket.summary._latestWeightTs = r.timestamp;
+        }
+      }
+    }
+  }
+
+  result.forEach((bucket) => {
+    bucket.sleepSegments.sort((a, b) => a.segStart - b.segStart);
+    bucket.events.sort((a, b) => {
+      if (a.startHour !== b.startHour) return a.startHour - b.startHour;
+      return (b.endHour - b.startHour) - (a.endHour - a.startHour);
+    });
+    delete bucket.summary._latestTempTs;
+    delete bucket.summary._latestWeightTs;
+  });
+
+  return result;
 }
 
 /**
@@ -420,19 +556,34 @@ export function filterRecords(allRecords, options = {}) {
     ? (parseLocalDateKey(selectedDateKey) ? selectedDateKey : todayKey)
     : '';
 
+  const todayBounds = getLocalDayBounds(todayKey);
+  let rangeStart = -Infinity;
+  let rangeEnd = Infinity;
+  if (range === 'today' && todayBounds) {
+    rangeStart = todayBounds.start; rangeEnd = todayBounds.end;
+  } else if (range === 'yesterday') {
+    const yb = getLocalDayBounds(yKey);
+    if (yb) { rangeStart = yb.start; rangeEnd = yb.end; }
+  } else if (range === '3d') {
+    const sb = getLocalDayBounds(min3);
+    if (sb && todayBounds) { rangeStart = sb.start; rangeEnd = todayBounds.end; }
+  } else if (range === '7d') {
+    const sb = getLocalDayBounds(min7);
+    if (sb && todayBounds) { rangeStart = sb.start; rangeEnd = todayBounds.end; }
+  } else if (range === 'date' || range === 'selected') {
+    const tb = getLocalDayBounds(targetDate);
+    if (tb) { rangeStart = tb.start; rangeEnd = tb.end; }
+  }
+
   return active.filter((r) => {
     if (category !== 'all' && r.category !== category) return false;
     if (range === 'all') return true;
-
-    const recDay = toLocalDateKey(r.timestamp);
-    const startDay = r.category === 'sleep' && r.startTime ? toLocalDateKey(r.startTime) : recDay;
-
-    if (range === 'today') return recDay === todayKey || startDay === todayKey;
-    if (range === 'yesterday') return recDay === yKey || startDay === yKey;
-    if (range === '3d') return (recDay >= min3 && recDay <= todayKey) || (startDay >= min3 && startDay <= todayKey);
-    if (range === '7d') return (recDay >= min7 && recDay <= todayKey) || (startDay >= min7 && startDay <= todayKey);
-    if (range === 'date' || range === 'selected') return recDay === targetDate || startDay === targetDate;
-    return true;
+    const inTs = r.timestamp >= rangeStart && r.timestamp < rangeEnd;
+    if (inTs) return true;
+    if (r.category === 'sleep' && r.startTime) {
+      return r.startTime >= rangeStart && r.startTime < rangeEnd;
+    }
+    return false;
   });
 }
 
@@ -469,10 +620,18 @@ export function groupHistoryByDay(filteredRecords, options = {}) {
   }));
 }
 
-export function computeDashboardSummary(allRecords, timers, nowMs) {
-  const active = sortRecordsDesc(getActiveRecords(allRecords));
-  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const todayKey = toLocalDateKey(now);
+let _cachedDashRecordsRef = null;
+let _cachedDashTodayKey = '';
+let _cachedDashBase = null;
+
+function computeDashboardRecordBase(allRecords, todayKey) {
+  if (allRecords === _cachedDashRecordsRef && todayKey === _cachedDashTodayKey && _cachedDashBase) {
+    return _cachedDashBase;
+  }
+  const active = getActiveRecords(allRecords);
+  const todayBounds = getLocalDayBounds(todayKey);
+  const startMs = todayBounds ? todayBounds.start : -Infinity;
+  const endMs = todayBounds ? todayBounds.end : Infinity;
 
   let todayMl = 0;
   let todayFeedCount = 0;
@@ -484,29 +643,50 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
   let latestWeight = null;
   let latestHeight = null;
   let latestHead = null;
+  let latestAny = null;
 
   for (let i = 0; i < active.length; i += 1) {
     const r = active[i];
-    const key = toLocalDateKey(r.timestamp);
+    const ts = r.timestamp;
+    const isToday = ts >= startMs && ts < endMs;
+    if (!latestAny || ts > latestAny.timestamp) latestAny = r;
 
     if (r.category === 'feed') {
-      if (!latestFeed) latestFeed = r;
-      if (!latestBreast && (r.feedMode === 'breast' || r.milkType === 'direct')) latestBreast = r;
-      if (key === todayKey) {
+      if (!latestFeed || ts > latestFeed.timestamp) latestFeed = r;
+      if ((r.feedMode === 'breast' || r.milkType === 'direct') && (!latestBreast || ts > latestBreast.timestamp)) {
+        latestBreast = r;
+      }
+      if (isToday) {
         todayFeedCount += 1;
         todayMl += r.amountMl || 0;
       }
     } else if (r.category === 'sleep') {
-      if (!latestSleep) latestSleep = r;
-    } else if (r.category === 'diaper' && key === todayKey) {
+      if (!latestSleep || ts > latestSleep.timestamp) latestSleep = r;
+    } else if (r.category === 'diaper' && isToday) {
       if (r.diaperType === 'wet' || r.diaperType === 'both') todayWet += 1;
       if (r.diaperType === 'dirty' || r.diaperType === 'both') todayDirty += 1;
     } else if (r.category === 'health') {
-      if (!latestWeight && r.weightKg != null) latestWeight = r;
-      if (!latestHeight && r.heightCm != null) latestHeight = r;
-      if (!latestHead && r.headCm != null) latestHead = r;
+      if (r.weightKg != null && (!latestWeight || ts > latestWeight.timestamp)) latestWeight = r;
+      if (r.heightCm != null && (!latestHeight || ts > latestHeight.timestamp)) latestHeight = r;
+      if (r.headCm != null && (!latestHead || ts > latestHead.timestamp)) latestHead = r;
     }
   }
+
+  _cachedDashRecordsRef = allRecords;
+  _cachedDashTodayKey = todayKey;
+  _cachedDashBase = {
+    active,
+    todayMl, todayFeedCount, todayWet, todayDirty,
+    latestFeed, latestBreast, latestSleep,
+    latestWeight, latestHeight, latestHead, latestAny
+  };
+  return _cachedDashBase;
+}
+
+export function computeDashboardSummary(allRecords, timers, nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const todayKey = toLocalDateKey(now);
+  const base = computeDashboardRecordBase(allRecords, todayKey);
 
   let sleepStateLabel = '--';
   const sleepTimer = timers && timers.sleep ? sanitizeTimerState(timers.sleep) : createIdleTimer(0);
@@ -515,8 +695,8 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     sleepStateLabel = '瞓緊 ' + (h > 0 ? h + 'h' + m + 'm' : m + 'm');
-  } else if (latestSleep) {
-    const awakeMin = Math.max(0, Math.floor((now - latestSleep.timestamp) / 60000));
+  } else if (base.latestSleep) {
+    const awakeMin = Math.max(0, Math.floor((now - base.latestSleep.timestamp) / 60000));
     const h = Math.floor(awakeMin / 60);
     const m = awakeMin % 60;
     sleepStateLabel = awakeMin < 1 ? '剛起身' : '清醒 ' + (h > 0 ? h + 'h' + m + 'm' : m + 'm');
@@ -524,21 +704,32 @@ export function computeDashboardSummary(allRecords, timers, nowMs) {
     sleepStateLabel = '清醒中';
   }
 
-  const latestCompleted = active.find((r) => r.timestamp <= now) || (active.length > 0 ? active[0] : null);
+  let latestCompleted = null;
+  if (base.latestAny && base.latestAny.timestamp <= now) {
+    latestCompleted = base.latestAny;
+  } else {
+    for (let i = 0; i < base.active.length; i += 1) {
+      const r = base.active[i];
+      if (r.timestamp <= now && (!latestCompleted || r.timestamp > latestCompleted.timestamp)) {
+        latestCompleted = r;
+      }
+    }
+    if (!latestCompleted) latestCompleted = base.latestAny;
+  }
 
   return {
     todayKey,
-    sinceFeedLabel: latestFeed ? formatSinceLabel(latestFeed.timestamp, now) : '--',
+    sinceFeedLabel: base.latestFeed ? formatSinceLabel(base.latestFeed.timestamp, now) : '--',
     sleepStateLabel,
-    todayMl,
-    todayFeedCount,
-    todayWet,
-    todayDirty,
-    latestBreast,
+    todayMl: base.todayMl,
+    todayFeedCount: base.todayFeedCount,
+    todayWet: base.todayWet,
+    todayDirty: base.todayDirty,
+    latestBreast: base.latestBreast,
     latestRecord: latestCompleted,
-    latestWeight,
-    latestHeight,
-    latestHead
+    latestWeight: base.latestWeight,
+    latestHeight: base.latestHeight,
+    latestHead: base.latestHead
   };
 }
 
@@ -600,26 +791,40 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     dateKeys.push(shiftDateKey(todayKey, -i));
   }
 
+  const minDateKey = dateKeys[0];
+  const minBounds = getLocalDayBounds(minDateKey);
+  const minStartMs = minBounds ? minBounds.start : -Infinity;
+  const maxBounds = getLocalDayBounds(todayKey);
+  const maxEndMs = maxBounds ? maxBounds.end : Infinity;
+  let totalSleepSecSum = 0;
+
   const milkByDay = [];
   const sleepByDay = [];
   const diaperByDay = [];
   let totalMilk = 0;
   let totalFeeds = 0;
   let milkDaysActive = 0;
-  let totalSleepHrs = 0;
   let sleepDaysActive = 0;
   let totalWet = 0;
   let totalDirty = 0;
   let diaperDaysActive = 0;
 
   const feedsByDay = new Map();
+  const healthRecords = [];
   for (let i = 0; i < active.length; i += 1) {
     const r = active[i];
-    if (!r || r.category !== 'feed') continue;
-    const dk = toLocalDateKey(r.timestamp);
-    if (!dk) continue;
-    if (!feedsByDay.has(dk)) feedsByDay.set(dk, []);
-    feedsByDay.get(dk).push(r);
+    if (!r) continue;
+    if (r.category === 'feed') {
+      if (r.timestamp >= minStartMs && r.timestamp < maxEndMs) {
+        const dk = toLocalDateKey(r.timestamp);
+        if (dk) {
+          if (!feedsByDay.has(dk)) feedsByDay.set(dk, []);
+          feedsByDay.get(dk).push(r);
+        }
+      }
+    } else if (r.category === 'health') {
+      healthRecords.push(r);
+    }
   }
 
   for (let i = 0; i < dateKeys.length; i += 1) {
@@ -655,8 +860,8 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     const dayH = Math.round((s.daySleepSec / 3600) * 10) / 10;
     const totH = Math.round((s.totalSleepSec / 3600) * 10) / 10;
     sleepByDay.push({ dateKey: dk, label: dk.slice(5), nightH, dayH, totalH: totH });
-    if (totH > 0) {
-      totalSleepHrs += totH;
+    if (s.totalSleepSec > 0) {
+      totalSleepSecSum += s.totalSleepSec;
       sleepDaysActive += 1;
     }
 
@@ -690,10 +895,7 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     };
   });
 
-  const minDateKey = dateKeys[0];
-  const healthRecords = active
-    .filter((r) => r.category === 'health')
-    .sort((a, b) => a.timestamp - b.timestamp);
+  healthRecords.sort((a, b) => a.timestamp - b.timestamp);
 
   const tempPoints = [];
   const weightAll = [];
@@ -704,7 +906,7 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     const r = healthRecords[i];
     const dk = toLocalDateKey(r.timestamp);
     const lbl = dk.slice(5);
-    if (r.tempC != null && dk >= minDateKey) tempPoints.push({ dateKey: dk, label: lbl, value: r.tempC });
+    if (r.tempC != null && dk >= minDateKey && dk <= todayKey) tempPoints.push({ dateKey: dk, label: lbl, value: r.tempC });
     if (r.weightKg != null) weightAll.push({ dateKey: dk, label: lbl, value: r.weightKg });
     if (r.heightCm != null) heightAll.push({ dateKey: dk, label: lbl, value: r.heightCm });
     if (r.headCm != null) headAll.push({ dateKey: dk, label: lbl, value: r.headCm });
@@ -718,7 +920,7 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
     cumulativeDateKey,
     milkCumulative,
     sleepByDay,
-    avgSleepHrs: sleepDaysActive > 0 ? Math.round((totalSleepHrs / sleepDaysActive) * 10) / 10 : 0,
+    avgSleepHrs: sleepDaysActive > 0 ? Math.round(((totalSleepSecSum / 3600) / sleepDaysActive) * 10) / 10 : 0,
     diaperByDay,
     tempPoints,
     growth: {
@@ -739,14 +941,14 @@ const DEFAULT_MILK_ML_KEY = 'bb_default_milk_ml_v1';
 export function getDefaultMilkMl() {
   try {
     const raw = Number.parseInt(localStorage.getItem(DEFAULT_MILK_ML_KEY) || '', 10);
-    if (Number.isFinite(raw) && raw >= 1 && raw <= 500) return raw;
+    if (Number.isFinite(raw) && raw >= LIMITS.minMl && raw <= LIMITS.maxMl) return raw;
   } catch (_) {}
   return 60;
 }
 
 export function saveDefaultMilkMl(val) {
   const num = Number.parseInt(String(val || ''), 10);
-  if (!Number.isFinite(num) || num < 1 || num > 500) return null;
+  if (!Number.isFinite(num) || num < LIMITS.minMl || num > LIMITS.maxMl) return null;
   try {
     localStorage.setItem(DEFAULT_MILK_ML_KEY, String(num));
   } catch (_) {}
@@ -764,7 +966,7 @@ function normalizeQuickMlList(list) {
   const clean = [];
   for (let i = 0; i < list.length; i += 1) {
     const n = Number.parseInt(String(list[i] ?? ''), 10);
-    if (!Number.isFinite(n) || n < 1 || n > 500 || seen.has(n)) continue;
+    if (!Number.isFinite(n) || n < LIMITS.minMl || n > LIMITS.maxMl || seen.has(n)) continue;
     seen.add(n);
     clean.push(n);
     if (clean.length >= MAX_QUICK_ML_PRESETS) break;
@@ -867,8 +1069,8 @@ export function createQuickMlPresetsWidget({ getValue, setValue, toast }) {
 
     const doAdd = () => {
       const n = Number.parseInt(addInput.value.replace(/[^\d]/g, ''), 10);
-      if (!Number.isFinite(n) || n < 1 || n > 500) {
-        if (toast) toast('請輸入有效奶量（1–500 ml）');
+      if (!Number.isFinite(n) || n < LIMITS.minMl || n > LIMITS.maxMl) {
+        if (toast) toast('請輸入有效奶量（' + LIMITS.minMl + '–' + LIMITS.maxMl + ' ml）');
         return;
       }
       const list = getQuickMlPresets();
@@ -1184,7 +1386,11 @@ export function calculateBabyAge(birthDateKey, targetInput) {
 
   const targetDateObj = targetInput instanceof Date
     ? targetInput
-    : new Date(Number.isFinite(Number(targetInput)) ? Number(targetInput) : Date.now());
+    : (targetInput != null && targetInput !== '' && Number.isFinite(Number(targetInput))
+      ? new Date(Number(targetInput))
+      : (typeof targetInput === 'string' && parseLocalDateKey(targetInput)
+        ? parseLocalDateKey(targetInput)
+        : new Date()));
   if (Number.isNaN(targetDateObj.getTime())) {
     return { valid: false, totalDays: 0, monthsInt: 0, remDays: 0, exactMonths: 0, weeks: 0, label: '--' };
   }
@@ -1200,11 +1406,18 @@ export function calculateBabyAge(birthDateKey, targetInput) {
     return { valid: false, totalDays: diffDays, monthsInt: 0, remDays: 0, exactMonths: 0, weeks: 0, label: '早於出生日期' };
   }
 
+  const clampedMonthAnchor = (mOffset) => {
+    const y = birthNoon.getFullYear() + Math.floor((birthNoon.getMonth() + mOffset) / 12);
+    const m = ((birthNoon.getMonth() + mOffset) % 12 + 12) % 12;
+    const lastDay = new Date(y, m + 1, 0, 12, 0, 0, 0).getDate();
+    return new Date(y, m, Math.min(birthNoon.getDate(), lastDay), 12, 0, 0, 0);
+  };
+
   let monthsInt = (targetNoon.getFullYear() - birthNoon.getFullYear()) * 12 + (targetNoon.getMonth() - birthNoon.getMonth());
-  let anchor = new Date(birthNoon.getFullYear(), birthNoon.getMonth() + monthsInt, birthNoon.getDate(), 12, 0, 0, 0);
+  let anchor = clampedMonthAnchor(monthsInt);
   if (anchor.getTime() > targetNoon.getTime()) {
     monthsInt -= 1;
-    anchor = new Date(birthNoon.getFullYear(), birthNoon.getMonth() + monthsInt, birthNoon.getDate(), 12, 0, 0, 0);
+    anchor = clampedMonthAnchor(monthsInt);
   }
   const remDays = Math.max(0, Math.round((targetNoon.getTime() - anchor.getTime()) / 86400000));
   const exactMonths = Math.round((diffDays / 30.4375) * 100) / 100;
@@ -1449,16 +1662,6 @@ export function buildCsv(allRecords) {
   return '\uFEFF' + rows.join('\r\n');
 }
 
-function base64EncodeUtf8(str) {
-  if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
-    const bytes = new TextEncoder().encode(str);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin);
-  }
-  return str;
-}
-
 function base64DecodeUtf8(b64) {
   if (typeof atob === 'function' && typeof TextDecoder !== 'undefined') {
     const bin = atob(b64);
@@ -1654,21 +1857,25 @@ export function resetQuickNoteTags(category) {
   return saveQuickNoteTags(cat, getDefaultQuickNoteTagsForCategory(cat));
 }
 
-export function toggleQuickNoteTagInText(currentText, tag, maxLen = 120) {
-  const cur = String(currentText || '');
+export function toggleQuickNoteTagInText(currentText, tag, maxLen = LIMITS.maxNoteLen) {
+  const cur = String(currentText || '').trim();
   const t = String(tag || '').trim();
   if (!t) return cur;
-  if (cur.includes(t)) {
-    return cur.split(t).join('').replace(/\s+/g, ' ').trim();
+  const tokens = cur ? cur.split(/\s+/).filter(Boolean) : [];
+  const idx = tokens.indexOf(t);
+  if (idx !== -1) {
+    tokens.splice(idx, 1);
+    return tokens.join(' ');
   }
-  return (cur.trim() ? cur.trim() + ' ' + t : t).slice(0, maxLen);
+  const combined = cur ? cur + ' ' + t : t;
+  return sanitizeText(combined, maxLen);
 }
 
 export function createQuickNoteTagsWidget({
   category,
   getValue,
   setValue,
-  maxLen = 120,
+  maxLen = LIMITS.maxNoteLen,
   compact = false,
   toast = null
 }) {

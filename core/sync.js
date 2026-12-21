@@ -234,13 +234,33 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
   }
 
+  let pendingDirty = false;
+  let pendingGrowthDirty = false;
+  let configSaveChain = Promise.resolve();
+
+  function enqueueSaveSyncConfig() {
+    const snap = { ...cachedConfig };
+    configSaveChain = configSaveChain.then(() => db.saveSyncConfig(snap)).catch(() => {});
+    return configSaveChain;
+  }
+
   async function markDirtyAndSchedule(opts = {}) {
+    if (opts.growth) pendingGrowthDirty = true;
+    else pendingDirty = true;
+
     await loadConfigFromDb();
-    if (!isConfigured(cachedConfig)) return;
-    if (opts.growth) cachedConfig.growthDirty = true;
-    else cachedConfig.dirty = true;
+    if (!isConfigured(cachedConfig)) {
+      pendingDirty = false;
+      pendingGrowthDirty = false;
+      return;
+    }
+    if (pendingDirty) cachedConfig.dirty = true;
+    if (pendingGrowthDirty) cachedConfig.growthDirty = true;
+    const includeGrowth = pendingGrowthDirty;
+    pendingDirty = false;
+    pendingGrowthDirty = false;
     consecutiveErrors = 0;
-    await db.saveSyncConfig(cachedConfig);
+    await enqueueSaveSyncConfig();
     refreshBadge();
 
     if (debounceTimer) {
@@ -251,7 +271,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     if (opts.immediate) {
       syncNow({
         silent: true,
-        includeGrowth: Boolean(opts.growth),
+        includeGrowth,
         skipPhotos: Boolean(opts.skipPhotos)
       });
       scheduleNextPoll();
@@ -259,7 +279,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
 
     debounceTimer = window.setTimeout(() => {
-      syncNow({ silent: true, includeGrowth: Boolean(opts.growth) });
+      syncNow({ silent: true, includeGrowth: includeGrowth || Boolean(cachedConfig.growthDirty) });
     }, 600);
     scheduleNextPoll();
   }
@@ -411,28 +431,41 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           }
         }
 
+        const stateChanged =
+          JSON.stringify(finalTimers) !== JSON.stringify(localTimers) ||
+          JSON.stringify(mergedCustom) !== JSON.stringify(localCustom) ||
+          JSON.stringify(mergedHandover) !== JSON.stringify(localHandover) ||
+          JSON.stringify(mergedBabyProfile) !== JSON.stringify(localBabyProfile) ||
+          JSON.stringify(mergedBagChecklist) !== JSON.stringify(localBagChecklist) ||
+          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(localDiaperTracker);
+
+        const recordsChanged = !serverUnchanged || purgedChangedLocal || mergedRecs.added > 0 || mergedRecs.updated > 0;
+        const anythingChanged = recordsChanged || growthSynced || stateChanged || reconciled.clearedKinds.length > 0;
+
         if (!serverUnchanged || purgedChangedLocal) {
           await db.replaceAllRecords(mergedRecs.records);
         }
         if (growthSynced) {
           await db.replaceAllGrowth(mergedGrowth);
         }
-        await db.saveTimers(finalTimers);
-        await db.saveCustomTypes(mergedCustom);
-        await db.saveHandover(mergedHandover);
-        await db.saveBabyProfile(mergedBabyProfile);
-        await db.saveBagChecklist(mergedBagChecklist);
-        await db.saveDiaperTracker(mergedDiaperTracker);
+        if (stateChanged || reconciled.clearedKinds.length > 0) {
+          await db.saveTimers(finalTimers);
+          await db.saveCustomTypes(mergedCustom);
+          await db.saveHandover(mergedHandover);
+          await db.saveBabyProfile(mergedBabyProfile);
+          await db.saveBagChecklist(mergedBagChecklist);
+          await db.saveDiaperTracker(mergedDiaperTracker);
+        }
 
         cachedConfig.lastSyncAt = Date.now();
         cachedConfig.dirty = localMutatedDuringFlight || reconciled.clearedKinds.length > 0;
         if (growthSynced) cachedConfig.growthDirty = false;
-        await db.saveSyncConfig(cachedConfig);
+        await enqueueSaveSyncConfig();
 
         lastSuccessfulPullAt = Date.now();
 
         const conflictWarning = (data && data.conflictWarning) || mergedTimers.conflictMessage || '';
-        if (typeof onMerged === 'function') {
+        if (typeof onMerged === 'function' && (anythingChanged || conflictWarning || !opts.silent)) {
           await onMerged({
             records: mergedRecs.records,
             growth: mergedGrowth,
@@ -496,9 +529,11 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   }
 
   /* ---- Photo Remote Fetch ---- */
-  async function fetchPhoto(photoId) {
+  async function fetchPhoto(photoId, fileId = '') {
     try {
-      const data = await postGas({ action: 'getPhoto', photoId });
+      const payload = { action: 'getPhoto', photoId };
+      if (fileId) payload.fileId = fileId;
+      const data = await postGas(payload);
       return { ok: true, dataUrl: data.dataUrl || '', fileId: data.fileId || '' };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : '讀取雲端相片失敗' };
@@ -795,6 +830,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   }
 
   async function startAutoSync() {
+    if (autoSyncStarted) return;
     await loadConfigFromDb();
     autoSyncStarted = true;
 
@@ -852,6 +888,10 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       lastError = '';
       consecutiveErrors = 0;
       resetKnownServerDigest();
+      if (debounceTimer) {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
       if (pollTimerId) {
         window.clearTimeout(pollTimerId);
         pollTimerId = null;
@@ -861,7 +901,6 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     markDirtyAndSchedule,
     syncNow,
     syncFastCheck,
-    reschedulePolling: scheduleNextPoll,
     fetchPhoto,
     listDriveAudio,
     uploadDriveAudio,

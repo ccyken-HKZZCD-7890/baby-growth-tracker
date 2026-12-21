@@ -69,11 +69,10 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.6';
-export const CORE_BUILD = 'v1.5.6';
+export const APP_VERSION = 'v1.5.7';
+export const CORE_BUILD = 'v1.5.7';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
-export const DEFAULT_HOT_DAYS = 60;
 export const PHOTO_CACHE_LIMIT = 30;
 export const DRIVE_AUDIO_CACHE_LIMIT = 8;
 
@@ -115,12 +114,7 @@ export const LIMITS = Object.freeze({
 });
 
 // Backward-compatible named limit constants
-export const MIN_ML = LIMITS.minMl;
-export const MAX_ML = LIMITS.maxMl;
 export const MAX_DURATION_MIN = LIMITS.maxDurationMin;
-export const MAX_NOTE_LEN = LIMITS.maxNoteLen;
-export const SUBMIT_LOCK_MS = LIMITS.submitLockMs;
-export const AUDIO_MAX_UPLOAD_BYTES = LIMITS.audioMaxUploadBytes;
 export const AUDIO_MAX_RECORD_SEC = LIMITS.audioMaxRecordSec;
 
 /* 白噪音安撫機定時選項 */
@@ -181,25 +175,12 @@ export const NEWBORN_TODO_DEFAULT_ITEMS = Object.freeze([
   { id: 'nb_7', title: '問屯門會計部找出院數', note: '' }
 ]);
 
-export const HANDOVER_PRESETS = Object.freeze([
-  '已食維他命D',
-  '已沖涼',
-  '下餐試加10ml',
-  '留意體溫',
-  '已掃風'
-]);
-
 export const CATEGORIES = Object.freeze({
   feed: '食奶',
   sleep: '瞓覺',
   diaper: '換片',
   health: '體溫生長',
   more: '更多'
-});
-
-export const FEED_MODES = Object.freeze({
-  bottle: '飲奶量 (ml)',
-  breast: '親餵'
 });
 
 export const BREAST_SIDES = Object.freeze({

@@ -10,8 +10,13 @@ import {
   sanitizeText,
   toLocalDateKey,
   parseLocalDateKey,
-  shiftDateKey
+  shiftDateKey,
+  mergeByIdLww
 } from './utils-domain.js';
+
+function safeNowMs(nowMs) {
+  return (nowMs != null && nowMs !== '' && Number.isFinite(Number(nowMs))) ? Math.floor(Number(nowMs)) : Date.now();
+}
 
 export const DIAPER_SIZES = Object.freeze(['NB', 'S', 'M', 'L', 'XL', 'XXL']);
 
@@ -324,20 +329,6 @@ export function normalizeDiaperTracker(raw) {
   };
 }
 
-function mergeByIdLww(localList, remoteList, normalizer) {
-  const map = new Map();
-  const all = (Array.isArray(localList) ? localList : []).concat(Array.isArray(remoteList) ? remoteList : []);
-  for (let i = 0; i < all.length; i += 1) {
-    const clean = normalizer(all[i]);
-    if (!clean) continue;
-    const prev = map.get(clean.id);
-    if (!prev || clean.updatedAt > prev.updatedAt) {
-      map.set(clean.id, clean);
-    }
-  }
-  return Array.from(map.values());
-}
-
 /**
  * 跨手機／電腦無損合併（prices 與 stocks 逐項按 ID + updatedAt 合併，互不覆蓋）
  */
@@ -346,8 +337,8 @@ export function mergeDiaperTracker(localRaw, remoteRaw) {
   if (!remoteRaw || typeof remoteRaw !== 'object') return loc;
   const rem = normalizeDiaperTracker(remoteRaw);
 
-  const mergedPrices = mergeByIdLww(loc.prices, rem.prices, normalizeDiaperPriceItem);
-  const mergedStocks = mergeByIdLww(loc.stocks, rem.stocks, normalizeDiaperStockItem);
+  const mergedPrices = mergeByIdLww(loc.prices, rem.prices);
+  const mergedStocks = mergeByIdLww(loc.stocks, rem.stocks);
 
   const topFromRem = rem.updatedAt > loc.updatedAt;
   const autoDeduct = topFromRem ? rem.autoDeduct : loc.autoDeduct;
@@ -376,7 +367,7 @@ export function restoreDiaperTrackerFromBackup(currentRaw, backupRaw, nowMs) {
   const cur = normalizeDiaperTracker(currentRaw);
   if (!backupRaw || typeof backupRaw !== 'object') return cur;
   const snap = normalizeDiaperTracker(backupRaw);
-  const now = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const now = safeNowMs(nowMs);
 
   const restoreArray = (curArr, snapArr) => {
     const map = new Map();
@@ -443,7 +434,7 @@ export function countDiaperRecordsSince(records, anchorMs, beforeMs = Infinity) 
  * 計算近 7 日每日平均換片速度（若剛開始記錄未滿 7 日，按實際觀察日數精準折算）
  */
 export function computeDiaperBurnRate(records, nowMs = Date.now(), lookbackDays = 7) {
-  const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const now = safeNowMs(nowMs);
   const days = Math.max(1, Number(lookbackDays) || 7);
   const windowStart = now - days * 86400000;
   const list = Array.isArray(records) ? records : [];
@@ -487,12 +478,32 @@ export function computeDiaperBurnRate(records, nowMs = Date.now(), lookbackDays 
   };
 }
 
+function normalizeDiaperStockOnly(rawTracker) {
+  const src = rawTracker && typeof rawTracker === 'object' ? rawTracker : {};
+  const stockMap = new Map();
+  const rawStocks = Array.isArray(src.stocks) ? src.stocks : [];
+  for (let i = 0; i < rawStocks.length; i += 1) {
+    const clean = normalizeDiaperStockItem(rawStocks[i]);
+    if (!clean) continue;
+    const prev = stockMap.get(clean.id);
+    if (!prev || clean.updatedAt > prev.updatedAt) stockMap.set(clean.id, clean);
+  }
+  const stocks = Array.from(stockMap.values());
+  const rawActiveId = typeof src.activeStockId === 'string' ? src.activeStockId.trim().slice(0, LIMITS.maxIdLen) : '';
+  const activeExists = rawActiveId && stocks.some((s) => s.id === rawActiveId && !s.deletedAt);
+  return {
+    autoDeduct: src.autoDeduct !== false,
+    activeStockId: activeExists ? rawActiveId : '',
+    stocks
+  };
+}
+
 /**
  * 計算所有有效存貨嘅即時剩餘片數、包數與預計夠用日數
  */
 export function computeDiaperStockStatus(rawTracker, records, nowMs = Date.now()) {
-  const tracker = normalizeDiaperTracker(rawTracker);
-  const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const tracker = normalizeDiaperStockOnly(rawTracker);
+  const now = safeNowMs(nowMs);
   const burn = computeDiaperBurnRate(records, now, 7);
   const todayKey = toLocalDateKey(now);
 
@@ -502,7 +513,7 @@ export function computeDiaperStockStatus(rawTracker, records, nowMs = Date.now()
   const items = activeStocksRaw.map((s) => {
     const isActive = Boolean(tracker.activeStockId && s.id === tracker.activeStockId);
     const deductedCount = (isActive && tracker.autoDeduct && s.baseAnchorMs > 0)
-      ? countDiaperRecordsSince(records, s.baseAnchorMs)
+      ? countDiaperRecordsSince(records, s.baseAnchorMs, now)
       : 0;
     const remainingPieces = Math.max(0, s.basePieces - deductedCount);
     const fullPacks = Math.floor(remainingPieces / s.piecesPerPack);
@@ -554,7 +565,7 @@ export function computeDiaperStockStatus(rawTracker, records, nowMs = Date.now()
  */
 export function adjustDiaperStock(rawTracker, stockId, deltaPieces, records, nowMs = Date.now(), exactPieces = null) {
   const tracker = normalizeDiaperTracker(rawTracker);
-  const now = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const now = safeNowMs(nowMs);
   const snap = computeDiaperStockStatus(tracker, records, now);
   const curView = snap.items.find((x) => x.id === stockId);
   if (!curView) return tracker;
@@ -585,7 +596,7 @@ export function adjustDiaperStock(rawTracker, stockId, deltaPieces, records, now
  */
 export function setActiveDiaperStock(rawTracker, nextStockId, records, nowMs = Date.now()) {
   const tracker = normalizeDiaperTracker(rawTracker);
-  const now = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const now = safeNowMs(nowMs);
   const snap = computeDiaperStockStatus(tracker, records, now);
   const remMap = new Map(snap.items.map((it) => [it.id, it.remainingPieces]));
 
@@ -619,7 +630,7 @@ export function setActiveDiaperStock(rawTracker, nextStockId, records, nowMs = D
  */
 export function setDiaperAutoDeduct(rawTracker, enabled, records, nowMs = Date.now()) {
   const tracker = normalizeDiaperTracker(rawTracker);
-  const now = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const now = safeNowMs(nowMs);
   const snap = computeDiaperStockStatus(tracker, records, now);
   const activeView = snap.activeItem;
 
@@ -649,7 +660,7 @@ export function setDiaperAutoDeduct(rawTracker, enabled, records, nowMs = Date.n
 export function advanceDiaperStockCheckpoint(rawTracker, records, cutoffMs, nowMs = Date.now()) {
   const tracker = normalizeDiaperTracker(rawTracker);
   const cutoff = Number(cutoffMs);
-  const now = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const now = safeNowMs(nowMs);
   if (!Number.isFinite(cutoff) || cutoff <= 0 || !tracker.autoDeduct || !tracker.activeStockId) {
     return { tracker, changed: false };
   }
@@ -848,12 +859,6 @@ export function rankDiaperPrices(rawPrices, filter = {}) {
   return decorated;
 }
 
-export function formatUnitPriceHKD(unitPrice) {
-  const n = Number(unitPrice);
-  if (!Number.isFinite(n) || n <= 0) return '$0.00';
-  return '$' + n.toFixed(2);
-}
-
 /**
  * 即時將輸入中／Cap圖填入嘅尿片格價同過往同尺碼款式比較，直接回傳差價與最優方案
  */
@@ -866,7 +871,8 @@ export function compareDraftDiaperPrice(rawPrices, draft, excludeId = '') {
   const price = Number(String(d.totalPrice ?? '').replace(/[$,\sHKDhkd＄]/g, ''));
   const ppp = Math.round(Number(d.piecesPerPack) || 0);
   const packs = Math.max(1, Math.round(Number(d.packCount) || 1));
-  const totalPieces = ppp > 0 ? ppp * packs : 0;
+  const explicitTotal = Math.round(Number(d.totalPieces) || 0);
+  const totalPieces = ppp > 0 ? ppp * packs : (explicitTotal > 0 ? explicitTotal : 0);
 
   if (!Number.isFinite(price) || price <= 0 || totalPieces <= 0) {
     return {
@@ -886,30 +892,39 @@ export function compareDraftDiaperPrice(rawPrices, draft, excludeId = '') {
 
   const unitPrice = Math.round((price / totalPieces) * 1000) / 1000;
   const exclude = String(excludeId || '').trim();
+  const list = Array.isArray(rawPrices) ? rawPrices : [];
 
-  const peers = (Array.isArray(rawPrices) ? rawPrices : [])
-    .map(normalizeDiaperPriceItem)
-    .filter((p) =>
-      p &&
-      !p.deletedAt &&
-      p.id !== exclude &&
-      p.totalPieces > 0 &&
-      p.totalPrice > 0 &&
-      p.size === size &&
-      p.diaperKind === diaperKind
-    )
-    .sort((a, b) => {
-      if (Math.abs(a.unitPrice - b.unitPrice) > 0.0005) {
-        return a.unitPrice - b.unitPrice;
-      }
-      return b.updatedAt - a.updatedAt;
-    });
+  let peerCount = 0;
+  let bestPeer = null;
+  let brandBestPeer = null;
+  const isBetterPeer = (cand, cur) => {
+    if (!cur) return true;
+    const diff = cand.unitPrice - cur.unitPrice;
+    if (Math.abs(diff) > 0.0005) return diff < 0;
+    return cand.updatedAt > cur.updatedAt;
+  };
 
-  const bestPeer = peers[0] || null;
-  const brandPeers = brandKey
-    ? peers.filter((p) => p.brand.trim().toLowerCase() === brandKey)
-    : [];
-  const brandBestPeer = brandPeers[0] || null;
+  for (let i = 0; i < list.length; i += 1) {
+    const raw = list[i];
+    if (!raw || raw.deletedAt) continue;
+    const p = normalizeDiaperPriceItem(raw);
+    if (
+      !p ||
+      p.deletedAt ||
+      p.id === exclude ||
+      p.totalPieces <= 0 ||
+      p.totalPrice <= 0 ||
+      p.size !== size ||
+      p.diaperKind !== diaperKind
+    ) {
+      continue;
+    }
+    peerCount += 1;
+    if (isBetterPeer(p, bestPeer)) bestPeer = p;
+    if (brandKey && p.brand.trim().toLowerCase() === brandKey && isBetterPeer(p, brandBestPeer)) {
+      brandBestPeer = p;
+    }
+  }
 
   let status = 'first';
   let diffVsBest = 0;
@@ -933,7 +948,7 @@ export function compareDraftDiaperPrice(rawPrices, draft, excludeId = '') {
     unitPrice,
     size,
     diaperKind,
-    peerCount: peers.length,
+    peerCount,
     bestPeer,
     brandBestPeer,
     status,

@@ -588,16 +588,22 @@ function render() {
         el('span', { class: 'field-hint', text: '最後 30 秒平滑淡出' })
       ]),
       el('div', { class: 'wn-timer-grid', role: 'group', 'aria-label': '自動停機時間' },
-        ctx.utils.WHITENOISE_TIMERS.map((mins) => el('button', {
-          type: 'button',
-          class: 'wn-timer-pill',
-          'aria-pressed': String(wn.timerMinutes === mins),
-          text: mins === 0 ? '無限循環' : mins + ' 分鐘',
-          onClick: () => {
-            ctx.whitenoise.setWhiteNoiseTimer(mins);
-            render();
-          }
-        }))
+        (() => {
+          const timerBtns = ctx.utils.WHITENOISE_TIMERS.map((mins) => {
+            const btn = el('button', {
+              type: 'button',
+              class: 'wn-timer-pill',
+              'aria-pressed': String(wn.timerMinutes === mins),
+              text: mins === 0 ? '無限循環' : mins + ' 分鐘',
+              onClick: () => {
+                ctx.whitenoise.setWhiteNoiseTimer(mins);
+                timerBtns.forEach(([m, b]) => b.setAttribute('aria-pressed', String(m === mins)));
+              }
+            });
+            return [mins, btn];
+          });
+          return timerBtns.map(([, b]) => b);
+        })()
       )
     ])
   ]));
@@ -673,7 +679,10 @@ function render() {
                 cancelText: '保留'
               });
               if (!yes) return;
-              if (isPlayingDrive) ctx.whitenoise.stopWhiteNoise();
+              const curWn = ctx.whitenoise.getEngineState();
+              if (curWn && curWn.isPlaying && curWn.sourceType === 'clip' && curWn.activeId === 'drive_' + file.fileId) {
+                ctx.whitenoise.stopWhiteNoise();
+              }
               const res = await ctx.sync.deleteDriveAudio(file.fileId);
               if (res.ok) {
                 await removeSingleDriveAudioCache(file.fileId);
@@ -789,7 +798,10 @@ function render() {
                 cancelText: '保留'
               });
               if (!yes) return;
-              if (isPlayingClip) ctx.whitenoise.stopWhiteNoise();
+              const curWn = ctx.whitenoise.getEngineState();
+              if (curWn && curWn.isPlaying && curWn.sourceType === 'clip' && curWn.activeId === clip.id) {
+                ctx.whitenoise.stopWhiteNoise();
+              }
               local.clips = local.clips.filter((c) => c.id !== clip.id);
               await saveLocalClipsMeta();
               await deleteClipAudioData(clip.id);
@@ -829,9 +841,8 @@ function render() {
 }
 
 export default {
-  async init(sharedCtx) {
+  init(sharedCtx) {
     ctx = sharedCtx;
-    await loadLocalClipsMeta();
   },
   async mount(container) {
     rootEl = container;

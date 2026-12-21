@@ -117,6 +117,10 @@ export function createUnifiedDB(customDbName) {
           idbAvailable = false;
           resolve(null);
         };
+        req.onblocked = () => {
+          idbAvailable = false;
+          resolve(null);
+        };
       } catch (_) {
         idbAvailable = false;
         resolve(null);
@@ -158,17 +162,46 @@ export function createUnifiedDB(customDbName) {
   }
 
   async function storePut(storeName, item, keyProp) {
-    if (keyProp && item && item[keyProp] !== undefined) {
-      mem[storeName].set(item[keyProp], item);
-    }
     const db = await openDb();
-    if (!db) return true;
+    if (!db) {
+      if (keyProp && item && item[keyProp] !== undefined) {
+        mem[storeName].set(item[keyProp], item);
+      }
+      return true;
+    }
     return new Promise((resolve) => {
       try {
         const tx = db.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).put(item);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function storePutBatch(storeName, items, keyProp) {
+    const list = Array.isArray(items) ? items.filter(Boolean) : [];
+    if (list.length === 0) return true;
+    const db = await openDb();
+    if (!db) {
+      for (let i = 0; i < list.length; i += 1) {
+        if (keyProp && list[i][keyProp] !== undefined) {
+          mem[storeName].set(list[i][keyProp], list[i]);
+        }
+      }
+      return true;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const os = tx.objectStore(storeName);
+        for (let i = 0; i < list.length; i += 1) os.put(list[i]);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
       } catch (_) {
         resolve(false);
       }
@@ -176,15 +209,40 @@ export function createUnifiedDB(customDbName) {
   }
 
   async function storeDelete(storeName, key) {
-    mem[storeName].delete(key);
     const db = await openDb();
-    if (!db) return true;
+    if (!db) {
+      mem[storeName].delete(key);
+      return true;
+    }
     return new Promise((resolve) => {
       try {
         const tx = db.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).delete(key);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function storeDeleteBatch(storeName, keys) {
+    const list = Array.isArray(keys) ? keys.filter((k) => k != null && k !== '') : [];
+    if (list.length === 0) return true;
+    const db = await openDb();
+    if (!db) {
+      for (let i = 0; i < list.length; i += 1) mem[storeName].delete(list[i]);
+      return true;
+    }
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(storeName, 'readwrite');
+        const os = tx.objectStore(storeName);
+        for (let i = 0; i < list.length; i += 1) os.delete(list[i]);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
       } catch (_) {
         resolve(false);
       }
@@ -192,15 +250,17 @@ export function createUnifiedDB(customDbName) {
   }
 
   async function storeReplaceAll(storeName, items, keyProp) {
-    mem[storeName].clear();
     const list = Array.isArray(items) ? items : [];
-    for (let i = 0; i < list.length; i += 1) {
-      if (list[i] && list[i][keyProp] !== undefined) {
-        mem[storeName].set(list[i][keyProp], list[i]);
-      }
-    }
     const db = await openDb();
-    if (!db) return true;
+    if (!db) {
+      mem[storeName].clear();
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i] && list[i][keyProp] !== undefined) {
+          mem[storeName].set(list[i][keyProp], list[i]);
+        }
+      }
+      return true;
+    }
     return new Promise((resolve) => {
       try {
         const tx = db.transaction(storeName, 'readwrite');
@@ -211,6 +271,7 @@ export function createUnifiedDB(customDbName) {
         }
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
       } catch (_) {
         resolve(false);
       }
@@ -230,6 +291,13 @@ export function createUnifiedDB(customDbName) {
     const clean = normalizeRecord(rawRecord);
     if (!clean) return null;
     await storePut(STORES.records, clean, 'id');
+    return clean;
+  }
+
+  async function putRecordsBatch(rawRecords) {
+    const clean = (Array.isArray(rawRecords) ? rawRecords : []).map(normalizeRecord).filter(Boolean);
+    if (clean.length === 0) return [];
+    await storePutBatch(STORES.records, clean, 'id');
     return clean;
   }
 
@@ -255,6 +323,13 @@ export function createUnifiedDB(customDbName) {
     return clean;
   }
 
+  async function putGrowthItemsBatch(rawItems) {
+    const clean = (Array.isArray(rawItems) ? rawItems : []).map(normalizeGrowthItem).filter(Boolean);
+    if (clean.length === 0) return [];
+    await storePutBatch(STORES.growth, clean, 'id');
+    return clean;
+  }
+
   async function replaceAllGrowth(items) {
     const clean = (Array.isArray(items) ? items : []).map(normalizeGrowthItem).filter(Boolean);
     await storeReplaceAll(STORES.growth, clean, 'id');
@@ -264,6 +339,16 @@ export function createUnifiedDB(customDbName) {
   /* ========================================================================
      3. State API (Timers, Handover, Custom Types, Theme, Sync Config)
      ======================================================================== */
+
+  async function getAllStateEntries() {
+    const rows = await storeGetAll(STORES.state);
+    const map = Object.create(null);
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      if (r && typeof r.key === 'string') map[r.key] = r.value;
+    }
+    return map;
+  }
 
   async function getStateValue(key, fallback) {
     const row = await storeGet(STORES.state, key);
@@ -381,17 +466,6 @@ export function createUnifiedDB(customDbName) {
     return safe;
   }
 
-  async function getQuickLogConfig() {
-    const v = await getStateValue('ai_quick_log_config_v1', null);
-    return sanitizeKeySlotsConfig(v, 'gemini');
-  }
-
-  async function saveQuickLogConfig(cfg) {
-    const safe = sanitizeKeySlotsConfig(cfg, 'gemini');
-    await setStateValue('ai_quick_log_config_v1', safe);
-    return safe;
-  }
-
   async function getTheme() {
     const v = await getStateValue('theme', null);
     return v === 'light' || v === 'dark' ? v : null;
@@ -402,11 +476,8 @@ export function createUnifiedDB(customDbName) {
     return setStateValue('theme', theme);
   }
 
-  async function getSyncConfig() {
-    const p = await getStateValue('syncConfig', null);
-    if (!p || typeof p !== 'object') {
-      return { url: '', secret: '', deviceName: '', lastSyncAt: 0, lastPurgedAt: 0, lastBackupAt: 0, dirty: false, growthDirty: false };
-    }
+  function sanitizeSyncConfig(raw) {
+    const p = raw && typeof raw === 'object' ? raw : {};
     return {
       url: typeof p.url === 'string' ? p.url.trim() : '',
       secret: typeof p.secret === 'string' ? p.secret : '',
@@ -419,17 +490,13 @@ export function createUnifiedDB(customDbName) {
     };
   }
 
+  async function getSyncConfig() {
+    const p = await getStateValue('syncConfig', null);
+    return sanitizeSyncConfig(p);
+  }
+
   async function saveSyncConfig(cfg) {
-    const safe = {
-      url: typeof cfg.url === 'string' ? cfg.url.trim() : '',
-      secret: typeof cfg.secret === 'string' ? cfg.secret : '',
-      deviceName: typeof cfg.deviceName === 'string' ? cfg.deviceName.trim() : '',
-      lastSyncAt: Number.isFinite(Number(cfg.lastSyncAt)) ? Number(cfg.lastSyncAt) : 0,
-      lastPurgedAt: Number.isFinite(Number(cfg.lastPurgedAt)) ? Number(cfg.lastPurgedAt) : 0,
-      lastBackupAt: Number.isFinite(Number(cfg.lastBackupAt)) ? Number(cfg.lastBackupAt) : 0,
-      dirty: Boolean(cfg.dirty),
-      growthDirty: Boolean(cfg.growthDirty)
-    };
+    const safe = sanitizeSyncConfig(cfg);
     await setStateValue('syncConfig', safe);
     return safe;
   }
@@ -437,6 +504,9 @@ export function createUnifiedDB(customDbName) {
   /* ========================================================================
      4. Photo Cache API (Offline Pending Queue + 30-Photo LRU Eviction)
      ======================================================================== */
+
+  let pendingPhotoIdsKnown = false;
+  const pendingPhotoIds = new Set();
 
   async function trimPhotoCacheLRU(limit) {
     const cap = Number.isFinite(limit) ? limit : PHOTO_CACHE_LIMIT;
@@ -447,12 +517,12 @@ export function createUnifiedDB(customDbName) {
 
     uploadedOnly.sort((a, b) => (Number(a.lastAccessedAt || a.cachedAt || 0) - Number(b.lastAccessedAt || b.cachedAt || 0)));
     const excess = uploadedOnly.length - cap;
-    let evicted = 0;
+    const toDelete = [];
     for (let i = 0; i < excess; i += 1) {
-      await storeDelete(STORES.photoCache, uploadedOnly[i].photoId);
-      evicted += 1;
+      toDelete.push(uploadedOnly[i].photoId);
     }
-    return evicted;
+    await storeDeleteBatch(STORES.photoCache, toDelete);
+    return toDelete.length;
   }
 
   async function putPhoto(entry) {
@@ -462,6 +532,8 @@ export function createUnifiedDB(customDbName) {
       lastAccessedAt: Date.now()
     };
     await storePut(STORES.photoCache, enriched, 'photoId');
+    if (enriched.pendingUpload && enriched.dataUrl) pendingPhotoIds.add(enriched.photoId);
+    else pendingPhotoIds.delete(enriched.photoId);
     if (!enriched.pendingUpload) {
       await trimPhotoCacheLRU(PHOTO_CACHE_LIMIT);
     }
@@ -479,12 +551,33 @@ export function createUnifiedDB(customDbName) {
   }
 
   async function getPendingPhotoUploads() {
-    const all = await storeGetAll(STORES.photoCache);
-    return all.filter((x) => x && x.pendingUpload && x.dataUrl);
+    if (!pendingPhotoIdsKnown) {
+      const all = await storeGetAll(STORES.photoCache);
+      pendingPhotoIds.clear();
+      const pending = [];
+      for (let i = 0; i < all.length; i += 1) {
+        const x = all[i];
+        if (x && x.pendingUpload && x.dataUrl) {
+          pendingPhotoIds.add(x.photoId);
+          pending.push(x);
+        }
+      }
+      pendingPhotoIdsKnown = true;
+      return pending;
+    }
+    if (pendingPhotoIds.size === 0) return [];
+    const results = [];
+    for (const id of pendingPhotoIds) {
+      const item = await storeGet(STORES.photoCache, id);
+      if (item && item.pendingUpload && item.dataUrl) results.push(item);
+      else pendingPhotoIds.delete(id);
+    }
+    return results;
   }
 
   async function markPhotoUploaded(photoId, driveFileId) {
     const existing = await storeGet(STORES.photoCache, photoId);
+    pendingPhotoIds.delete(photoId);
     if (!existing) return false;
     const updated = {
       ...existing,
@@ -500,16 +593,14 @@ export function createUnifiedDB(customDbName) {
 
   async function clearUploadedPhotoCache() {
     const all = await storeGetAll(STORES.photoCache);
-    let cleared = 0;
+    const toDelete = [];
     for (let i = 0; i < all.length; i += 1) {
       const p = all[i];
       // Protect unsynced offline photos
-      if (p && !p.pendingUpload) {
-        await storeDelete(STORES.photoCache, p.photoId);
-        cleared += 1;
-      }
+      if (p && !p.pendingUpload) toDelete.push(p.photoId);
     }
-    return cleared;
+    await storeDeleteBatch(STORES.photoCache, toDelete);
+    return toDelete.length;
   }
 
   async function getPhotoCacheStats() {
@@ -550,9 +641,11 @@ export function createUnifiedDB(customDbName) {
     const all = await storeGetAll(STORES.archiveCache);
     if (all.length > ARCHIVE_CACHE_MAX_MONTHS) {
       all.sort((a, b) => (Number(a.cachedAt) || 0) - (Number(b.cachedAt) || 0));
+      const toDelete = [];
       for (let i = 0; i < all.length - ARCHIVE_CACHE_MAX_MONTHS; i += 1) {
-        await storeDelete(STORES.archiveCache, all[i].month);
+        toDelete.push(all[i].month);
       }
+      await storeDeleteBatch(STORES.archiveCache, toDelete);
     }
     return clean;
   }
@@ -772,10 +865,13 @@ export function createUnifiedDB(customDbName) {
     isIdbAvailable: () => idbAvailable,
     getAllRecords,
     putRecord,
+    putRecordsBatch,
     replaceAllRecords,
     getAllGrowth,
     putGrowthItem,
+    putGrowthItemsBatch,
     replaceAllGrowth,
+    getAllStateEntries,
     getStateValue,
     setStateValue,
     deleteStateValue,
@@ -793,8 +889,6 @@ export function createUnifiedDB(customDbName) {
     saveDiaperTracker,
     getDiaperOcrConfig,
     saveDiaperOcrConfig,
-    getQuickLogConfig,
-    saveQuickLogConfig,
     getTheme,
     saveTheme,
     getSyncConfig,
@@ -805,7 +899,6 @@ export function createUnifiedDB(customDbName) {
     markPhotoUploaded,
     clearUploadedPhotoCache,
     getPhotoCacheStats,
-    trimPhotoCacheLRU,
     getCachedArchive,
     putCachedArchive,
     clearArchiveCache,

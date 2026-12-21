@@ -38,9 +38,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.6 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.6');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.6');
+test('01. 版本號必須正確為 v1.5.7 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1554,5 +1554,90 @@ async function runAll() {
     ? '🎉 全部 ' + passed + ' / ' + tests.length + ' 項測試全數通過！(' + Utils.APP_VERSION + ' / ' + Utils.CORE_BUILD + ')'
     : '⚠️ 測試完成：通過 ' + passed + ' 項，失敗 ' + failed + ' 項';
 }
+
+/* ==================== v1.5.7 Regression Guards ==================== */
+
+test('v1.5.7-1. calculateBabyAge 月底不溢出（1月31日 → 3月1日 = 1個月1日，而非 1個月正）', () => {
+  const age = Utils.calculateBabyAge('2026-01-31', new Date(2026, 2, 1, 12, 0, 0, 0));
+  assertEqual(age.valid, true);
+  assertEqual(age.monthsInt, 1);
+  assertEqual(age.remDays, 1);
+});
+
+test('v1.5.7-2. el() 白名單保留 capture 屬性，並攔截 data:image/svg+xml URL', () => {
+  const inp = Utils.el('input', { type: 'file', accept: 'image/*', capture: 'environment' });
+  assertEqual(inp.getAttribute('capture'), 'environment');
+  const badLink = Utils.el('a', { href: 'data:image/svg+xml,<svg onload=alert(1)>' });
+  assertEqual(badLink.getAttribute('href'), null);
+});
+
+test('v1.5.7-3. toggleQuickNoteTagInText 不誤刪包含子字串的詞語（冇發燒 vs 發燒）', () => {
+  const next = Utils.toggleQuickNoteTagInText('冇發燒', '發燒');
+  assert(next.includes('冇發燒'), '應保留原有「冇發燒」不被子字串誤刪，實際：' + next);
+  const removed = Utils.toggleQuickNoteTagInText('冇發燒 發燒', '發燒');
+  assertEqual(removed, '冇發燒');
+});
+
+test('v1.5.7-4. computeDiaperStockStatus 嚴格遵守 nowMs 上界，不重複扣減未來換片', () => {
+  const baseMs = new Date(2026, 5, 1, 10, 0, 0, 0).getTime();
+  const tracker = {
+    version: 1,
+    autoDeduct: true,
+    activeStockId: 'stk_1',
+    updatedAt: baseMs,
+    prices: [],
+    stocks: [{
+      id: 'stk_1',
+      brand: 'Test',
+      size: 'M',
+      diaperKind: 'tape',
+      piecesPerPack: 50,
+      basePieces: 50,
+      baseAnchorMs: baseMs,
+      lowStockDays: 3,
+      updatedAt: baseMs
+    }]
+  };
+  const recs = [
+    { id: 'd1', category: 'diaper', diaperType: 'wet', timestamp: baseMs + 60000, updatedAt: baseMs + 60000, deletedAt: null },
+    { id: 'd2', category: 'diaper', diaperType: 'wet', timestamp: baseMs + 3600000 * 5, updatedAt: baseMs + 3600000 * 5, deletedAt: null }
+  ];
+  const snap = Utils.computeDiaperStockStatus(tracker, recs, baseMs + 120000);
+  assertEqual(snap.activeItem.remainingPieces, 49);
+});
+
+test('v1.5.7-5. getMultiDayTimelineData 與逐日 getTimelineDataForDate 結果一致', () => {
+  const d1 = '2026-05-10';
+  const d2 = '2026-05-11';
+  const t1 = new Date(2026, 4, 10, 14, 0, 0, 0).getTime();
+  const t2 = new Date(2026, 4, 11, 9, 30, 0, 0).getTime();
+  const recs = [
+    { id: 'f1', category: 'feed', feedMode: 'bottle', milkType: 'formula', amountMl: 120, timestamp: t1, updatedAt: t1, deletedAt: null },
+    { id: 'dp1', category: 'diaper', diaperType: 'wet', timestamp: t2, updatedAt: t2, deletedAt: null }
+  ];
+  const multi = Utils.getMultiDayTimelineData(recs, [d1, d2]);
+  const s1 = Utils.getTimelineDataForDate(recs, d1);
+  const s2 = Utils.getTimelineDataForDate(recs, d2);
+  assertEqual(multi.get(d1).summary.totalMilkMl, s1.summary.totalMilkMl);
+  assertEqual(multi.get(d2).summary.wetCount, s2.summary.wetCount);
+});
+
+test('v1.5.7-6. normalizeRecord 瓶餵清除殘留 breastSide，並限制過長食奶計時上限', () => {
+  const start = new Date(2026, 5, 1, 8, 0, 0, 0).getTime();
+  const end = start + 10 * 3600 * 1000;
+  const r = Utils.normalizeRecord({
+    id: 'f_cap',
+    category: 'feed',
+    feedMode: 'bottle',
+    breastSide: 'left',
+    milkType: 'formula',
+    amountMl: 120,
+    startTime: start,
+    endTime: end,
+    timestamp: end
+  });
+  assertEqual(r.breastSide, null);
+  assertEqual(r.durationSec, Utils.LIMITS.maxFeedDurationMin * 60);
+});
 
 runAll();

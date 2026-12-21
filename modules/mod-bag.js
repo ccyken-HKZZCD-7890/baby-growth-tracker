@@ -177,7 +177,8 @@ function render(preserveScroll = true) {
             'aria-label': '移除物品：' + item.title,
             text: '移除',
             onClick: async () => {
-              local.lists[local.activeScenario] = curItems.filter((x) => x.id !== item.id);
+              const freshList = local.lists[local.activeScenario] || [];
+              local.lists[local.activeScenario] = freshList.filter((x) => x.id !== item.id);
               await persistBagState('已移除「' + item.title + '」');
               render(true);
             }

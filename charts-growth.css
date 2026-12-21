@@ -14,7 +14,6 @@
 .chart-sub-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; color: var(--text-muted) }
 .chart-canvas-box { width: 100%; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-alt); padding: 4px }
 .chart-canvas-box svg { width: 100%; height: auto; display: block }
-.diaper-stat-text { margin: 0; font-size: 0.86rem; font-weight: 800; color: var(--diaper) }
 .growth-top-bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-md); background: var(--surface); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm) }
 .growth-top-title { display: flex; flex-direction: column; min-width: 0 }
 .growth-top-title strong { font-size: 0.92rem }

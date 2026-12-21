@@ -4,15 +4,15 @@
    2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.5.6';
+const CACHE_NAME = 'baby-tracker-shell-v1.5.7';
 const NETWORK_TIMEOUT_MS = 3500;
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './base.css?v=1.5.6',
-  './charts-growth.css?v=1.5.6',
-  './diaper-plugin.css?v=1.5.6',
+  './base.css?v=1.5.7',
+  './charts-growth.css?v=1.5.7',
+  './diaper-plugin.css?v=1.5.7',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -40,12 +40,19 @@ const PRECACHE_ASSETS = [
   './modules/mod-growth-vaccine.js',
   './modules/mod-growth-chart.js',
   './modules/mod-more.js',
+  './modules/mod-doctor.js',
+  './modules/mod-newborn-todo.js',
   './modules/mod-whitenoise.js',
   './modules/mod-bag.js',
   './modules/mod-diaper.js',
   './modules/mod-diaper-ocr-ui.js',
   './modules/mod-diaper-stock.js'
 ];
+
+function toCleanCacheKey(rawUrl) {
+  const u = new URL(rawUrl, self.location.href);
+  return u.origin + u.pathname;
+}
 
 function fetchWithTimeout(req, timeoutMs) {
   if (typeof AbortController === 'undefined') {
@@ -63,7 +70,7 @@ self.addEventListener('install', (event) => {
         PRECACHE_ASSETS.map((assetUrl) =>
           fetch(new Request(assetUrl, { cache: 'reload' })).then((resp) => {
             if (!resp || !resp.ok) throw new Error('Precache failed: ' + assetUrl);
-            return cache.put(assetUrl, resp);
+            return cache.put(toCleanCacheKey(assetUrl), resp);
           })
         )
       ))
@@ -89,21 +96,39 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  const cleanCacheKey = url.origin + url.pathname;
+  const cleanCacheKey = toCleanCacheKey(req.url);
 
+  // Navigation requests: Network-First with timeout so app updates arrive promptly
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+        .then((networkResp) => {
+          if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
+            const clone = networkResp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => {});
+          }
+          return networkResp;
+        })
+        .catch(() => caches.match(cleanCacheKey).then((cached) => (
+          cached || caches.match(toCleanCacheKey('./index.html')) || new Response('Offline', { status: 503, statusText: 'Offline' })
+        )))
+    );
+    return;
+  }
+
+  // Static versioned assets (.js, .css, .png, .webmanifest): Cache-First for instant cold start
   event.respondWith(
-    fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
-      .then((networkResp) => {
-        if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
-          const clone = networkResp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => { });
-        }
-        return networkResp;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => {
-        if (cached) return cached;
-        if (req.mode === 'navigate') return caches.match('./index.html', { ignoreSearch: true });
-        return new Response('Offline', { status: 503, statusText: 'Offline' });
-      }))
+    caches.match(cleanCacheKey).then((cached) => {
+      if (cached) return cached;
+      return fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
+        .then((networkResp) => {
+          if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
+            const clone = networkResp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => {});
+          }
+          return networkResp;
+        })
+        .catch(() => new Response('Offline', { status: 503, statusText: 'Offline' }));
+    })
   );
 });

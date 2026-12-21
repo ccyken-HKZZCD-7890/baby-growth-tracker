@@ -14,8 +14,6 @@ const local = {
   savedScrollTop: 0
 };
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
 }
@@ -25,18 +23,28 @@ function clear(node) {
 }
 
 function svgEl(tag, attrs, text) {
-  const node = document.createElementNS(SVG_NS, tag);
-  if (attrs) {
-    Object.keys(attrs).forEach((k) => node.setAttribute(k, String(attrs[k])));
-  }
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
+  return ctx.utils.svgEl(tag, attrs, text !== undefined && text !== null ? [text] : undefined);
 }
 
 function captureScrollPos() {
-  if (!rootEl) return;
-  const scroller = rootEl.querySelector('.panel-scroll-body');
-  if (scroller) local.savedScrollTop = scroller.scrollTop;
+  local.savedScrollTop = ctx.utils.captureScrollPos(rootEl);
+}
+
+let cachedSeriesRecords = null;
+let cachedSeriesDays = 0;
+let cachedSeriesToday = '';
+let cachedSeriesVal = null;
+
+function getCachedChartSeries(records, days, nowMs) {
+  const todayKey = ctx.utils.toLocalDateKey(nowMs);
+  if (records === cachedSeriesRecords && days === cachedSeriesDays && todayKey === cachedSeriesToday && cachedSeriesVal) {
+    return cachedSeriesVal;
+  }
+  cachedSeriesRecords = records;
+  cachedSeriesDays = days;
+  cachedSeriesToday = todayKey;
+  cachedSeriesVal = ctx.utils.computeChartSeries(records, days, nowMs);
+  return cachedSeriesVal;
 }
 
 function buildMilkBarSvg(points) {
@@ -459,8 +467,13 @@ function render(preserveScroll = false) {
   clear(rootEl);
 
   const { records, timers } = ctx.getState();
-  const series = ctx.utils.computeChartSeries(records, local.days, Date.now());
-  const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
+  const nowMs = Date.now();
+  const series = (local.subTab === 'milk_diaper' || local.subTab === 'sleep_temp')
+    ? getCachedChartSeries(records, local.days, nowMs)
+    : null;
+  const dash = local.subTab === 'growth'
+    ? ctx.utils.computeDashboardSummary(records, timers, nowMs)
+    : null;
 
   const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
 

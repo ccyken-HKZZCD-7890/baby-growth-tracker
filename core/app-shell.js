@@ -31,7 +31,9 @@ const MODULE_MAP = {
   more: '../modules/mod-more.js',
   whitenoise: '../modules/mod-whitenoise.js',
   bag: '../modules/mod-bag.js',
-  diaper: '../modules/mod-diaper.js'
+  diaper: '../modules/mod-diaper.js',
+  doctor: '../modules/mod-doctor.js',
+  'newborn-todo': '../modules/mod-newborn-todo.js'
 };
 
 const { el, clearEl } = Utils;
@@ -75,9 +77,9 @@ function initAppShell() {
   };
 
   const loadedModules = new Map();
+  const loadingModules = new Map();
   let currentModule = null;
   let tabSwitchSeq = 0;
-  let activeMountSeq = 0;
   let lastBlackoutTapMs = 0;
 
   let lastSummaryKey = '';
@@ -411,15 +413,16 @@ function initAppShell() {
       return nextItem || g;
     });
 
+    const growthToPut = [];
     for (let i = 0; i < nextGrowth.length; i += 1) {
       const g = nextGrowth[i];
-      if (g && g !== state.growth[i]) {
-        await db.putGrowthItem(g);
-      }
+      if (g && g !== state.growth[i]) growthToPut.push(g);
     }
+    if (growthToPut.length > 0) await db.putGrowthItemsBatch(growthToPut);
     state.growth = nextGrowth;
 
     let clearedLinked = 0;
+    const recordsToPut = [];
     const nextRecords = state.records.slice();
     for (let i = 0; i < nextRecords.length; i += 1) {
       const r = nextRecords[i];
@@ -432,15 +435,15 @@ function initAppShell() {
         });
         if (softDel) {
           nextRecords[i] = softDel;
-          await db.putRecord(softDel);
+          recordsToPut.push(softDel);
           clearedLinked += 1;
         }
       }
     }
+    if (recordsToPut.length > 0) await db.putRecordsBatch(recordsToPut);
     if (clearedLinked > 0) {
       state.records = nextRecords;
-      renderSummary();
-      notifyActiveModule('record_deleted');
+      renderHeaderSummary(true);
       scheduleSync();
     }
 
@@ -450,21 +453,30 @@ function initAppShell() {
   }
 
   async function ensureGrowthLinkedRecords() {
-    let added = 0;
+    const existingIds = new Set();
+    for (let i = 0; i < state.records.length; i += 1) {
+      const r = state.records[i];
+      if (r && r.id) existingIds.add(r.id);
+    }
+    const toAdd = [];
     for (let i = 0; i < state.growth.length; i += 1) {
       const g = state.growth[i];
       if (!g || g.deletedAt) continue;
       if ((g.kind === 'vaccine' || g.kind === 'milestone') && !g.done) continue;
       const linkedId = 'gr_rec_' + g.id;
-      if (!state.records.some((r) => r.id === linkedId)) {
+      if (!existingIds.has(linkedId)) {
         const linkedRec = Utils.buildLinkedRecordFromGrowth(g, null, g.updatedAt || Date.now());
         if (linkedRec) {
-          await upsertRecordInState(linkedRec);
-          added += 1;
+          toAdd.push(linkedRec);
+          existingIds.add(linkedId);
         }
       }
     }
-    return added;
+    if (toAdd.length > 0) {
+      await db.putRecordsBatch(toAdd);
+      state.records = Utils.sortRecordsDesc(state.records.concat(toAdd));
+    }
+    return toAdd.length;
   }
 
   async function updateTimers(nextTimers) {
@@ -574,7 +586,6 @@ function initAppShell() {
       selectedDateKey: state.selectedDateKey,
       theme: state.theme
     }),
-    isMounted: (seq) => seq === activeMountSeq,
     setSelectedDateKey: (dk) => {
       if (Utils.parseLocalDateKey(dk)) state.selectedDateKey = dk;
     },
@@ -610,7 +621,7 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    const navTabId = (tabId === 'whitenoise' || tabId === 'bag' || tabId === 'diaper')
+    const navTabId = (tabId === 'whitenoise' || tabId === 'bag' || tabId === 'diaper' || tabId === 'doctor' || tabId === 'newborn-todo')
       ? 'more'
       : (tabId === 'growth-chart' && opts && opts.from === 'charts' ? 'charts' : tabId);
 
@@ -642,14 +653,25 @@ function initAppShell() {
       clearEl(stage);
       stage.appendChild(el('div', { class: 'module-loading-state', text: '正在載入模組…' }));
       try {
-        const modUrl = MODULE_MAP[tabId] + '?v=' + encodeURIComponent(Utils.APP_VERSION);
-        const imported = await import(modUrl);
-        if (seq !== tabSwitchSeq) return;
-        mod = imported.default || imported;
-        if (typeof mod.init === 'function') {
-          await mod.init(appContext);
+        let p = loadingModules.get(tabId);
+        if (!p) {
+          const modUrl = MODULE_MAP[tabId] + '?v=' + encodeURIComponent(Utils.APP_VERSION);
+          p = import(modUrl).then(async (imported) => {
+            const loaded = imported.default || imported;
+            if (typeof loaded.init === 'function') {
+              await loaded.init(appContext);
+            }
+            loadedModules.set(tabId, loaded);
+            loadingModules.delete(tabId);
+            return loaded;
+          }).catch((err) => {
+            loadingModules.delete(tabId);
+            throw err;
+          });
+          loadingModules.set(tabId, p);
         }
-        loadedModules.set(tabId, mod);
+        mod = await p;
+        if (seq !== tabSwitchSeq) return;
       } catch (_) {
         if (seq !== tabSwitchSeq) return;
         clearEl(stage);
@@ -667,7 +689,6 @@ function initAppShell() {
     }
 
     if (seq !== tabSwitchSeq) return;
-    activeMountSeq = seq;
     currentModule = mod;
     clearEl(stage);
 
@@ -866,17 +887,19 @@ function initAppShell() {
     }
 
     const migRes = await db.migrateFromV09IfNeeded();
-    const [records, growth, timers, customTypes, handover, babyProfile, bagChecklist, diaperTracker, savedTheme] = await Promise.all([
+    const [records, growth, stateMap] = await Promise.all([
       db.getAllRecords(),
       db.getAllGrowth(),
-      db.getTimers(),
-      db.getCustomTypes(),
-      db.getHandover(),
-      db.getBabyProfile(),
-      db.getBagChecklist(),
-      db.getDiaperTracker(),
-      db.getTheme()
+      db.getAllStateEntries()
     ]);
+
+    const timers = stateMap.timers ? Utils.sanitizeTimersBundle(stateMap.timers) : Utils.createDefaultTimers();
+    const customTypes = Utils.mergeCustomTypes(stateMap.customTypes || [], []);
+    const handover = stateMap.handover ? Utils.normalizeHandover(stateMap.handover) : Utils.createEmptyHandover(0);
+    const babyProfile = Utils.normalizeBabyProfile(stateMap.baby_profile_v1);
+    const bagChecklist = Utils.normalizeBagChecklist(stateMap.mama_bag_checklist_v1);
+    const diaperTracker = Utils.normalizeDiaperTracker(stateMap.diaper_tracker_v1);
+    const savedTheme = (stateMap.theme === 'light' || stateMap.theme === 'dark') ? stateMap.theme : null;
 
     state.records = records;
     state.growth = growth;
@@ -885,7 +908,13 @@ function initAppShell() {
     state.babyProfile = babyProfile;
     state.bagChecklist = bagChecklist;
     state.diaperTracker = diaperTracker;
-    await persistTimerState(timers, { schedule: false, notify: false });
+    const now = Date.now();
+    const resolved = Utils.resolveDualRunningTimers(timers, now);
+    const reconciled = reconcileTimersWithRecords({ feed: resolved.feed, sleep: resolved.sleep }, state.records, now);
+    state.timers = reconciled.timers;
+    if (resolved.conflictResolved || reconciled.clearedKinds.length > 0) {
+      await db.saveTimers(reconciled.timers);
+    }
     await ensureGrowthLinkedRecords();
 
     const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -896,10 +925,20 @@ function initAppShell() {
   function startShellInterval() {
     if (tickIntervalId) window.clearInterval(tickIntervalId);
     tickIntervalId = window.setInterval(() => {
-      renderGlobalTimerStrip();
-      renderHeaderSummary(false);
-      if (currentModule && typeof currentModule.onTick === 'function') {
-        try { currentModule.onTick(Date.now()); } catch (_) {}
+      if (document.hidden) return;
+      const t = state.timers;
+      const hasRunningTimer = Boolean(
+        (t && t.feed && t.feed.status === 'running') ||
+        (t && t.sleep && t.sleep.status === 'running')
+      );
+      if (hasRunningTimer) {
+        renderGlobalTimerStrip();
+        renderHeaderSummary(false);
+        if (currentModule && typeof currentModule.onTick === 'function') {
+          try { currentModule.onTick(Date.now()); } catch (_) {}
+        }
+      } else {
+        renderHeaderSummary(false);
       }
     }, 1000);
   }

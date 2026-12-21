@@ -150,11 +150,10 @@ function updateLiveTimersUI(nowMs) {
   }
 }
 
-function renderFeedPanel() {
+function renderFeedPanel(dashInput) {
   const { records, timers } = ctx.getState();
-  const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
+  const dash = dashInput || ctx.utils.computeDashboardSummary(records, timers, Date.now());
   const errEl = el('p', { id: 'feed-error', class: 'field-error', role: 'alert', hidden: true });
-  const hintEl = el('p', { id: 'feed-save-hint', class: 'save-hint', 'aria-live': 'polite' });
   const saveBtn = el('button', {
     id: 'btn-save-feed',
     type: 'submit',
@@ -264,7 +263,6 @@ function renderFeedPanel() {
             local.feedAmountText = '';
             local.feedNoteText = '';
             ctx.toast('⚠️ 另一位家人剛才已完成呢餐（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
-            render();
             return;
           }
         }
@@ -507,8 +505,7 @@ function renderFeedPanel() {
     ]),
 
     el('div', { class: 'submit-area' }, [
-      saveBtn,
-      hintEl
+      saveBtn
     ])
   ]);
 }
@@ -741,60 +738,48 @@ function refreshPassiveStatusUI() {
   updateLiveTimersUI(Date.now());
 }
 
-function renderApptReminderModal(upcomingAppts) {
-  const backdrop = el('div', {
-    class: 'modal-backdrop appt-popup-backdrop',
-    role: 'dialog',
-    'aria-modal': 'true',
-    'aria-label': '覆診與睇醫生提醒'
-  });
-
+function showApptReminderModal(upcomingAppts) {
   const markDismissed = () => {
     const todayKey = ctx.utils.toLocalDateKey(Date.now());
     upcomingAppts.forEach((item) => saveDismissedApptKey(makeApptDismissKey(item, todayKey), todayKey));
-    if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    ctx.closeDynamicModal();
   };
 
-  const card = el('div', { class: 'modal-card appt-popup-card' }, [
-    el('div', { class: 'modal-header' }, [
-      el('h2', { text: '📅 覆診／睇醫生提醒' })
-    ]),
-    el('div', { class: 'modal-body appt-popup-body' }, [
-      el('p', { class: 'helper-text', text: '3 日內有以下已預約嘅覆診，請留意時間：' }),
-      el('div', { class: 'appt-popup-list' }, upcomingAppts.map((item) => {
-        const badgeCls = 'appt-badge' + (item.daysLeft === 0 ? ' is-today' : (item.daysLeft === 1 ? ' is-soon' : ''));
-        return el('div', { class: 'appt-upcoming-row' }, [
-          el('span', { class: badgeCls, text: item.relativeLabel }),
-          el('div', { class: 'appt-upcoming-main' }, [
-            el('strong', { text: item.shortDate + ' ' + item.timeHM }),
-            el('span', { class: 'appt-upcoming-summary', text: item.summary })
-          ])
-        ]);
-      })),
-      el('div', { class: 'appt-popup-actions' }, [
-        el('button', {
-          type: 'button',
-          class: 'btn-secondary',
-          text: '查看／改期',
-          onClick: () => {
-            markDismissed();
-            local.mode = 'more';
-            local.activeMoreId = 'doctor';
-            render();
-          }
-        }),
-        el('button', {
-          type: 'button',
-          class: 'btn-primary',
-          text: '我知道了，關閉',
-          onClick: markDismissed
-        })
-      ])
+  const body = el('div', { class: 'appt-popup-body' }, [
+    el('p', { class: 'helper-text', text: '3 日內有以下已預約嘅覆診，請留意時間：' }),
+    el('div', { class: 'appt-popup-list' }, upcomingAppts.map((item) => {
+      const badgeCls = 'appt-badge' + (item.daysLeft === 0 ? ' is-today' : (item.daysLeft === 1 ? ' is-soon' : ''));
+      return el('div', { class: 'appt-upcoming-row' }, [
+        el('span', { class: badgeCls, text: item.relativeLabel }),
+        el('div', { class: 'appt-upcoming-main' }, [
+          el('strong', { text: item.shortDate + ' ' + item.timeHM }),
+          el('span', { class: 'appt-upcoming-summary', text: item.summary })
+        ])
+      ]);
+    })),
+    el('div', { class: 'appt-popup-actions' }, [
+      el('button', {
+        type: 'button',
+        class: 'btn-secondary',
+        text: '查看／改期',
+        onClick: () => {
+          markDismissed();
+          ctx.switchTab('doctor');
+        }
+      }),
+      el('button', {
+        type: 'button',
+        class: 'btn-primary',
+        text: '我知道了，關閉',
+        onClick: markDismissed
+      })
     ])
   ]);
 
-  backdrop.appendChild(card);
-  return backdrop;
+  ctx.openDynamicModal({
+    title: '📅 覆診／睇醫生提醒',
+    bodyEl: body
+  });
 }
 
 function render() {
@@ -833,7 +818,7 @@ function render() {
   ));
 
   const modeBody = el('div', { class: 'mode-panel' });
-  if (local.mode === 'feed') modeBody.appendChild(renderFeedPanel());
+  if (local.mode === 'feed') modeBody.appendChild(renderFeedPanel(dash));
   else if (local.mode === 'sleep') modeBody.appendChild(renderSleepPanel());
   else if (secondaryPanels) {
     if (local.mode === 'diaper') modeBody.appendChild(secondaryPanels.renderDiaperPanel());
@@ -861,8 +846,8 @@ function render() {
   ]));
 
   rootEl.appendChild(panel);
-  if (upcomingAppts.length > 0 && !document.querySelector('.appt-popup-backdrop')) {
-    document.body.appendChild(renderApptReminderModal(upcomingAppts));
+  if (upcomingAppts.length > 0) {
+    showApptReminderModal(upcomingAppts);
   }
   updateLiveTimersUI(Date.now());
 }

@@ -95,9 +95,9 @@ function renderOptionBExpand(tl, isToday) {
       : b.events.filter((ev) => ev && ev.record && ev.record.category === detailFilter);
     const showSleepBands = detailFilter === 'all' || detailFilter === 'sleep';
     const hasSleep = showSleepBands && b.sleepBands.length > 0;
-    if (hourEvents.length === 0 && !hasSleep) continue;
-    const isNightSleep = hasSleep && b.sleepBands.some((s) => s.sleepKind === 'night');
     const isNowRow = isToday && h === nowHour;
+    if (hourEvents.length === 0 && !hasSleep && !isNowRow) continue;
+    const isNightSleep = hasSleep && b.sleepBands.some((s) => s.sleepKind === 'night');
 
     const rowClasses = ['tl-hour-row'];
     if (renderedCount === 0) rowClasses.push('is-first-hour');
@@ -344,9 +344,15 @@ function renderRoutineView(records, todayKey) {
 
   const list = el('div', { class: 'rt-day-list' });
 
+  const dayKeys = [];
   for (let i = 0; i < routineDays; i += 1) {
-    const dayKey = ctx.utils.shiftDateKey(todayKey, -i);
-    const tl = ctx.utils.getTimelineDataForDate(records, dayKey);
+    dayKeys.push(ctx.utils.shiftDateKey(todayKey, -i));
+  }
+  const multiDayMap = ctx.utils.getMultiDayTimelineData(records, dayKeys);
+
+  for (let i = 0; i < dayKeys.length; i += 1) {
+    const dayKey = dayKeys[i];
+    const tl = multiDayMap.get(dayKey) || { dateKey: dayKey, sleepSegments: [], events: [], summary: { totalMilkMl: 0, feedCount: 0, totalSleepSec: 0, nightSleepSec: 0, daySleepSec: 0, wetCount: 0, dirtyCount: 0 } };
     const s = tl.summary;
     const sleepRecordById = new Map();
     for (let eIdx = 0; eIdx < tl.events.length; eIdx += 1) {
@@ -655,6 +661,7 @@ export default {
     render(false);
   },
   unmount() {
+    pngPreviewUrl = '';
     rootEl = null;
   },
   onDataChange() {

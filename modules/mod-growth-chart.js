@@ -11,8 +11,6 @@
 let ctx = null;
 let rootEl = null;
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 const METRIC_META = Object.freeze({
   weightKg: { label: '體重 (kg)', short: '體重', unit: 'kg', color: 'var(--diaper)' },
   heightCm: { label: '身高 (cm)', short: '身高', unit: 'cm', color: 'var(--milk)' },
@@ -38,12 +36,7 @@ function clear(node) {
 }
 
 function svgEl(tag, attrs, text) {
-  const node = document.createElementNS(SVG_NS, tag);
-  if (attrs) {
-    Object.keys(attrs).forEach((k) => node.setAttribute(k, String(attrs[k])));
-  }
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
+  return ctx.utils.svgEl(tag, attrs, text !== undefined && text !== null ? [text] : undefined);
 }
 
 function syncBabyProfileFromState() {
@@ -299,9 +292,7 @@ function buildPercentileSvg(chartData, selectedIdx, onSelectPoint) {
 }
 
 function captureScrollPos() {
-  if (!rootEl) return;
-  const scroller = rootEl.querySelector('.panel-scroll-body');
-  if (scroller) local.savedScrollTop = scroller.scrollTop;
+  local.savedScrollTop = ctx.utils.captureScrollPos(rootEl);
 }
 
 function render(preserveScroll = true) {
@@ -311,7 +302,6 @@ function render(preserveScroll = true) {
 
   clear(rootEl);
 
-  const { records } = ctx.getState();
   const ageNow = local.profile.birthDate
     ? ctx.utils.calculateBabyAge(local.profile.birthDate, Date.now())
     : { valid: false, label: '未設定出生日期（填寫後自動顯示 WHO 百分位線）' };
@@ -349,7 +339,6 @@ function render(preserveScroll = true) {
       local.selectedPointIndex = -1;
       await saveBabyProfile({ ...local.profile, birthDate: nextDate }, '🎂 已更新 BB 出生日期並自動換算月齡');
       syncBabyProfileFromState();
-      render(true);
     }
   });
 
@@ -363,7 +352,6 @@ function render(preserveScroll = true) {
           onClick: async () => {
             const today = ctx.utils.toLocalDateKey(Date.now());
             await saveBabyProfile({ ...local.profile, birthDate: today }, '已預設今日為出生日期，可按日期欄修改');
-            render(true);
           }
         })
       ]);
@@ -395,7 +383,6 @@ function render(preserveScroll = true) {
             if (local.profile.sex === sexKey) return;
             local.selectedPointIndex = -1;
             await saveBabyProfile({ ...local.profile, sex: sexKey }, '已切換為' + lbl + '生長標準曲線');
-            render(true);
           }
         })))
       ])

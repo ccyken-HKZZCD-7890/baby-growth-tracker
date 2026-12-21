@@ -120,18 +120,11 @@ function computeLiveFormPreview() {
   const packs = Math.max(1, Math.round(Number(local.priceForm.packCount) || 1));
   const totalPcs = ppp > 0 ? ppp * packs : 0;
   if (Number.isFinite(p) && p > 0 && totalPcs > 0) {
-    const unit = p / totalPcs;
     return {
-      ready: true,
-      totalPcs,
-      unitLabel: 'HK$' + unit.toFixed(2) + ' / 片',
       subLabel: '合共 ' + totalPcs + ' 片（$' + p.toFixed(p % 1 === 0 ? 0 : 1) + ' ÷ ' + totalPcs + '）'
     };
   }
   return {
-    ready: false,
-    totalPcs,
-    unitLabel: '輸入價錢同片數即計 $/片',
     subLabel: totalPcs > 0 ? ('合共 ' + totalPcs + ' 片') : '未填片數'
   };
 }
@@ -702,29 +695,50 @@ function buildPriceRankingSection(tracker) {
       ])
     ]),
     totalActiveQuotes >= 3
-      ? el('input', {
-          type: 'search',
-          placeholder: '🔍 搜尋牌子、系列或鋪頭名…',
-          value: local.filterKeyword,
-          onInput: (e) => {
+      ? (() => {
+          let composing = false;
+          const inp = el('input', {
+            type: 'search',
+            placeholder: '🔍 搜尋牌子、系列或鋪頭名…',
+            value: local.filterKeyword
+          });
+          inp.addEventListener('compositionstart', () => { composing = true; });
+          inp.addEventListener('compositionend', (e) => {
+            composing = false;
             local.filterKeyword = e.target.value;
-            render(true);
-          }
-        })
+            fillPriceListInto(listWrap, tracker);
+          });
+          inp.addEventListener('input', (e) => {
+            if (composing || e.isComposing) return;
+            local.filterKeyword = e.target.value;
+            fillPriceListInto(listWrap, tracker);
+          });
+          return inp;
+        })()
       : null
   ]);
 
   const listWrap = el('div', { class: 'dp-price-list' });
 
-  if (ranked.length === 0) {
-    listWrap.appendChild(el('div', {
-      class: 'empty-state',
-      text: totalActiveQuotes === 0
-        ? '暫時未有格價記錄。你可以喺上面直接貼張網店／藥房 Cap 圖，或者手動填第一筆價錢！'
-        : '呢個篩選條件下未有格價記錄，試下切換「全部尺碼」或清空搜尋字。'
-    }));
-  } else {
-    ranked.forEach((item) => {
+  const fillPriceListInto = (container, curTracker) => {
+    clear(container);
+    const curRanked = ctx.utils.rankDiaperPrices(curTracker.prices, {
+      size: local.filterSize,
+      diaperKind: local.filterKind,
+      keyword: local.filterKeyword,
+      sortBy: local.sortBy
+    });
+    const curTotal = curTracker.prices.filter((p) => p && !p.deletedAt).length;
+    if (curRanked.length === 0) {
+      container.appendChild(el('div', {
+        class: 'empty-state',
+        text: curTotal === 0
+          ? '暫時未有格價記錄。你可以喺上面直接貼張網店／藥房 Cap 圖，或者手動填第一筆價錢！'
+          : '呢個篩選條件下未有格價記錄，試下切換「全部尺碼」或清空搜尋字。'
+      }));
+      return;
+    }
+    curRanked.forEach((item) => {
       const packDesc = item.packCount > 1
         ? ('$' + item.totalPrice + ' · ' + item.piecesPerPack + '片 × ' + item.packCount + '包（共 ' + item.totalPieces + ' 片）')
         : ('$' + item.totalPrice + ' · 單包 ' + item.totalPieces + ' 片');
@@ -733,7 +747,7 @@ function buildPriceRankingSection(tracker) {
         ? ('比同碼均價平 $' + Math.abs(item.diffVsAvg).toFixed(2) + '/片')
         : '';
 
-      listWrap.appendChild(el('article', {
+      container.appendChild(el('article', {
         class: 'dp-price-card' + (item.isBestInSize ? ' is-best' : '')
       }, [
         el('div', { class: 'dp-price-main' }, [
@@ -825,7 +839,8 @@ function buildPriceRankingSection(tracker) {
         ])
       ]));
     });
-  }
+  };
+  fillPriceListInto(listWrap, tracker);
 
   return el('div', { class: 'dp-section-stack' }, [filterCard, listWrap]);
 }
@@ -897,7 +912,7 @@ function render(preserveScroll = true) {
       buildPriceRankingSection(tracker)
     ]));
   } else {
-    scrollBody.appendChild(stockCtrl.buildStockWarehouseSection(tracker, st.records));
+    scrollBody.appendChild(stockCtrl.buildStockWarehouseSection(tracker, st.records, stockSnap));
   }
 
   panel.appendChild(fixedTop);
@@ -944,6 +959,8 @@ export default {
       boundPasteHandler = null;
     }
     ocrUi.releaseLocalOcrWorker();
+    local.ocrPreviewUrl = '';
+    local.lastScannedBlob = null;
     rootEl = null;
   },
   onDataChange(source) {

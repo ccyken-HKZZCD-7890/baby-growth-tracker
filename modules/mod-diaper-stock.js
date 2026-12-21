@@ -315,10 +315,10 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
     render(true);
   }
 
-  function buildStockWarehouseSection(tracker, records) {
+  function buildStockWarehouseSection(tracker, records, precomputedSnap = null) {
     const ctx = getCtx();
     const now = Date.now();
-    const snap = ctx.utils.computeDiaperStockStatus(tracker, records, now);
+    const snap = precomputedSnap || ctx.utils.computeDiaperStockStatus(tracker, records, now);
     const active = snap.activeItem;
 
     const burnDesc = snap.burnRate.isEstimatedDefault
@@ -385,7 +385,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
           'aria-pressed': String(snap.autoDeduct),
           text: snap.autoDeduct ? '開啟中 ✓' : '已關閉',
           onClick: async () => {
-            const next = ctx.utils.setDiaperAutoDeduct(tracker, !snap.autoDeduct, records, Date.now());
+            const st = ctx.getState();
+            const next = ctx.utils.setDiaperAutoDeduct(st.diaperTracker, !snap.autoDeduct, st.records, Date.now());
             await ctx.updateDiaperTracker(
               next,
               !snap.autoDeduct ? '⚡ 已開啟換片自動扣減存貨' : '已暫停換片自動扣減存貨'
@@ -416,7 +417,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
                     class: 'btn-mini',
                     text: '設為現正使用',
                     onClick: async () => {
-                      const next = ctx.utils.setActiveDiaperStock(tracker, stItem.id, records, Date.now());
+                      const st = ctx.getState();
+                      const next = ctx.utils.setActiveDiaperStock(st.diaperTracker, stItem.id, st.records, Date.now());
                       await ctx.updateDiaperTracker(next, '✅ 已切換現用尿片為「' + stItem.brand + ' ' + stItem.size + '碼」');
                       render(true);
                     }
@@ -443,7 +445,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             class: 'btn-secondary dp-adj-btn',
             text: '+1 包 (+' + stItem.piecesPerPack + ')',
             onClick: async () => {
-              const next = ctx.utils.adjustDiaperStock(tracker, stItem.id, stItem.piecesPerPack, records, Date.now());
+              const st = ctx.getState();
+              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, stItem.piecesPerPack, st.records, Date.now());
               await ctx.updateDiaperTracker(next, '📦 已加 1 包（+' + stItem.piecesPerPack + ' 片）');
               render(true);
             }
@@ -454,7 +457,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             disabled: stItem.remainingPieces === 0,
             text: '-1 包 (-' + stItem.piecesPerPack + ')',
             onClick: async () => {
-              const next = ctx.utils.adjustDiaperStock(tracker, stItem.id, -stItem.piecesPerPack, records, Date.now());
+              const st = ctx.getState();
+              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -stItem.piecesPerPack, st.records, Date.now());
               await ctx.updateDiaperTracker(next, '已扣減 1 包');
               render(true);
             }
@@ -464,7 +468,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             class: 'btn-secondary dp-adj-btn',
             text: '+1 片',
             onClick: async () => {
-              const next = ctx.utils.adjustDiaperStock(tracker, stItem.id, 1, records, Date.now());
+              const st = ctx.getState();
+              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, 1, st.records, Date.now());
               await ctx.updateDiaperTracker(next);
               render(true);
             }
@@ -475,7 +480,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             disabled: stItem.remainingPieces === 0,
             text: '-1 片',
             onClick: async () => {
-              const next = ctx.utils.adjustDiaperStock(tracker, stItem.id, -1, records, Date.now());
+              const st = ctx.getState();
+              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -1, st.records, Date.now());
               await ctx.updateDiaperTracker(next);
               render(true);
             }
