@@ -1,0 +1,50 @@
+# ==========================================================================
+# BB成長記錄表 — .gitignore 檔案保護規則
+# ==========================================================================
+
+# 1. 機密、金鑰與本機環境設定（切勿上傳到公開 GitHub）
+server/Code.gs
+.env
+.env.*
+*.local
+.clasp.json
+.clasprc.json
+clasprc.json
+*credentials*.json
+*secret*
+*.pem
+*.key
+
+# 2. 備份、停用、未用與暫存檔（例如舊 CSS 備份 styles.css.bk、*.停用、*.未用）
+*.bk
+*.bak
+*.停用
+*.未用
+*.tmp
+*.temp
+*.orig
+*.swp
+*~
+
+# 3. 個人匯出資料與日誌（避免誤傳寶寶記錄／CSV）
+*.csv
+baby-tracker-backup*.json
+*.log
+npm-debug.log*
+
+# 4. 系統隱藏檔（Windows / macOS）
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# 5. 編輯器與本機開發工具設定
+.vscode/
+.idea/
+*.sublime-workspace
+node_modules/
+__pycache__/
+.pytest_cache/
+/.agent
