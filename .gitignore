@@ -47,4 +47,3 @@ Desktop.ini
 node_modules/
 __pycache__/
 .pytest_cache/
-/.agent
