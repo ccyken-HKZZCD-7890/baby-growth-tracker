@@ -98,8 +98,8 @@ self.addEventListener('fetch', (event) => {
 
   const cleanCacheKey = toCleanCacheKey(req.url);
 
-  // Navigation requests: Network-First with timeout so app updates arrive promptly
-  if (req.mode === 'navigate') {
+  // Navigation & test suite requests: Network-First with timeout so app updates and tests arrive promptly
+  if (req.mode === 'navigate' || url.pathname.includes('/tests/')) {
     event.respondWith(
       fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
         .then((networkResp) => {
