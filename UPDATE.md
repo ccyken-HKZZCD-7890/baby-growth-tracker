@@ -3,8 +3,15 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7b`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7d`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7d（2026-12-22）— 修復覆診提醒彈窗空白內容及切換「快記」分頁重複彈出
+- **修復覆診提醒彈窗內容空白（`core/shell-ui.js`、`modules/mod-record.js`）**：`mod-record.js` 誤傳 `bodyEl` 而 `openDynamic()` 只支援 `content`/`bodyNode`，導致彈窗只見標題無內文同關閉按鈕；已改傳 `content` 並讓 `openDynamic()` 兼容 `bodyEl` 及重置 `onClose` 回呼。
+- **修復其他手機「快記」每轉一頁重複彈出（`modules/mod-record.js`、`core/app-shell.js`）**：補上 `onClose` 持久化當日已讀（按 `✕`／背景／`Esc`／按鈕均記錄）、將提醒檢查由 `render()` 移至 `mount()`／`visibilitychange`／`sync_merged` 與 `backup_restored`，並加入 `hasOpenModals()` 與輸入保護避免蓋住其他彈窗或輸入框；同步清理記憶體內過期日期鍵值。
+- **版本與快取對齊 `v1.5.7d`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：修正 `index.html` 殘留嘅 `app-shell.js?v=1.5.7b`，並遞增 Service Worker `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7d`（**無需重部署 `Code.gs`**）。
 
 ---
 

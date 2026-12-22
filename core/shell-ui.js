@@ -432,13 +432,15 @@ export function createModalStack({
     return close(confirmModal, { confirmed: Boolean(confirmed) });
   }
 
-  function openDynamic({ title = '詳情', content = null, bodyNode = null, focusEl = null, onClose = null } = {}) {
-    if (!dynamicModal || !dynamicBody) return;
+  function openDynamic({ title = '詳情', content = null, bodyNode = null, bodyEl = null, focusEl = null, onClose = null } = {}) {
+    if (!dynamicModal || !dynamicBody) return false;
     if (dynamicTitle) dynamicTitle.textContent = title;
     while (dynamicBody.firstChild) dynamicBody.removeChild(dynamicBody.firstChild);
-    const bodyEl = content || bodyNode;
-    if (bodyEl) dynamicBody.appendChild(bodyEl);
-    push(dynamicModal, { focusEl: focusEl || dynamicClose, onClose });
+    const resolvedBody = content || bodyNode || bodyEl;
+    if (resolvedBody) dynamicBody.appendChild(resolvedBody);
+    const entry = push(dynamicModal, { focusEl: focusEl || dynamicClose, onClose });
+    if (entry) entry.onClose = onClose;
+    return true;
   }
 
   async function closeDynamic() {

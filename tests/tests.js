@@ -19,6 +19,7 @@ import {
   runAction,
   createModalStack
 } from '../core/shell-ui.js';
+import modRecord from '../modules/mod-record.js';
 
 const tests = [];
 
@@ -38,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7b 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7b');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7b');
+test('01. 版本號必須正確為 v1.5.7d 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7d');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7d');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1657,6 +1658,167 @@ test('v1.5.7c-1. computeChartSeries 正確區分瓶餵格與親餵次數（direc
   assertEqual(series.milkCumulative[0].isDirect, false);
   assertEqual(series.milkCumulative[1].isDirect, true);
   assertEqual(series.milkCumulative[2].isDirect, false);
+});
+
+test('v1.5.7d-1. createModalStack.openDynamic 兼容 content/bodyNode/bodyEl、回傳布林並覆寫舊 onClose', async () => {
+  const dynModal = document.createElement('div');
+  dynModal.hidden = true;
+  const dynTitle = document.createElement('div');
+  const dynBody = document.createElement('div');
+  const dynClose = document.createElement('button');
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: dynModal,
+    dynamicTitle: dynTitle,
+    dynamicBody: dynBody,
+    dynamicClose: dynClose
+  });
+
+  const missingStack = createModalStack({ doc: document });
+  assertEqual(missingStack.openDynamic({ title: '無容器' }), false);
+
+  let closed1 = 0;
+  let closed2 = 0;
+  const n1 = document.createElement('span');
+  n1.textContent = '內容1';
+  assertEqual(stack.openDynamic({ title: '測試1', content: n1, onClose: () => { closed1 += 1; } }), true);
+  assertEqual(dynBody.firstChild, n1);
+
+  const n2 = document.createElement('span');
+  n2.textContent = '內容2';
+  assertEqual(stack.openDynamic({ title: '測試2', bodyNode: n2, onClose: () => { closed2 += 1; } }), true);
+  assertEqual(dynBody.firstChild, n2);
+
+  const n3 = document.createElement('span');
+  n3.textContent = '內容3';
+  assertEqual(stack.openDynamic({ title: '測試3', bodyEl: n3, onClose: null }), true);
+  assertEqual(dynBody.firstChild, n3);
+
+  await stack.closeDynamic();
+  assertEqual(closed1, 0, '覆寫後舊 onClose 不可殘留執行');
+  assertEqual(closed2, 0, '傳入 onClose: null 後舊 onClose 不可殘留執行');
+
+  const n4 = document.createElement('span');
+  n4.textContent = '內容4';
+  assertEqual(stack.openDynamic({ title: '測試4', bodyEl: n4, onClose: () => { closed2 += 1; } }), true);
+  await stack.closeDynamic();
+  assertEqual(closed2, 1, '新 onClose 應於 closeDynamic 時執行一次');
+});
+
+test('v1.5.7d-2. mod-record 覆診提醒有內文、closeDynamic 寫入當日已讀、切子頁/重掛唔重彈、唔蓋其他彈窗', async () => {
+  const storageKey = 'bb_appt_dismissed_v1';
+  const prevRaw = window.localStorage.getItem(storageKey);
+
+  const stage = document.createElement('div');
+  const dynModal = document.createElement('div');
+  dynModal.hidden = true;
+  const dynTitle = document.createElement('h2');
+  const dynBody = document.createElement('div');
+  const dynClose = document.createElement('button');
+  const otherModal = document.createElement('div');
+  otherModal.hidden = true;
+  document.body.appendChild(stage);
+  document.body.appendChild(dynModal);
+  document.body.appendChild(otherModal);
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: dynModal,
+    dynamicTitle: dynTitle,
+    dynamicBody: dynBody,
+    dynamicClose: dynClose
+  });
+
+  const now = new Date();
+  const apptTs1 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0, 0).getTime();
+  const apptTs2 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 11, 30, 0, 0).getTime();
+  const recId1 = 'test_appt_157d_' + Date.now();
+  const recId2 = 'test_appt_157d_b_' + Date.now();
+  const summary1 = '測試覆診項目-' + recId1;
+  const todayKey = Utils.toLocalDateKey(Date.now());
+  const state = {
+    records: [{
+      id: recId1,
+      category: 'more',
+      subType: 'doctor',
+      detailText: summary1,
+      note: '',
+      timestamp: apptTs1,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      deletedAt: null
+    }],
+    timers: Utils.createDefaultTimers()
+  };
+
+  const mockCtx = {
+    utils: Utils,
+    getState: () => state,
+    switchTab: () => {},
+    openEditModal: () => {},
+    openConfirmModal: async () => false,
+    openDynamicModal: (opts) => stack.openDynamic(opts),
+    closeDynamicModal: () => stack.closeDynamic(),
+    hasOpenModals: () => stack.hasOpenModals(),
+    saveRecord: async () => {},
+    updateTimers: async () => {},
+    fastSyncBeforeSave: async () => ({ ok: false, skipped: true }),
+    buildSessionRecordId,
+    findCompletedSessionRecord,
+    toast: () => {}
+  };
+
+  try {
+    modRecord.init(mockCtx);
+    modRecord.mount(stage, { mode: 'feed' });
+
+    assertEqual(dynModal.hidden, false, '有 3 日內覆診應於 mount 時開啟提醒彈窗');
+    assertEqual(dynBody.children.length, 1, '提醒彈窗必須渲染內容節點而非空白');
+    assert(dynBody.textContent.includes(summary1), '彈窗應顯示覆診摘要');
+    assert(dynBody.textContent.includes('查看／改期'), '彈窗應顯示查看／改期按鈕');
+    assert(dynBody.textContent.includes('我知道了，關閉'), '彈窗應顯示關閉按鈕');
+
+    await stack.closeDynamic();
+    assertEqual(dynModal.hidden, true);
+    const saved = JSON.parse(window.localStorage.getItem(storageKey) || '[]');
+    const expectedKey1 = recId1 + '_' + apptTs1 + '_' + todayKey;
+    assert(saved.includes(expectedKey1), '透過 ✕ / 背景 / Esc (closeDynamic) 關閉亦應寫入當日已讀');
+
+    const sleepBtn = stage.querySelector('[data-mode="sleep"]');
+    const feedBtn = stage.querySelector('[data-mode="feed"]');
+    assert(sleepBtn && feedBtn, '快記頁應有食奶及瞓覺模式切換掣');
+    sleepBtn.click();
+    feedBtn.click();
+    assertEqual(dynModal.hidden, true, '切換快記子頁唔應重彈覆診提醒');
+
+    modRecord.unmount();
+    modRecord.mount(stage, { mode: 'feed' });
+    assertEqual(dynModal.hidden, true, '同日重新掛載唔應重彈已關閉嘅覆診提醒');
+
+    state.records.push({
+      id: recId2,
+      category: 'more',
+      subType: 'doctor',
+      detailText: '第二個預約測試',
+      note: '',
+      timestamp: apptTs2,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      deletedAt: null
+    });
+    stack.push(otherModal);
+    modRecord.onDataChange('sync_merged');
+    assertEqual(dynModal.hidden, true, '其他彈窗開啟時 sync_merged 唔應蓋住或開啟覆診提醒');
+    await stack.close(otherModal);
+  } finally {
+    modRecord.unmount();
+    if (stage.parentNode) stage.parentNode.removeChild(stage);
+    if (dynModal.parentNode) dynModal.parentNode.removeChild(dynModal);
+    if (otherModal.parentNode) otherModal.parentNode.removeChild(otherModal);
+    if (prevRaw === null) window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, prevRaw);
+  }
 });
 
 runAll();
