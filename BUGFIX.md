@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-22（對應版本 **`v1.5.7b`**／快取 **`baby-tracker-shell-v1.5.7b`**）
+> **最新更新日期**：2026-12-22（對應版本 **`v1.5.7d`**／快取 **`baby-tracker-shell-v1.5.7d`**）
 
 ---
 
@@ -207,3 +207,8 @@
 
 * **真正成因**：① iPhone 開相機／相簿返 App 會觸發 `visibilitychange` 背景同步，`mod-record.js` 未保護換片附相狀態而重畫表單吞走點擊；② iOS WebKit 有機會喺背景強制關閉 IndexedDB 連線，原本冇 `onclose` / 自動重連；③ 壓相與儲存期間無按鈕狀態、錯誤文字被相片預覽推走睇唔到；④ Canvas 未釋放記憶體且 `createObjectURL` 失敗無 `FileReader` 後備。
 * **修復方法（`core/db.js`、`core/photo.js`、`modules/mod-record.js`、`modules/mod-record-panels.js`）**：加入 `onclose`/`onversionchange`＋`withDbRetry` 自動重連並如實回傳寫入失敗；壓相釋放 Canvas 並加 `FileReader` 後備；換片附相／壓縮中／儲存中保護表單唔被同步重畫；補齊「壓縮中／儲存中」按鈕狀態、即時清空 `input.value` 及錯誤 Toast。
+
+## 36. 其他手機打開「快記」覆診提醒彈窗空白無內容，兼每轉一頁重複彈出（v1.5.7d 已修復，2026-12-22）
+
+* **真正成因**：① `modules/mod-record.js` 改用 `ctx.openDynamicModal()` 時誤傳 `bodyEl`，但 `core/shell-ui.js` 嘅 `openDynamic()` 只讀取 `content` 或 `bodyNode`，令彈窗內文同底部「查看／改期」「我知道了，關閉」按鈕全部消失；② 用戶只能按右上角 `✕`、背景或 `Esc` 關閉，而 `showApptReminderModal()` 冇傳 `onClose` 回呼，關閉狀態唔會寫入 `bb_appt_dismissed_v1`；③ `render()` 每次重繪（包括切換食奶／瞓覺／換片／體溫生長／更多）都直接再呼叫彈窗且無防重入／其他彈窗檢查。主手機因舊版已記低當日已讀 key 所以未即時重現。
+* **修復方法（`core/shell-ui.js`、`core/app-shell.js`、`modules/mod-record.js`、`sw.js`）**：`openDynamic()` 兼容 `bodyEl`、回傳開啟結果並覆寫 `entry.onClose` 防舊回呼殘留；`appContext` 補出 `hasOpenModals()`；提醒改傳 `content`、`focusEl` 同 `onClose`（任何方式關閉都寫入當日已讀），並由 `render()` 移至 `mount()`、`visibilitychange` 及 `sync_merged`/`backup_restored` 檢查；同步遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7d` 及對齊 `index.html` 殘留嘅 `app-shell.js?v=1.5.7b`。

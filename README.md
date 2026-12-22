@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.5.7b（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.5.7d（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.5.7b`（2026-12-22｜iPhone 換片附相自動重連 IndexedDB 與防同步吞掣修復、全庫 5 大提速與 Cache-First 優化、修復 `localTimers`／`stack.size()`／`renderSummary`／`toast` 等問題、「更多」拆出 **`🩺 覆診／睇醫生日程`** 與 **`✅ 新生兒待辦清單`** 獨立子分頁，並將 `mod-lullaby.js` 改名停用）  
+> **目前版本**：`v1.5.7d`（2026-12-22｜修復覆診提醒彈窗空白內容及切換「快記」子頁重複彈出，對齊 `v1.5.7d` 快取與 `app-shell.js` 版本參數；含 `v1.5.7b` iPhone 換片附相自動重連 IndexedDB 與全庫提速優化）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。

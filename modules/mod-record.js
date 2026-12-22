@@ -670,6 +670,7 @@ function renderSleepPanel() {
 
 const APPT_DISMISS_STORAGE_KEY = 'bb_appt_dismissed_v1';
 const dismissedApptPopups = new Set();
+let isApptReminderOpen = false;
 
 function makeApptDismissKey(item, todayKey) {
   return item.record.id + '_' + item.record.timestamp + '_' + todayKey;
@@ -689,6 +690,9 @@ function pruneOldDismissedKeys(keys, todayKey) {
 }
 
 function loadDismissedApptKeys(todayKey) {
+  const validMem = pruneOldDismissedKeys(Array.from(dismissedApptPopups), todayKey);
+  dismissedApptPopups.clear();
+  validMem.forEach((k) => dismissedApptPopups.add(k));
   const merged = new Set(dismissedApptPopups);
   try {
     const raw = window.localStorage.getItem(APPT_DISMISS_STORAGE_KEY);
@@ -741,11 +745,29 @@ function refreshPassiveStatusUI() {
 }
 
 function showApptReminderModal(upcomingAppts) {
-  const markDismissed = () => {
+  if (!ctx || !Array.isArray(upcomingAppts) || upcomingAppts.length === 0) return;
+  if (isApptReminderOpen || (ctx.hasOpenModals && ctx.hasOpenModals())) return;
+
+  let dismissed = false;
+  const persistDismissed = () => {
+    if (dismissed) return;
+    dismissed = true;
     const todayKey = ctx.utils.toLocalDateKey(Date.now());
     upcomingAppts.forEach((item) => saveDismissedApptKey(makeApptDismissKey(item, todayKey), todayKey));
+  };
+
+  const dismissAndClose = () => {
+    persistDismissed();
+    isApptReminderOpen = false;
     ctx.closeDynamicModal();
   };
+
+  const closeBtn = el('button', {
+    type: 'button',
+    class: 'btn-primary',
+    text: '我知道了，關閉',
+    onClick: dismissAndClose
+  });
 
   const body = el('div', { class: 'appt-popup-body' }, [
     el('p', { class: 'helper-text', text: '3 日內有以下已預約嘅覆診，請留意時間：' }),
@@ -765,23 +787,51 @@ function showApptReminderModal(upcomingAppts) {
         class: 'btn-secondary',
         text: '查看／改期',
         onClick: () => {
-          markDismissed();
+          dismissAndClose();
           ctx.switchTab('doctor');
         }
       }),
-      el('button', {
-        type: 'button',
-        class: 'btn-primary',
-        text: '我知道了，關閉',
-        onClick: markDismissed
-      })
+      closeBtn
     ])
   ]);
 
-  ctx.openDynamicModal({
+  isApptReminderOpen = true;
+  const opened = ctx.openDynamicModal({
     title: '📅 覆診／睇醫生提醒',
-    bodyEl: body
+    content: body,
+    focusEl: closeBtn,
+    onClose: () => {
+      isApptReminderOpen = false;
+      persistDismissed();
+    }
   });
+  if (opened === false) {
+    isApptReminderOpen = false;
+  }
+}
+
+function maybeShowApptReminder(nowMs = Date.now()) {
+  if (!rootEl || !ctx || isApptReminderOpen) return false;
+  if (ctx.hasOpenModals && ctx.hasOpenModals()) return false;
+  if (local.isCheckingSave || local.isSavingDiaper || local.isCompressingPhoto) return false;
+  if (isUserTypingInRecordPanel()) return false;
+  if ((local.mode === 'more' && local.activeMoreId) || (local.mode === 'diaper' && local.pendingPhotoCompressed)) {
+    return false;
+  }
+
+  const todayKey = ctx.utils.toLocalDateKey(nowMs);
+  const dismissedKeys = loadDismissedApptKeys(todayKey);
+  const upcomingAppts = ctx.utils.getUpcomingDoctorAppointments(ctx.getState().records, nowMs, 3)
+    .filter((item) => !dismissedKeys.has(makeApptDismissKey(item, todayKey)));
+
+  if (upcomingAppts.length === 0) return false;
+  showApptReminderModal(upcomingAppts);
+  return true;
+}
+
+function handleVisibilityChange() {
+  if (document.hidden || !rootEl || !ctx) return;
+  maybeShowApptReminder();
 }
 
 function render() {
@@ -792,11 +842,6 @@ function render() {
   const dash = ctx.utils.computeDashboardSummary(records, timers, Date.now());
 
   const panel = el('section', { class: 'tab-panel' });
-
-  const todayKey = ctx.utils.toLocalDateKey(Date.now());
-  const dismissedKeys = loadDismissedApptKeys(todayKey);
-  const upcomingAppts = ctx.utils.getUpcomingDoctorAppointments(records, Date.now(), 3)
-    .filter((item) => !dismissedKeys.has(makeApptDismissKey(item, todayKey)));
 
   const modes = [
     ['feed', '食奶'],
@@ -848,9 +893,6 @@ function render() {
   ]));
 
   rootEl.appendChild(panel);
-  if (upcomingAppts.length > 0) {
-    showApptReminderModal(upcomingAppts);
-  }
   updateLiveTimersUI(Date.now());
 }
 
@@ -864,10 +906,14 @@ export default {
     if (opts && opts.mode && ['feed', 'sleep', 'diaper', 'health', 'more'].includes(opts.mode)) {
       local.mode = opts.mode;
     }
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     render();
+    maybeShowApptReminder();
     setTimeout(() => { loadSecondaryPanels().catch(() => {}); }, 600);
   },
   unmount() {
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     rootEl = null;
   },
   onDataChange(source) {
@@ -881,6 +927,9 @@ export default {
       return;
     }
     render();
+    if (source === 'sync_merged' || source === 'backup_restored') {
+      maybeShowApptReminder();
+    }
   },
   onTick(nowMs) {
     updateLiveTimersUI(nowMs);

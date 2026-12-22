@@ -606,6 +606,7 @@ function initAppShell() {
     openCustomManagerModal: () => modalHub?.openCustomManagerModal(),
     openDynamicModal: (opts) => modals.openDynamic(opts),
     closeDynamicModal: () => modals.closeDynamic(),
+    hasOpenModals: () => modals.hasOpenModals(),
     openPhotoViewer: (opts) => modalHub?.openPhotoViewer(opts),
     openDiaperGalleryModal: (dk) => modalHub?.openDiaperGalleryModal(dk),
     openConfirmModal: (opts) => modals.openConfirm(opts),
