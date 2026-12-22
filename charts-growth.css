@@ -11,7 +11,8 @@
 .badge-sleep { background: var(--sleep-soft); color: var(--sleep) }
 .badge-health { background: var(--health-soft); color: var(--health) }
 .badge-diaper { background: var(--diaper-soft); color: var(--diaper) }
-.chart-sub-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; color: var(--text-muted) }
+.chart-sub-legend { display: flex; gap: 6px 10px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; color: var(--text-muted) }
+.legend-star { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border: 1.2px dashed var(--milk); border-radius: 3px; color: var(--milk); font-size: 0.62rem; line-height: 1; vertical-align: -1px; background: transparent }
 .chart-canvas-box { width: 100%; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-alt); padding: 4px }
 .chart-canvas-box svg { width: 100%; height: auto; display: block }
 .growth-top-bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-md); background: var(--surface); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm) }

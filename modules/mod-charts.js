@@ -49,17 +49,25 @@ function getCachedChartSeries(records, days, nowMs) {
 
 function buildMilkBarSvg(points) {
   const W = 360;
-  const H = 166;
+  const H = 208;
   const padL = 34;
   const padR = 10;
   const padT = 26;
   const padB = 26;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
+  const DIRECT_BLOCK_H = 14;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日總奶量堆疊柱狀圖' });
   const maxVal = Math.max(300, ...points.map((p) => p.value));
-  const yMax = Math.ceil(maxVal / 100) * 100;
+  let yMax = Math.ceil(maxVal / 100) * 100;
+  for (let guard = 0; guard < 5; guard += 1) {
+    const overflow = points.some((p) => (
+      ((p.value || 0) / yMax) * plotH + (p.directCount || 0) * DIRECT_BLOCK_H > plotH
+    ));
+    if (!overflow) break;
+    yMax += 100;
+  }
 
   [0, 0.5, 1].forEach((ratio) => {
     const y = padT + plotH * (1 - ratio);
@@ -104,6 +112,36 @@ function buildMilkBarSvg(points) {
       }));
     });
 
+    const directCount = p.directCount || 0;
+    if (directCount > 0) {
+      for (let d = 0; d < directCount; d += 1) {
+        const avail = Math.max(0, yCursor - padT);
+        if (avail <= 0) break;
+        let blockH = Math.min(DIRECT_BLOCK_H, avail / (directCount - d));
+        if (blockH < 4) blockH = Math.min(4, avail);
+        yCursor -= blockH;
+        svg.appendChild(svgEl('rect', {
+          x: x.toFixed(1),
+          y: yCursor.toFixed(1),
+          width: barW.toFixed(1),
+          height: blockH.toFixed(1),
+          rx: 1.5,
+          fill: 'transparent',
+          stroke: 'var(--milk)',
+          'stroke-width': 1.2,
+          'stroke-dasharray': '2.5 1.8'
+        }));
+        svg.appendChild(svgEl('text', {
+          x: (x + barW / 2).toFixed(1),
+          y: (yCursor + blockH / 2 + 0.5).toFixed(1),
+          'text-anchor': 'middle',
+          'dominant-baseline': 'central',
+          'font-size': Math.min(9.5, Math.max(5.5, Math.min(barW * 0.72, blockH * 0.75))).toFixed(1),
+          fill: 'var(--milk)'
+        }, '★'));
+      }
+    }
+
     if (points.length <= 7 && (p.value > 0 || p.feedCount > 0)) {
       const topY = Math.max(18, yCursor - 3);
       svg.appendChild(svgEl('text', {
@@ -141,7 +179,7 @@ function buildMilkBarSvg(points) {
 
 function buildMilkCumulativeSvg(points) {
   const W = 360;
-  const H = 166;
+  const H = 208;
   const padL = 36;
   const padR = 14;
   const padT = 22;
@@ -183,10 +221,31 @@ function buildMilkCumulativeSvg(points) {
 
   const stride = coords.length > 8 ? 2 : 1;
   coords.forEach((c, idx) => {
-    const dotColor = c.p.milkType === 'breast_bottle'
-      ? 'var(--sleep-day)'
-      : (c.p.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)');
-    svg.appendChild(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 3.5, fill: dotColor, stroke: 'var(--surface)', 'stroke-width': 1 }));
+    const isDirect = Boolean(c.p.isDirect || c.p.amountMl <= 0);
+    if (isDirect) {
+      svg.appendChild(svgEl('circle', {
+        cx: c.x.toFixed(1),
+        cy: c.y.toFixed(1),
+        r: 5,
+        fill: 'var(--surface)',
+        stroke: 'var(--milk)',
+        'stroke-width': 1.2,
+        'stroke-dasharray': '2 1.5'
+      }));
+      svg.appendChild(svgEl('text', {
+        x: c.x.toFixed(1),
+        y: (c.y + 0.5).toFixed(1),
+        'text-anchor': 'middle',
+        'dominant-baseline': 'central',
+        'font-size': 7.5,
+        fill: 'var(--milk)'
+      }, '★'));
+    } else {
+      const dotColor = c.p.milkType === 'breast_bottle'
+        ? 'var(--sleep-day)'
+        : (c.p.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)');
+      svg.appendChild(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 3.5, fill: dotColor, stroke: 'var(--surface)', 'stroke-width': 1 }));
+    }
     if (idx % stride === 0 || idx === coords.length - 1) {
       svg.appendChild(svgEl('text', {
         x: c.x.toFixed(1),
@@ -549,7 +608,8 @@ function render(preserveScroll = false) {
         el('div', { class: 'chart-sub-legend' }, [
           el('span', null, [el('span', { class: 'legend-dot dot-milk', 'aria-hidden': 'true' }), ' 配方奶']),
           el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 母乳瓶餵']),
-          el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 混合'])
+          el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 混合']),
+          el('span', null, [el('span', { class: 'legend-star', 'aria-hidden': 'true', text: '★' }), ' 親餵'])
         ]),
         milkToggle
       ]),

@@ -830,10 +830,16 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
   for (let i = 0; i < dateKeys.length; i += 1) {
     const dk = dateKeys[i];
     const s = dailyIndex.get(dk) || createEmptyDayBucket();
-    const dayMeals = (feedsByDay.get(dk) || [])
+    const rawDayFeeds = feedsByDay.get(dk) || [];
+    let directCount = 0;
+    const dayMeals = rawDayFeeds
       .slice()
       .sort((a, b) => a.timestamp - b.timestamp)
-      .filter((r) => (r.amountMl || 0) > 0)
+      .filter((r) => {
+        if ((r.amountMl || 0) > 0) return true;
+        directCount += 1;
+        return false;
+      })
       .map((r) => ({
         amountMl: r.amountMl || 0,
         milkType: r.milkType || 'formula',
@@ -848,6 +854,7 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
       breastMl: s.breastMl,
       mixedMl: s.mixedMl,
       feedCount: s.feedCount,
+      directCount,
       meals: dayMeals
     });
     if (s.totalMilkMl > 0 || s.feedCount > 0) {
@@ -886,11 +893,13 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
   const cumDayFeeds = (feedsByDay.get(cumulativeDateKey) || []).slice().sort((a, b) => a.timestamp - b.timestamp);
   let cumRunning = 0;
   const milkCumulative = cumDayFeeds.map((r) => {
-    cumRunning += r.amountMl || 0;
+    const amountMl = r.amountMl || 0;
+    cumRunning += amountMl;
     return {
       timeLabel: formatTimeHM(r.timestamp),
-      amountMl: r.amountMl || 0,
+      amountMl,
       milkType: r.milkType || 'formula',
+      isDirect: amountMl <= 0,
       cumulativeMl: cumRunning
     };
   });

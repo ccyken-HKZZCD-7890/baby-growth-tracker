@@ -1640,4 +1640,23 @@ test('v1.5.7-6. normalizeRecord 瓶餵清除殘留 breastSide，並限制過長�
   assertEqual(r.durationSec, Utils.LIMITS.maxFeedDurationMin * 60);
 });
 
+test('v1.5.7c-1. computeChartSeries 正確區分瓶餵格與親餵次數（directCount & isDirect）', () => {
+  const day = new Date(2026, 11, 22, 12, 0, 0, 0).getTime();
+  const recs = [
+    { id: 'mf1', category: 'feed', feedMode: 'bottle', milkType: 'formula', amountMl: 90, timestamp: day - 3600000 * 3, updatedAt: day, deletedAt: null },
+    { id: 'mf2', category: 'feed', feedMode: 'breast', milkType: 'direct', amountMl: 0, timestamp: day - 3600000 * 2, updatedAt: day, deletedAt: null },
+    { id: 'mf3', category: 'feed', feedMode: 'bottle', milkType: 'formula', amountMl: 90, timestamp: day - 3600000 * 1, updatedAt: day, deletedAt: null }
+  ];
+  const series = Utils.computeChartSeries(recs, 7, day);
+  const todayBar = series.milkByDay[series.milkByDay.length - 1];
+  assertEqual(todayBar.value, 180);
+  assertEqual(todayBar.feedCount, 3);
+  assertEqual(todayBar.meals.length, 2);
+  assertEqual(todayBar.directCount, 1);
+  assertEqual(series.milkCumulative.length, 3);
+  assertEqual(series.milkCumulative[0].isDirect, false);
+  assertEqual(series.milkCumulative[1].isDirect, true);
+  assertEqual(series.milkCumulative[2].isDirect, false);
+});
+
 runAll();
