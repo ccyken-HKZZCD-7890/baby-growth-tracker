@@ -3,8 +3,24 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.6`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7b`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7b（2026-12-22）— iPhone 換片附相防失靈強化、單元測試第 28 項修復與全庫提速重構
+- **iPhone 換片附相「冇反應」全面修復（`core/db.js`、`core/photo.js`、`modules/mod-record.js`、`modules/mod-record-panels.js`）**：
+  - `core/db.js` 監聽 `db.onclose` / `db.onversionchange`，並加入 `withDbRetry` 自動重連機制，解決 iOS Safari 開相機返 App 時靜默斬斷 IndexedDB 連線問題；`putRecord` / `putPhoto` 失敗如實回傳 `null`/`false`。
+  - `core/photo.js` 壓縮完即釋放 Canvas 記憶體（`width=0; height=0`），`URL.createObjectURL` 失敗自動回退 `FileReader`；儲存失敗拋出明確錯誤。
+  - `modules/mod-record.js` 背景同步（`sync_merged`）遇見換片面板已附相／壓縮中／儲存中時不再重畫拆表單吞掣。
+  - `modules/mod-record-panels.js` 揀相即清空 `input.value`、加「⏳ 正在壓縮相片…」與「⏳ 正在儲存…」按鈕狀態，儲存失敗同時彈底部 Toast（避免細芒睇唔到表單內錯誤）。
+- **修復單元測試第 28 項（`core/shell-ui.js`）**：補回 `createModalStack().size()`，66/66 單元測試回復一致。
+- **v1.5.7 全面優化與重構（已含於本版）**：
+  - 修復 `clearAllGrowth()` 嘅 `renderSummary` Crash、`shell-modal-edit.js` 嘅 `toast` 誤指 DOM 元素、同步 `dirty` 競態、相片/疫苗/加固 ID 截斷撞碼、尿片格價搜尋 IME 斷焦、`calculateBabyAge` 月底溢出、`toggleQuickNoteTagInText` 誤刪子字串、白噪音刪除唔停聲及防重入、覆診彈窗走 `openDynamicModal`、iOS 16px 防放大與 `theme-color` 衝突等問題。
+  - 5 大運行提速：`sw.js` 靜態資源改 Cache-First 統一快取鍵；`db.js` 加 `pendingPhotoIds` 免輪詢讀幾 MB 相片並改單次 `getAllStateEntries()` 啟動；`sync.js` 跳過無變更重寫／重繪並修復 `localTimers` 變數名；`mod-timeline.js` 改用單次 O(N) `getMultiDayTimelineData`；`mod-history.js` 加 O(N) 相片計數 Map＋搜尋防抖＋每批 30 日分頁；`mod-charts.js` 按需計算與快取；`core/diaper-ocr.js` Gemini 路徑跳過像素前處理；`core/shell-modal-edit.js` 相簿改 3 路並發；`server/Code.gs` 鎖定 `Asia/Hong_Kong`、唯讀與 `geminiProxy` 唔搶全域鎖、相片 `fileId` 直讀及單次 `setValues` 寫表。
+  - 「更多」嘅 **`🩺 覆診／睇醫生日程`**（`modules/mod-doctor.js`）與 **`✅ 新生兒待辦清單`**（`modules/mod-newborn-todo.js`）拆為獨立子分頁（附 `← 返回更多` 固定頂欄）。
+  - 清理死碼與抽共用 helper（`mergeByIdLww`、`captureScrollPos`、`svgEl`），並將 `modules/mod-lullaby.js` 改名停用為 `mod-lullaby.js.停用`。
+  - *註：如先前已為 `v1.5.7` 部署過新版 `server/Code.gs`，今次 `v1.5.7b` **無需重部署 `Code.gs`**。*
 
 ---
 

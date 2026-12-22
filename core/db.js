@@ -110,8 +110,14 @@ export function createUnifiedDB(customDbName) {
           }
         };
         req.onsuccess = () => {
+          const db = req.result;
+          db.onclose = () => { dbPromise = null; };
+          db.onversionchange = () => {
+            try { db.close(); } catch (_) {}
+            dbPromise = null;
+          };
           idbAvailable = true;
-          resolve(req.result);
+          resolve(db);
         };
         req.onerror = () => {
           idbAvailable = false;
@@ -131,150 +137,171 @@ export function createUnifiedDB(customDbName) {
 
   /* ---- Generic Low-Level Store Helpers ---- */
 
+  async function withDbRetry(op) {
+    let db = await openDb();
+    if (!db) return op(null, false);
+    const res = await op(db, true);
+    if (res && res.__retry) {
+      dbPromise = null;
+      db = await openDb();
+      if (!db) return op(null, false);
+      const res2 = await op(db, false);
+      return res2 && res2.__retry ? res2.fallback : res2;
+    }
+    return res;
+  }
+
   async function storeGetAll(storeName) {
-    const db = await openDb();
-    if (!db) return Array.from(mem[storeName].values());
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).getAll();
-        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
-        req.onerror = () => resolve(Array.from(mem[storeName].values()));
-      } catch (_) {
-        resolve(Array.from(mem[storeName].values()));
-      }
+    return withDbRetry((db, allowRetry) => {
+      if (!db) return Promise.resolve(Array.from(mem[storeName].values()));
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+          req.onerror = () => resolve(Array.from(mem[storeName].values()));
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: Array.from(mem[storeName].values()) } : Array.from(mem[storeName].values()));
+        }
+      });
     });
   }
 
   async function storeGet(storeName, key) {
-    const db = await openDb();
-    if (!db) return mem[storeName].get(key) || null;
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).get(key);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(mem[storeName].get(key) || null);
-      } catch (_) {
-        resolve(mem[storeName].get(key) || null);
-      }
+    return withDbRetry((db, allowRetry) => {
+      if (!db) return Promise.resolve(mem[storeName].get(key) || null);
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(mem[storeName].get(key) || null);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: mem[storeName].get(key) || null } : (mem[storeName].get(key) || null));
+        }
+      });
     });
   }
 
   async function storePut(storeName, item, keyProp) {
-    const db = await openDb();
-    if (!db) {
-      if (keyProp && item && item[keyProp] !== undefined) {
-        mem[storeName].set(item[keyProp], item);
+    return withDbRetry((db, allowRetry) => {
+      if (!db) {
+        if (keyProp && item && item[keyProp] !== undefined) {
+          mem[storeName].set(item[keyProp], item);
+        }
+        return Promise.resolve(true);
       }
-      return true;
-    }
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        tx.objectStore(storeName).put(item);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
-      }
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).put(item);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: false } : false);
+        }
+      });
     });
   }
 
   async function storePutBatch(storeName, items, keyProp) {
     const list = Array.isArray(items) ? items.filter(Boolean) : [];
     if (list.length === 0) return true;
-    const db = await openDb();
-    if (!db) {
-      for (let i = 0; i < list.length; i += 1) {
-        if (keyProp && list[i][keyProp] !== undefined) {
-          mem[storeName].set(list[i][keyProp], list[i]);
+    return withDbRetry((db, allowRetry) => {
+      if (!db) {
+        for (let i = 0; i < list.length; i += 1) {
+          if (keyProp && list[i][keyProp] !== undefined) {
+            mem[storeName].set(list[i][keyProp], list[i]);
+          }
         }
+        return Promise.resolve(true);
       }
-      return true;
-    }
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        const os = tx.objectStore(storeName);
-        for (let i = 0; i < list.length; i += 1) os.put(list[i]);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
-      }
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          const os = tx.objectStore(storeName);
+          for (let i = 0; i < list.length; i += 1) os.put(list[i]);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: false } : false);
+        }
+      });
     });
   }
 
   async function storeDelete(storeName, key) {
-    const db = await openDb();
-    if (!db) {
-      mem[storeName].delete(key);
-      return true;
-    }
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        tx.objectStore(storeName).delete(key);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
+    return withDbRetry((db, allowRetry) => {
+      if (!db) {
+        mem[storeName].delete(key);
+        return Promise.resolve(true);
       }
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: false } : false);
+        }
+      });
     });
   }
 
   async function storeDeleteBatch(storeName, keys) {
     const list = Array.isArray(keys) ? keys.filter((k) => k != null && k !== '') : [];
     if (list.length === 0) return true;
-    const db = await openDb();
-    if (!db) {
-      for (let i = 0; i < list.length; i += 1) mem[storeName].delete(list[i]);
-      return true;
-    }
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        const os = tx.objectStore(storeName);
-        for (let i = 0; i < list.length; i += 1) os.delete(list[i]);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
+    return withDbRetry((db, allowRetry) => {
+      if (!db) {
+        for (let i = 0; i < list.length; i += 1) mem[storeName].delete(list[i]);
+        return Promise.resolve(true);
       }
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          const os = tx.objectStore(storeName);
+          for (let i = 0; i < list.length; i += 1) os.delete(list[i]);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: false } : false);
+        }
+      });
     });
   }
 
   async function storeReplaceAll(storeName, items, keyProp) {
     const list = Array.isArray(items) ? items : [];
-    const db = await openDb();
-    if (!db) {
-      mem[storeName].clear();
-      for (let i = 0; i < list.length; i += 1) {
-        if (list[i] && list[i][keyProp] !== undefined) {
-          mem[storeName].set(list[i][keyProp], list[i]);
-        }
-      }
-      return true;
-    }
-    return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, 'readwrite');
-        const os = tx.objectStore(storeName);
-        os.clear();
+    return withDbRetry((db, allowRetry) => {
+      if (!db) {
+        mem[storeName].clear();
         for (let i = 0; i < list.length; i += 1) {
-          if (list[i]) os.put(list[i]);
+          if (list[i] && list[i][keyProp] !== undefined) {
+            mem[storeName].set(list[i][keyProp], list[i]);
+          }
         }
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      } catch (_) {
-        resolve(false);
+        return Promise.resolve(true);
       }
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          const os = tx.objectStore(storeName);
+          os.clear();
+          for (let i = 0; i < list.length; i += 1) {
+            if (list[i]) os.put(list[i]);
+          }
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (_) {
+          resolve(allowRetry ? { __retry: true, fallback: false } : false);
+        }
+      });
     });
   }
 
@@ -290,8 +317,8 @@ export function createUnifiedDB(customDbName) {
   async function putRecord(rawRecord) {
     const clean = normalizeRecord(rawRecord);
     if (!clean) return null;
-    await storePut(STORES.records, clean, 'id');
-    return clean;
+    const ok = await storePut(STORES.records, clean, 'id');
+    return ok ? clean : null;
   }
 
   async function putRecordsBatch(rawRecords) {
@@ -531,7 +558,8 @@ export function createUnifiedDB(customDbName) {
       ...entry,
       lastAccessedAt: Date.now()
     };
-    await storePut(STORES.photoCache, enriched, 'photoId');
+    const ok = await storePut(STORES.photoCache, enriched, 'photoId');
+    if (!ok) return false;
     if (enriched.pendingUpload && enriched.dataUrl) pendingPhotoIds.add(enriched.photoId);
     else pendingPhotoIds.delete(enriched.photoId);
     if (!enriched.pendingUpload) {

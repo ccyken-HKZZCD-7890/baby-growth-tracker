@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-22（對應版本 **`v1.5.6`**／快取 **`baby-tracker-shell-v1.5.6`**）
+> **最新更新日期**：2026-12-22（對應版本 **`v1.5.7b`**／快取 **`baby-tracker-shell-v1.5.7b`**）
 
 ---
 
@@ -197,3 +197,13 @@
 
 * **真正成因**：原本 15 秒待機／8 秒計時輪詢太密、逾時僅 15 秒，加上 iOS 切走 App 中斷連線，單次失敗即刻轉紅燈。
 * **修復方法（`core/sync.js`）**：放寬輪詢至待機 45 秒／計時中 15 秒、逾時延至 25 秒、連續失敗 2 次先轉「同步異常」並退避重試（最高 180 秒）；背景隱藏時嘅靜默中斷唔計失敗。
+
+## 34. v1.5.7 同步拋出 `Can't find variable: localTimers` 及 `stack.size is not a function`（v1.5.7b 已修復，2026-12-22）
+
+* **真正成因**：① `core/sync.js` 比較 `stateChanged` 時誤寫未定義變數 `localTimers` 等（應為 `latestLocal.*`），加上新版 Cache-First `sw.js` 留住舊快取令部分裝置持續報錯；② 清理死碼時誤刪 `createModalStack().size()`（`tests/tests.js` 第 28 項使用中）。
+* **修復方法（`core/sync.js`、`core/shell-ui.js`、`sw.js`）**：全部改回 `latestLocal.*`、補回 `size: () => stack.length`，並遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7b` 強制所有裝置更新。
+
+## 35. iPhone 換片附相後撳「即時記錄換片」冇反應或記唔到（v1.5.7b 已修復，2026-12-22）
+
+* **真正成因**：① iPhone 開相機／相簿返 App 會觸發 `visibilitychange` 背景同步，`mod-record.js` 未保護換片附相狀態而重畫表單吞走點擊；② iOS WebKit 有機會喺背景強制關閉 IndexedDB 連線，原本冇 `onclose` / 自動重連；③ 壓相與儲存期間無按鈕狀態、錯誤文字被相片預覽推走睇唔到；④ Canvas 未釋放記憶體且 `createObjectURL` 失敗無 `FileReader` 後備。
+* **修復方法（`core/db.js`、`core/photo.js`、`modules/mod-record.js`、`modules/mod-record-panels.js`）**：加入 `onclose`/`onversionchange`＋`withDbRetry` 自動重連並如實回傳寫入失敗；壓相釋放 Canvas 並加 `FileReader` 後備；換片附相／壓縮中／儲存中保護表單唔被同步重畫；補齊「壓縮中／儲存中」按鈕狀態、即時清空 `input.value` 及錯誤 Toast。

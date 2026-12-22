@@ -79,17 +79,31 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       class: 'sr-only',
       onChange: async (e) => {
         const f = e.target.files && e.target.files[0];
+        e.target.value = '';
         if (!f) return;
+        local.isCompressingPhoto = true;
+        render();
         try {
           const comp = await ctx.photo.compressImageFile(f, 1200);
           local.pendingPhotoCompressed = comp;
           local.pendingPhotoThumbUrl = comp.dataUrl;
-          render();
           ctx.toast('📷 已壓縮相片，儲存後會自動同步至 Google Drive');
         } catch (err) {
-          ctx.toast(err.message || '處理相片失敗');
+          ctx.toast('⚠️ ' + (err && err.message ? err.message : '處理相片失敗'));
+        } finally {
+          local.isCompressingPhoto = false;
+          render();
         }
       }
+    });
+
+    const saveDiaperBtn = el('button', {
+      type: 'submit',
+      class: 'btn-primary-save btn-theme-diaper',
+      disabled: Boolean(local.isCompressingPhoto || local.isSavingDiaper),
+      text: local.isCompressingPhoto
+        ? '⏳ 正在壓縮相片…'
+        : (local.isSavingDiaper ? '⏳ 正在儲存…' : '✅ 即時記錄換片')
     });
 
     return el('form', {
@@ -98,8 +112,15 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       onSubmit: async (e) => {
         e.preventDefault();
         errEl.hidden = true;
+        if (local.isCompressingPhoto) {
+          ctx.toast('⏳ 相片壓縮中，請稍候 1 秒再按儲存');
+          return;
+        }
         if (!local.submitGuard.tryAcquire()) return;
 
+        local.isSavingDiaper = true;
+        saveDiaperBtn.disabled = true;
+        saveDiaperBtn.textContent = '⏳ 正在儲存…';
         try {
           const now = Date.now();
           let photoId = null;
@@ -120,16 +141,22 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             updatedAt: now,
             deletedAt: null
           };
-          await ctx.saveRecord(rec, '✅ 已即時記錄換片' + (photoId ? '（附相片）' : ''));
+          const savedRec = await ctx.saveRecord(rec, '✅ 已即時記錄換片' + (photoId ? '（附相片）' : ''));
+          if (!savedRec) {
+            throw new Error('儲存換片記錄失敗，請再試一次');
+          }
           local.pendingPhotoCompressed = null;
           local.pendingPhotoThumbUrl = '';
           local.diaperNoteText = '';
-          render();
         } catch (err) {
-          errEl.textContent = err && err.message ? err.message : '儲存換片失敗';
+          const msg = err && err.message ? err.message : '儲存換片失敗';
+          errEl.textContent = msg;
           errEl.hidden = false;
+          ctx.toast('⚠️ ' + msg);
         } finally {
+          local.isSavingDiaper = false;
           local.submitGuard.releaseInFlight();
+          render();
         }
       }
     }, [
@@ -201,7 +228,12 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         el('div', { class: 'photo-attach-box' }, [
           el('label', { for: 'input-diaper-photo', class: 'btn-secondary photo-pick-label', text: '📷 影相／揀相存入 Google Drive' }),
           photoInput,
-          el('span', { class: 'helper-text', text: local.pendingPhotoCompressed ? '已揀選相片（離線暫存，有網即上 Drive）' : '未附相片（可選）' }),
+          el('span', {
+            class: 'helper-text',
+            text: local.isCompressingPhoto
+              ? '⏳ 正在壓縮相片…'
+              : (local.pendingPhotoCompressed ? '已揀選相片（離線暫存，有網即上 Drive）' : '未附相片（可選）')
+          }),
           local.pendingPhotoCompressed ? el('button', {
             type: 'button',
             class: 'btn-mini',
@@ -240,7 +272,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       ]),
 
       el('div', { class: 'submit-area' }, [
-        el('button', { type: 'submit', class: 'btn-primary-save btn-theme-diaper', text: '✅ 即時記錄換片' }),
+        saveDiaperBtn,
         el('button', {
           type: 'button',
           class: 'btn-secondary btn-full',

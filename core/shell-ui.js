@@ -454,6 +454,7 @@ export function createModalStack({
     resolveTopConfirm,
     openDynamic,
     closeDynamic,
+    size: () => stack.length,
     hasOpenModals: () => stack.length > 0
   };
 }

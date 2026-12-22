@@ -48,6 +48,8 @@ const local = {
   healthInputs: { temp: '', weight: '', height: '', head: '', note: '' },
   moreDrafts: {},
   isCheckingSave: false,
+  isCompressingPhoto: false,
+  isSavingDiaper: false,
   submitGuard: null
 };
 
@@ -869,8 +871,12 @@ export default {
     rootEl = null;
   },
   onDataChange(source) {
-    if (local.isCheckingSave) return;
-    if (source === 'sync_merged' && (isUserTypingInRecordPanel() || (local.mode === 'more' && local.activeMoreId))) {
+    if (local.isCheckingSave || local.isSavingDiaper) return;
+    if (source === 'sync_merged' && (
+      isUserTypingInRecordPanel() ||
+      (local.mode === 'more' && local.activeMoreId) ||
+      (local.mode === 'diaper' && (local.pendingPhotoCompressed || local.isCompressingPhoto))
+    )) {
       refreshPassiveStatusUI();
       return;
     }

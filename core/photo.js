@@ -36,6 +36,8 @@ export function createPhotoManager({ db, getSync }) {
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          canvas.width = 0;
+          canvas.height = 0;
           const base64 = dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : '';
           if (typeof cleanupFn === 'function') cleanupFn();
           resolve({
@@ -51,6 +53,18 @@ export function createPhotoManager({ db, getSync }) {
         }
       };
 
+      const loadViaFileReader = () => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('讀取相片失敗'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('無法解讀相片格式'));
+          img.onload = () => renderImageToJpeg(img, null);
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      };
+
       if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
         const objUrl = URL.createObjectURL(file);
         const cleanup = () => {
@@ -59,22 +73,14 @@ export function createPhotoManager({ db, getSync }) {
         const img = new Image();
         img.onerror = () => {
           cleanup();
-          reject(new Error('無法解讀相片格式'));
+          loadViaFileReader();
         };
         img.onload = () => renderImageToJpeg(img, cleanup);
         img.src = objUrl;
         return;
       }
 
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('讀取相片失敗'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('無法解讀相片格式'));
-        img.onload = () => renderImageToJpeg(img, null);
-        img.src = String(reader.result || '');
-      };
-      reader.readAsDataURL(file);
+      loadViaFileReader();
     });
   }
 
@@ -101,7 +107,7 @@ export function createPhotoManager({ db, getSync }) {
     const photoId = 'dp_' + datePart.replace(/-/g, '') + '_' + timePart + '_' + generateId('p');
     const fileName = 'diaper_' + datePart + '_' + timePart + '_' + photoId.slice(-8) + '.jpg';
 
-    await db.putPhoto({
+    const savedOk = await db.putPhoto({
       photoId,
       fileName,
       dataUrl: compressed.dataUrl,
@@ -109,6 +115,9 @@ export function createPhotoManager({ db, getSync }) {
       pendingUpload: true,
       createdAt: Date.now()
     });
+    if (!savedOk) {
+      throw new Error('本機儲存空間不足或連線中斷，請再試一次');
+    }
 
     return {
       photoId,
