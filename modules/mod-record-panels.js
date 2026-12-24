@@ -609,7 +609,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           }
         });
 
-        const minPresetValues = [10, 15, 20, 30];
+        const minPresetValues = ctx.utils.PUMP_DURATION_PRESETS;
         const minChips = [];
         const syncPumpMinChips = () => {
           const cur = pumpMinVal.trim();
@@ -854,45 +854,19 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               };
 
               if (selectedItem.id === 'pump') {
-                const rawL = pumpSideVal === 'right' ? 0 : (Number.parseInt(leftMlVal || '0', 10) || 0);
-                const rawR = pumpSideVal === 'left' ? 0 : (Number.parseInt(rightMlVal || '0', 10) || 0);
-                if (rawL < 0 || rawR < 0 || rawL > 500 || rawR > 500) {
-                  errEl.textContent = '單邊泵奶量須介乎 0 至 500 ml';
+                const pumpRes = ctx.utils.buildPumpRecordFields({
+                  pumpSide: pumpSideVal,
+                  leftMl: leftMlVal,
+                  rightMl: rightMlVal,
+                  pumpMin: pumpMinVal,
+                  endTs: targetTs
+                });
+                if (!pumpRes.valid) {
+                  errEl.textContent = pumpRes.error;
                   errEl.hidden = false;
                   return;
                 }
-                const rawMinStr = String(pumpMinVal || '').trim();
-                let mins = 0;
-                if (rawMinStr !== '') {
-                  if (!/^\d+$/.test(rawMinStr)) {
-                    errEl.textContent = '泵奶時間請輸入整數分鐘（1–180）';
-                    errEl.hidden = false;
-                    return;
-                  }
-                  mins = Number.parseInt(rawMinStr, 10);
-                  if (mins < 1 || mins > 180) {
-                    errEl.textContent = '泵奶時間須介乎 1 至 180 分鐘';
-                    errEl.hidden = false;
-                    return;
-                  }
-                }
-                rec.pumpSide = pumpSideVal;
-                rec.leftMl = rawL;
-                rec.rightMl = rawR;
-                rec.amountMl = rawL + rawR;
-                if (mins > 0) {
-                  rec.startTime = targetTs - mins * 60000;
-                  rec.endTime = targetTs;
-                  rec.durationSec = mins * 60;
-                }
-                const minTag = mins > 0 ? (' ' + mins + '分鐘') : '';
-                if (pumpSideVal === 'left') {
-                  rec.detailText = '左邊' + minTag + ' · ' + rawL + 'ml';
-                } else if (pumpSideVal === 'right') {
-                  rec.detailText = '右邊' + minTag + ' · ' + rawR + 'ml';
-                } else {
-                  rec.detailText = '雙邊' + minTag + ' · 共 ' + (rawL + rawR) + 'ml (左' + rawL + '/右' + rawR + ')';
-                }
+                Object.assign(rec, pumpRes.fields);
               } else if (selectedItem.id === 'note_entry' && !noteVal.trim()) {
                 errEl.textContent = '請輸入筆記內容';
                 errEl.hidden = false;
