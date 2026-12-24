@@ -39,6 +39,10 @@ export function createEditRecordModal({
     urineColor: 'pale_yellow',
     poopColor: 'yellow',
     moreSubType: 'care',
+    pumpSide: 'both',
+    pumpLeftMl: '',
+    pumpRightMl: '',
+    pumpMin: '',
     timeAnchor: 'end',
     feedStartDateKey: '',
     feedEndDateKey: '',
@@ -872,10 +876,111 @@ export function createEditRecordModal({
         el('label', { for: 'edit-more-sub', text: '項目類型' }),
         sel
       ]));
-      box.appendChild(el('div', { class: 'form-field' }, [
-        el('label', { for: 'edit-more-detail', text: '補充內容（例：藥名／食物／奶量 ml）' }),
-        el('input', { id: 'edit-more-detail', type: 'text', maxlength: '80', value: record && record.detailText ? record.detailText : '' })
-      ]));
+      if (editState.moreSubType === 'pump') {
+        const leftField = el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-pump-left', text: '左邊泵奶 (ml)' }),
+          el('input', {
+            id: 'edit-pump-left',
+            type: 'text',
+            inputmode: 'numeric',
+            placeholder: '0',
+            value: editState.pumpLeftMl,
+            onInput: (e) => { editState.pumpLeftMl = e.target.value; }
+          })
+        ]);
+        const rightField = el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-pump-right', text: '右邊泵奶 (ml)' }),
+          el('input', {
+            id: 'edit-pump-right',
+            type: 'text',
+            inputmode: 'numeric',
+            placeholder: '0',
+            value: editState.pumpRightMl,
+            onInput: (e) => { editState.pumpRightMl = e.target.value; }
+          })
+        ]);
+        const mlGrid = el('div', { class: 'modal-grid-2' }, [leftField, rightField]);
+
+        const sideBtns = [];
+        const syncPumpSideUI = () => {
+          leftField.hidden = editState.pumpSide === 'right';
+          rightField.hidden = editState.pumpSide === 'left';
+          mlGrid.className = editState.pumpSide === 'both' ? 'modal-grid-2' : '';
+          sideBtns.forEach(([sId, btn]) => {
+            btn.setAttribute('aria-pressed', String(editState.pumpSide === sId));
+          });
+        };
+        const sideGrid = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '選擇泵奶邊側' },
+          [['left', '左邊'], ['right', '右邊'], ['both', '雙邊']].map(([sId, label]) => {
+            const btn = el('button', {
+              type: 'button',
+              class: 'breast-side-btn',
+              'data-edit-pump-side': sId,
+              'aria-pressed': String(editState.pumpSide === sId),
+              text: label,
+              onClick: () => {
+                editState.pumpSide = sId;
+                syncPumpSideUI();
+              }
+            });
+            sideBtns.push([sId, btn]);
+            return btn;
+          })
+        );
+        syncPumpSideUI();
+
+        const minInput = el('input', {
+          id: 'edit-pump-min',
+          type: 'text',
+          inputmode: 'numeric',
+          placeholder: '其他分鐘（選填）',
+          value: editState.pumpMin,
+          onInput: (e) => {
+            editState.pumpMin = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+            if (e.target.value !== editState.pumpMin) e.target.value = editState.pumpMin;
+            syncPumpMinChips();
+          }
+        });
+        const minChips = [];
+        const syncPumpMinChips = () => {
+          const cur = String(editState.pumpMin || '').trim();
+          minChips.forEach(([val, btn]) => {
+            btn.setAttribute('aria-pressed', String(cur === String(val)));
+          });
+        };
+        const minChipRow = el('div', { class: 'preset-chips', role: 'group', 'aria-label': '泵奶時間快捷掣' },
+          Utils.PUMP_DURATION_PRESETS.map((mins) => {
+            const btn = el('button', {
+              type: 'button',
+              class: 'preset-chip',
+              'data-edit-pump-min': String(mins),
+              'aria-pressed': String(String(editState.pumpMin || '').trim() === String(mins)),
+              text: mins + '分鐘',
+              onClick: () => {
+                editState.pumpMin = String(editState.pumpMin || '').trim() === String(mins) ? '' : String(mins);
+                minInput.value = editState.pumpMin;
+                syncPumpMinChips();
+              }
+            });
+            minChips.push([mins, btn]);
+            return btn;
+          })
+        );
+
+        box.appendChild(el('span', { class: 'field-label', text: '邊側' }));
+        box.appendChild(sideGrid);
+        box.appendChild(mlGrid);
+        box.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-pump-min', text: '泵咗幾耐（選填）' }),
+          minChipRow,
+          minInput
+        ]));
+      } else {
+        box.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'edit-more-detail', text: '補充內容（例：藥名／食物／奶量 ml）' }),
+          el('input', { id: 'edit-more-detail', type: 'text', maxlength: '80', value: record && record.detailText ? record.detailText : '' })
+        ]));
+      }
       if (record && record.growthId) {
         box.appendChild(el('button', {
           type: 'button',
@@ -909,6 +1014,11 @@ export function createEditRecordModal({
     editState.urineColor = isEdit && record.urineColor ? record.urineColor : 'pale_yellow';
     editState.poopColor = isEdit && record.poopColor ? record.poopColor : 'yellow';
     editState.moreSubType = isEdit && record.subType ? record.subType : (defaultSubType || 'care');
+    const pumpDraft = Utils.extractPumpDraftFromRecord(isEdit ? record : null);
+    editState.pumpSide = pumpDraft.pumpSide;
+    editState.pumpLeftMl = pumpDraft.leftMl;
+    editState.pumpRightMl = pumpDraft.rightMl;
+    editState.pumpMin = pumpDraft.pumpMin;
     editState.timeAnchor = 'end';
     editState.feedEndTouched = Boolean(isEdit);
     editState.feedStartDateKey = (isEdit && record.startTime) ? Utils.toLocalDateKey(record.startTime) : useDate;
@@ -1058,17 +1168,18 @@ export function createEditRecordModal({
         payload.subType = subId;
         payload.subLabel = found ? found.label : '自定義';
         payload.subEmoji = found ? found.emoji : '⭐';
-        payload.detailText = q('edit-more-detail')?.value || '';
-        if (existingRec && existingRec.subType === 'pump' && subId === 'pump') {
-          if (existingRec.pumpSide) payload.pumpSide = existingRec.pumpSide;
-          if (existingRec.leftMl != null) payload.leftMl = existingRec.leftMl;
-          if (existingRec.rightMl != null) payload.rightMl = existingRec.rightMl;
-          if (existingRec.amountMl != null) payload.amountMl = existingRec.amountMl;
-          if (existingRec.durationSec > 0) {
-            payload.durationSec = existingRec.durationSec;
-            payload.endTime = ts;
-            payload.startTime = ts - existingRec.durationSec * 1000;
-          }
+        if (subId === 'pump') {
+          const pumpRes = Utils.buildPumpRecordFields({
+            pumpSide: editState.pumpSide,
+            leftMl: editState.pumpLeftMl,
+            rightMl: editState.pumpRightMl,
+            pumpMin: editState.pumpMin,
+            endTs: ts
+          });
+          if (!pumpRes.valid) throw new AppError(pumpRes.error, 'VALIDATION');
+          Object.assign(payload, pumpRes.fields);
+        } else {
+          payload.detailText = q('edit-more-detail')?.value || '';
         }
       }
 

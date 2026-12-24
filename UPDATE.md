@@ -3,8 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7g`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7h`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7h（2026-12-24）— 補錄／編輯「泵奶」與快記 100% 睇齊（共用驗證與欄位）
+- **抽離共用泵奶常數與邏輯（`core/utils-constants.js`、`core/utils-domain.js`）**：新增 `PUMP_DURATION_PRESETS`（`[10, 15, 20, 30]`）、`buildPumpRecordFields()` 及 `extractPumpDraftFromRecord()`（兼容舊版只寫喺 `detailText` 嘅記錄）。
+- **補錄／編輯彈窗與快記完全睇齊（`core/shell-modal-edit.js`、`modules/mod-record-panels.js`）**：
+  - 補錄／編輯「更多 → 泵奶」改用同一套 **`左邊`｜`右邊`｜`雙邊`** 切換、單／雙邊 ml 輸入框、**`10/15/20/30 分鐘`** 快捷掣＋選填分鐘輸入框，並自動計出 `startTime–endTime`（`15:07–15:37`）。
+  - 兩邊共用同一套驗證與 `detailText` 格式，免改 CSS、**無需重新部署 `server/Code.gs`**。
+- **版本與快取對齊 `v1.5.7h`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7h`，新增 `v1.5.7h-1` 單元測試（共 71 組）。
 
 ---
 

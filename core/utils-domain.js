@@ -685,6 +685,98 @@ export function normalizeRecord(raw) {
 }
 
 /**
+ * 泵奶欄位統一驗證與組裝（供「快記」與「補錄／編輯」共用）
+ * @param {{pumpSide?:string, leftMl?:string|number, rightMl?:string|number, pumpMin?:string|number, endTs?:number}} input
+ */
+export function buildPumpRecordFields(input = {}) {
+  const side = (input.pumpSide === 'left' || input.pumpSide === 'right' || input.pumpSide === 'both')
+    ? input.pumpSide
+    : 'both';
+  const rawL = side === 'right' ? 0 : (Number.parseInt(String(input.leftMl ?? '0'), 10) || 0);
+  const rawR = side === 'left' ? 0 : (Number.parseInt(String(input.rightMl ?? '0'), 10) || 0);
+  if (rawL < 0 || rawR < 0 || rawL > LIMITS.maxPumpSideMl || rawR > LIMITS.maxPumpSideMl) {
+    return { valid: false, error: '單邊泵奶量須介乎 0 至 ' + LIMITS.maxPumpSideMl + ' ml', fields: null };
+  }
+  const rawMinStr = String(input.pumpMin ?? '').trim();
+  let mins = 0;
+  if (rawMinStr !== '') {
+    if (!/^\d+$/.test(rawMinStr)) {
+      return { valid: false, error: '泵奶時間請輸入整數分鐘（1–180）', fields: null };
+    }
+    mins = Number.parseInt(rawMinStr, 10);
+    if (mins < 1 || mins > 180) {
+      return { valid: false, error: '泵奶時間須介乎 1 至 180 分鐘', fields: null };
+    }
+  }
+  const fields = {
+    pumpSide: side,
+    leftMl: rawL,
+    rightMl: rawR,
+    amountMl: rawL + rawR
+  };
+  const endTs = Number.isFinite(Number(input.endTs)) ? Math.floor(Number(input.endTs)) : Date.now();
+  if (mins > 0) {
+    fields.startTime = endTs - mins * 60000;
+    fields.endTime = endTs;
+    fields.durationSec = mins * 60;
+  }
+  const minTag = mins > 0 ? (' ' + mins + '分鐘') : '';
+  if (side === 'left') {
+    fields.detailText = '左邊' + minTag + ' · ' + rawL + 'ml';
+  } else if (side === 'right') {
+    fields.detailText = '右邊' + minTag + ' · ' + rawR + 'ml';
+  } else {
+    fields.detailText = '雙邊' + minTag + ' · 共 ' + (rawL + rawR) + 'ml (左' + rawL + '/右' + rawR + ')';
+  }
+  return { valid: true, error: '', fields };
+}
+
+/**
+ * 從既有（含舊版只寫喺 detailText）嘅泵奶記錄還原編輯欄位初值
+ * @param {any} record
+ */
+export function extractPumpDraftFromRecord(record) {
+  if (!record || record.subType !== 'pump') {
+    return { pumpSide: 'both', leftMl: '', rightMl: '', pumpMin: '' };
+  }
+  const detail = String(record.detailText || '');
+  let pumpSide = (record.pumpSide === 'left' || record.pumpSide === 'right' || record.pumpSide === 'both')
+    ? record.pumpSide
+    : '';
+  if (!pumpSide) {
+    if (detail.startsWith('左邊')) pumpSide = 'left';
+    else if (detail.startsWith('右邊')) pumpSide = 'right';
+    else pumpSide = 'both';
+  }
+
+  let leftMl = record.leftMl != null ? String(record.leftMl) : '';
+  let rightMl = record.rightMl != null ? String(record.rightMl) : '';
+  if (leftMl === '' && rightMl === '' && detail) {
+    const bothM = /左\s*(\d+)\s*\/\s*右\s*(\d+)/.exec(detail);
+    if (bothM) {
+      leftMl = bothM[1];
+      rightMl = bothM[2];
+    } else {
+      const singleM = /(\d+)\s*ml/i.exec(detail);
+      if (singleM) {
+        if (pumpSide === 'left') leftMl = singleM[1];
+        else if (pumpSide === 'right') rightMl = singleM[1];
+      }
+    }
+  }
+
+  let pumpMin = '';
+  if (Number.isFinite(Number(record.durationSec)) && Number(record.durationSec) > 0) {
+    pumpMin = String(Math.round(Number(record.durationSec) / 60));
+  } else if (detail) {
+    const minM = /(\d+)\s*分鐘/.exec(detail);
+    if (minM) pumpMin = minM[1];
+  }
+
+  return { pumpSide, leftMl, rightMl, pumpMin };
+}
+
+/**
  * 成長項目標準化：要求明確合法 kind；僅對含 foodName 嘅舊版加固資料保留兼容，其餘無效物件一律回傳 null
  * @param {any} raw
  * @returns {GrowthItem|null}

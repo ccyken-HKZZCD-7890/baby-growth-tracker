@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7g 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7g');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7g');
+test('01. 版本號必須正確為 v1.5.7h 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7h');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7h');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1894,6 +1894,42 @@ test('v1.5.7g-1. normalizeRecord 保留泵奶 startTime / endTime / durationSec 
   assertEqual(badRec.pumpSide, undefined, '無效 pumpSide 應被過濾');
   assertEqual(badRec.startTime, undefined, '結束早過開始嘅時段應被過濾');
   assertEqual(badRec.endTime, undefined, '結束早過開始嘅時段應被過濾');
+});
+
+test('v1.5.7h-1. 共用泵奶 helper (buildPumpRecordFields / extractPumpDraftFromRecord) 統一快記與補錄行為', () => {
+  const endMs = new Date(2026, 11, 24, 15, 37, 0, 0).getTime();
+  const bothRes = Utils.buildPumpRecordFields({ pumpSide: 'both', leftMl: '45', rightMl: '55', pumpMin: '30', endTs: endMs });
+  assertEqual(bothRes.valid, true);
+  assertEqual(bothRes.fields.amountMl, 100);
+  assertEqual(bothRes.fields.startTime, endMs - 30 * 60000);
+  assertEqual(bothRes.fields.detailText, '雙邊 30分鐘 · 共 100ml (左45/右55)');
+
+  const leftRes = Utils.buildPumpRecordFields({ pumpSide: 'left', leftMl: '30', rightMl: '99', pumpMin: '15', endTs: endMs });
+  assertEqual(leftRes.valid, true);
+  assertEqual(leftRes.fields.rightMl, 0, '單選左邊時右邊必須自動歸零');
+  assertEqual(leftRes.fields.amountMl, 30);
+  assertEqual(leftRes.fields.detailText, '左邊 15分鐘 · 30ml');
+
+  assertEqual(Utils.buildPumpRecordFields({ pumpSide: 'both', leftMl: '600', rightMl: '0' }).valid, false);
+  assertEqual(Utils.buildPumpRecordFields({ pumpSide: 'both', leftMl: '30', rightMl: '30', pumpMin: '200' }).valid, false);
+  assertEqual(Utils.buildPumpRecordFields({ pumpSide: 'both', leftMl: '30', rightMl: '30', pumpMin: 'abc' }).valid, false);
+
+  const legacy = Utils.extractPumpDraftFromRecord({
+    subType: 'pump',
+    detailText: '左邊 15分鐘 · 30ml'
+  });
+  assertEqual(legacy.pumpSide, 'left');
+  assertEqual(legacy.leftMl, '30');
+  assertEqual(legacy.pumpMin, '15');
+
+  const legacyBoth = Utils.extractPumpDraftFromRecord({
+    subType: 'pump',
+    detailText: '雙邊 20分鐘 · 共 90ml (左40/右50)'
+  });
+  assertEqual(legacyBoth.pumpSide, 'both');
+  assertEqual(legacyBoth.leftMl, '40');
+  assertEqual(legacyBoth.rightMl, '50');
+  assertEqual(legacyBoth.pumpMin, '20');
 });
 
 runAll();
