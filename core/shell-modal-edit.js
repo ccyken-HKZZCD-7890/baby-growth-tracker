@@ -317,7 +317,7 @@ export function createEditRecordModal({
       const photo = getPhoto();
       if (!file || !photo) return;
       await runAction(async () => {
-        const comp = await photo.compressImageFile(file, 1200);
+        const comp = await photo.compressImageFile(file);
         editState.pendingNewPhotoCompressed = comp;
         editState.pendingNewPhotoDataUrl = comp.dataUrl;
         editState.photoRemoved = false;

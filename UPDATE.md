@@ -3,8 +3,16 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7d`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7e`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7e（2026-12-24）— 換片相片壓縮升級至 2048px / JPEG 0.88
+- **集中管理相片壓縮參數（`core/utils-constants.js`）**：新增 `PHOTO_MAX_SIDE = 2048` 與 `PHOTO_JPEG_QUALITY = 0.88`（經 `core/utils.js` 統一匯出），方便日後隨時微調或還原。
+- **提升新影換片相片清晰度（`core/photo.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`）**：`compressImageFile()` 預設改用 `2048px / JPEG 0.88`（保留自訂參數兼容及數值防呆，唔會將細相強行放大）；`saveLocalDiaperPhoto()`、快記換片與編輯換片統一改用預設參數。
+- **舊相與後端兼容**：Google Drive 舊有 `1200px` 相片完全唔受影響，新舊並存正常顯示；**無需重新部署 `server/Code.gs`**。
+- **版本與快取對齊 `v1.5.7e`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7e`，並新增 `v1.5.7e-1` 相片壓縮單元測試。
 
 ---
 
