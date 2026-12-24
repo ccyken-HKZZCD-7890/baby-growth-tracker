@@ -7,7 +7,7 @@ import { downloadBlobFile } from './shell-ui.js';
 
 export function createPhotoManager({ db, getSync }) {
   /**
-   * Compress image file client-side via Canvas (max side 2048px, JPEG 0.88)
+   * Compress image file client-side via Canvas (max side 2048px, JPEG 0.8)
    * Uses URL.createObjectURL first to avoid allocating huge raw Base64 strings in mobile RAM
    */
   function compressImageFile(file, maxSide = PHOTO_MAX_SIDE, quality = PHOTO_JPEG_QUALITY) {
