@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7h 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7h');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7h');
+test('01. 版本號必須正確為 v1.5.7i 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7i');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7i');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1821,9 +1821,9 @@ test('v1.5.7d-2. mod-record 覆診提醒有內文、closeDynamic 寫入當日已
   }
 });
 
-test('v1.5.7e-1. compressImageFile 預設壓縮至 2048px / JPEG 0.88、保留自訂參數且唔放大細相', async () => {
+test('v1.5.7e-1. compressImageFile 預設壓縮至 2048px / JPEG 0.8、保留自訂參數且唔放大細相', async () => {
   assertEqual(Utils.PHOTO_MAX_SIDE, 2048);
-  assertEqual(Utils.PHOTO_JPEG_QUALITY, 0.88);
+  assertEqual(Utils.PHOTO_JPEG_QUALITY, 0.8);
 
   const photoMgr = createPhotoManager({ db: {}, getSync: () => null });
   const makePngBlob = (w, h) => new Promise((resolve, reject) => {

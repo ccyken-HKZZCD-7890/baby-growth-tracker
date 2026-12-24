@@ -3,8 +3,14 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7h`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7i`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7i（2026-12-24）— 換片相片壓縮畫質調整為 `2048px / JPEG 0.8`
+- **調整預設 JPEG 畫質（`core/utils-constants.js`、`core/photo.js`）**：保持最長邊 `PHOTO_MAX_SIDE = 2048`，將 `PHOTO_JPEG_QUALITY` 由 `0.88` 調至 **`0.8`**（平衡清晰度、空間與上傳速度；舊有相片不受影響，**無需重新部署 `server/Code.gs`**）。
+- **版本與快取對齊 `v1.5.7i`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7i`，同步更新 `v1.5.7e-1` 測試斷言。
 
 ---
 
