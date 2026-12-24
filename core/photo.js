@@ -2,15 +2,21 @@
    BB成長記錄表 v1.3.1 — core/photo.js（換片相片單次壓縮・低記憶體解碼・LRU 快取・存落相簿）
    ========================================================================== */
 
-import { generateId, toLocalDateKey, formatTimeHM } from './utils.js';
+import { generateId, toLocalDateKey, formatTimeHM, PHOTO_MAX_SIDE, PHOTO_JPEG_QUALITY } from './utils.js';
 import { downloadBlobFile } from './shell-ui.js';
 
 export function createPhotoManager({ db, getSync }) {
   /**
-   * Compress image file client-side via Canvas (max side 1200px, JPEG 0.8)
+   * Compress image file client-side via Canvas (max side 2048px, JPEG 0.88)
    * Uses URL.createObjectURL first to avoid allocating huge raw Base64 strings in mobile RAM
    */
-  function compressImageFile(file, maxSide = 1200) {
+  function compressImageFile(file, maxSide = PHOTO_MAX_SIDE, quality = PHOTO_JPEG_QUALITY) {
+    const targetMaxSide = Number.isFinite(Number(maxSide)) && Number(maxSide) > 0
+      ? Math.round(Number(maxSide))
+      : PHOTO_MAX_SIDE;
+    const targetQuality = Number.isFinite(Number(quality)) && Number(quality) > 0 && Number(quality) <= 1
+      ? Number(quality)
+      : PHOTO_JPEG_QUALITY;
     return new Promise((resolve, reject) => {
       if (!file) {
         reject(new Error('未選擇相片'));
@@ -21,13 +27,13 @@ export function createPhotoManager({ db, getSync }) {
         try {
           let w = img.naturalWidth || img.width || 1;
           let h = img.naturalHeight || img.height || 1;
-          if (w > maxSide || h > maxSide) {
+          if (w > targetMaxSide || h > targetMaxSide) {
             if (w >= h) {
-              h = Math.max(1, Math.round((h * maxSide) / w));
-              w = maxSide;
+              h = Math.max(1, Math.round((h * targetMaxSide) / w));
+              w = targetMaxSide;
             } else {
-              w = Math.max(1, Math.round((w * maxSide) / h));
-              h = maxSide;
+              w = Math.max(1, Math.round((w * targetMaxSide) / h));
+              h = targetMaxSide;
             }
           }
           const canvas = document.createElement('canvas');
@@ -35,7 +41,7 @@ export function createPhotoManager({ db, getSync }) {
           canvas.height = h;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          const dataUrl = canvas.toDataURL('image/jpeg', targetQuality);
           canvas.width = 0;
           canvas.height = 0;
           const base64 = dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : '';
@@ -99,7 +105,7 @@ export function createPhotoManager({ db, getSync }) {
           dataUrl: fileOrCompressed.dataUrl,
           mimeType: fileOrCompressed.mimeType || 'image/jpeg'
         }
-      : await compressImageFile(fileOrCompressed, 1200);
+      : await compressImageFile(fileOrCompressed, PHOTO_MAX_SIDE, PHOTO_JPEG_QUALITY);
 
     const ts = Number.isFinite(Number(recordTimestamp)) ? Number(recordTimestamp) : Date.now();
     const datePart = toLocalDateKey(ts) || 'date';

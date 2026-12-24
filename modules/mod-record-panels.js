@@ -84,7 +84,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         local.isCompressingPhoto = true;
         render();
         try {
-          const comp = await ctx.photo.compressImageFile(f, 1200);
+          const comp = await ctx.photo.compressImageFile(f);
           local.pendingPhotoCompressed = comp;
           local.pendingPhotoThumbUrl = comp.dataUrl;
           ctx.toast('📷 已壓縮相片，儲存後會自動同步至 Google Drive');

@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7d 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7d');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7d');
+test('01. 版本號必須正確為 v1.5.7e 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7e');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7e');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1819,6 +1819,44 @@ test('v1.5.7d-2. mod-record 覆診提醒有內文、closeDynamic 寫入當日已
     if (prevRaw === null) window.localStorage.removeItem(storageKey);
     else window.localStorage.setItem(storageKey, prevRaw);
   }
+});
+
+test('v1.5.7e-1. compressImageFile 預設壓縮至 2048px / JPEG 0.88、保留自訂參數且唔放大細相', async () => {
+  assertEqual(Utils.PHOTO_MAX_SIDE, 2048);
+  assertEqual(Utils.PHOTO_JPEG_QUALITY, 0.88);
+
+  const photoMgr = createPhotoManager({ db: {}, getSync: () => null });
+  const makePngBlob = (w, h) => new Promise((resolve, reject) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c8a040';
+    g.fillRect(0, 0, w, h);
+    c.toBlob((blob) => {
+      c.width = 0;
+      c.height = 0;
+      if (blob) resolve(blob);
+      else reject(new Error('建立測試 PNG Blob 失敗'));
+    }, 'image/png');
+  });
+
+  const bigBlob = await makePngBlob(3000, 2250);
+  const defaultRes = await photoMgr.compressImageFile(bigBlob);
+  assertEqual(defaultRes.width, 2048);
+  assertEqual(defaultRes.height, 1536);
+  assertEqual(defaultRes.mimeType, 'image/jpeg');
+  assert(defaultRes.dataUrl.startsWith('data:image/jpeg;base64,'), '輸出應為 JPEG dataUrl');
+  assert(defaultRes.base64.length > 0, '輸出應包含有效 base64');
+
+  const customRes = await photoMgr.compressImageFile(bigBlob, 1024, 0.75);
+  assertEqual(customRes.width, 1024);
+  assertEqual(customRes.height, 768);
+
+  const smallBlob = await makePngBlob(800, 600);
+  const smallRes = await photoMgr.compressImageFile(smallBlob);
+  assertEqual(smallRes.width, 800, '細過 2048px 嘅相片唔應強行放大');
+  assertEqual(smallRes.height, 600, '細過 2048px 嘅相片唔應強行放大');
 });
 
 runAll();
