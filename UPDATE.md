@@ -3,8 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7f`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7g`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7g（2026-12-24）— 泵奶記錄自動計出並顯示開始／結束時間（如 `15:07–15:37`）
+- **自動回推開始時間（`modules/mod-record-panels.js`、`core/utils-domain.js`、`core/shell-modal-edit.js`）**：
+  - 泵奶快記有填分鐘時，自動寫入 `startTime = 結束時間 − 分鐘`、`endTime` 與 `durationSec`；過往清單、分享文字及 CSV 匯出即自動顯示 **`15:07–15:37`**（支援跨午夜顯示 `翌`）。
+  - `normalizeRecord()` 為 `more` 類別補上 `pumpSide`、`startTime`、`endTime`、`durationSec` 驗證與保留（**無需重新部署 `server/Code.gs`**）。
+  - 編輯現有泵奶記錄修改時間時，自動保留原本 `pumpSide`/奶量並跟隨新結束時間重算 `startTime`。
+- **版本與快取對齊 `v1.5.7g`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7g`，並新增 `v1.5.7g-1` 單元測試（共 70 組測試）。
 
 ---
 

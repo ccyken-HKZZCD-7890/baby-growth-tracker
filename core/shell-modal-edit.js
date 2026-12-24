@@ -1059,6 +1059,17 @@ export function createEditRecordModal({
         payload.subLabel = found ? found.label : '自定義';
         payload.subEmoji = found ? found.emoji : '⭐';
         payload.detailText = q('edit-more-detail')?.value || '';
+        if (existingRec && existingRec.subType === 'pump' && subId === 'pump') {
+          if (existingRec.pumpSide) payload.pumpSide = existingRec.pumpSide;
+          if (existingRec.leftMl != null) payload.leftMl = existingRec.leftMl;
+          if (existingRec.rightMl != null) payload.rightMl = existingRec.rightMl;
+          if (existingRec.amountMl != null) payload.amountMl = existingRec.amountMl;
+          if (existingRec.durationSec > 0) {
+            payload.durationSec = existingRec.durationSec;
+            payload.endTime = ts;
+            payload.startTime = ts - existingRec.durationSec * 1000;
+          }
+        }
       }
 
       await actions.saveRecord(payload, existingRec ? '✅ 已儲存修改' : '✅ 已補錄記錄');

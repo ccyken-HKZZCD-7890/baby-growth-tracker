@@ -661,6 +661,26 @@ export function normalizeRecord(raw) {
   if (raw.rightMl !== '' && raw.rightMl != null && Number.isFinite(Number(raw.rightMl))) {
     base.rightMl = Math.min(LIMITS.maxPumpSideMl, Math.max(0, Math.round(Number(raw.rightMl))));
   }
+  if (raw.pumpSide === 'left' || raw.pumpSide === 'right' || raw.pumpSide === 'both') {
+    base.pumpSide = raw.pumpSide;
+  }
+  const hasMoreStart = raw.startTime !== '' && raw.startTime != null && Number.isFinite(Number(raw.startTime));
+  const hasMoreEnd = raw.endTime !== '' && raw.endTime != null && Number.isFinite(Number(raw.endTime));
+  if (hasMoreStart && hasMoreEnd) {
+    const s = Math.floor(Number(raw.startTime));
+    const e = Math.floor(Number(raw.endTime));
+    const maxSpanMs = LIMITS.maxDurationMin * 60 * 1000;
+    if (e > s && (e - s) <= maxSpanMs) {
+      base.startTime = s;
+      base.endTime = e;
+      base.durationSec = Math.round((e - s) / 1000);
+    }
+  } else if (raw.durationSec !== '' && raw.durationSec != null && Number.isFinite(Number(raw.durationSec))) {
+    const ds = Math.round(Number(raw.durationSec));
+    if (ds > 0 && ds <= LIMITS.maxDurationMin * 60) {
+      base.durationSec = ds;
+    }
+  }
   return base;
 }
 

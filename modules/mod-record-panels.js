@@ -880,7 +880,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 rec.leftMl = rawL;
                 rec.rightMl = rawR;
                 rec.amountMl = rawL + rawR;
-                if (mins > 0) rec.durationSec = mins * 60;
+                if (mins > 0) {
+                  rec.startTime = targetTs - mins * 60000;
+                  rec.endTime = targetTs;
+                  rec.durationSec = mins * 60;
+                }
                 const minTag = mins > 0 ? (' ' + mins + '分鐘') : '';
                 if (pumpSideVal === 'left') {
                   rec.detailText = '左邊' + minTag + ' · ' + rawL + 'ml';

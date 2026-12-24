@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7f 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7f');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7f');
+test('01. 版本號必須正確為 v1.5.7g 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7g');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7g');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1857,6 +1857,43 @@ test('v1.5.7e-1. compressImageFile 預設壓縮至 2048px / JPEG 0.88、保留�
   const smallRes = await photoMgr.compressImageFile(smallBlob);
   assertEqual(smallRes.width, 800, '細過 2048px 嘅相片唔應強行放大');
   assertEqual(smallRes.height, 600, '細過 2048px 嘅相片唔應強行放大');
+});
+
+test('v1.5.7g-1. normalizeRecord 保留泵奶 startTime / endTime / durationSec / pumpSide 並攔截無效時段', () => {
+  const endMs = new Date(2026, 11, 24, 15, 37, 0, 0).getTime();
+  const startMs = endMs - 30 * 60000;
+  const rec = Utils.normalizeRecord({
+    id: 'pump_test_1',
+    category: 'more',
+    subType: 'pump',
+    subLabel: '泵奶',
+    pumpSide: 'both',
+    leftMl: 45,
+    rightMl: 45,
+    amountMl: 90,
+    startTime: startMs,
+    endTime: endMs,
+    timestamp: endMs,
+    detailText: '雙邊 30分鐘 · 共 90ml (左45/右45)'
+  });
+  assertEqual(rec.pumpSide, 'both');
+  assertEqual(rec.startTime, startMs);
+  assertEqual(rec.endTime, endMs);
+  assertEqual(rec.durationSec, 1800);
+  assertEqual(Utils.formatTimeHM(rec.startTime) + '–' + Utils.formatTimeHM(rec.endTime), '15:07–15:37');
+
+  const badRec = Utils.normalizeRecord({
+    id: 'pump_test_bad',
+    category: 'more',
+    subType: 'pump',
+    pumpSide: 'invalid_side',
+    startTime: endMs,
+    endTime: startMs,
+    timestamp: endMs
+  });
+  assertEqual(badRec.pumpSide, undefined, '無效 pumpSide 應被過濾');
+  assertEqual(badRec.startTime, undefined, '結束早過開始嘅時段應被過濾');
+  assertEqual(badRec.endTime, undefined, '結束早過開始嘅時段應被過濾');
 });
 
 runAll();

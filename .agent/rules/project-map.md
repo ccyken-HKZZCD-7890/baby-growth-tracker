@@ -18,7 +18,7 @@ description: >-
 - **`modules/` (Lazy-Loaded Tabs & Plugins)**:
   - Core Tabs: `mod-record.js`, `mod-record-panels.js`, `mod-timeline.js`, `mod-history.js`, `mod-charts.js`, `mod-more.js`
   - Growth & Plugins: `mod-growth.js`, `mod-growth-vaccine.js`, `mod-growth-chart.js`, `mod-doctor.js`, `mod-newborn-todo.js`, `mod-whitenoise.js`, `mod-bag.js`, `mod-diaper.js`, `mod-diaper-ocr-ui.js`, `mod-diaper-stock.js` (`mod-lullaby.js.停用` archived/disabled)
-- **`tests/` & `server/`**: `tests/tests.js` (69 unit tests), `server/Code.gs` (GAS v1.5.7 template)
+- **`tests/` & `server/`**: `tests/tests.js` (70 unit tests), `server/Code.gs` (GAS v1.5.7 template)
 
 ## 2. Architecture, Security & UI Guardrails
 - **Two-Layer Module Isolation & CSS Splitting**: Native ES Modules without heavy frameworks/bundlers; keep shared logic in `core/` and lazy-loaded views/plugins in `modules/`. Keep core layout in `base.css` and split new feature/plugin styles into dedicated `.css` files from day one instead of bloating `base.css`.
@@ -35,7 +35,7 @@ description: >-
 ## 3. Token-Saving, Sync & Test Rules
 - **Targeted File Reads**: Consult Section 1 first; open only the directly affected module plus `core/utils.js` (barrel) instead of scanning all `core/` or `modules/` files.
 - **Cache & Version Sync**: Whenever adding or modifying `.css`, `core/*.js`, or `modules/*.js`, update `?v=<version>` query strings and `sw.js` pre-cache entries together.
-- **Test Verification**: Whenever modifying `core/` logic or `utils-*.js`, add/update cases in `tests/tests.js`, remind the user to open `tests.html` to verify all unit tests pass (`69 組自動化單元測試`), and update the test count here if new tests are added.
+- **Test Verification**: Whenever modifying `core/` logic or `utils-*.js`, add/update cases in `tests/tests.js`, remind the user to open `tests.html` to verify all unit tests pass (`70 組自動化單元測試`), and update the test count here if new tests are added.
 - **State Key & Runtime Smoke Check**: Before changing `loadInitialState` or sync state hydration, verify exact `STORES.state` keys in `core/db.js` (`baby_profile_v1`, `mama_bag_checklist_v1`, `diaper_tracker_v1`). After editing `core/`, DB/sync, or deleting dead code, always run a Node cross-reference check (covering `tests/` too) and a runtime smoke test—`node --check` alone does not catch `ReferenceError`.
 - **Backend Security (`Code.gs`)**: NEVER commit real passwords or secrets in `server/Code.gs` (respect `.gitignore`). If `server/Code.gs` changes, remind the user at the top of the delivery report to deploy a `新版本` in Apps Script without breaking existing OAuth scopes.
 
