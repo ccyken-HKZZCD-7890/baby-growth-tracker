@@ -46,16 +46,18 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           detail: typeof d.detail === 'string' ? d.detail : '',
           note: typeof d.note === 'string' ? d.note : '',
           leftMl: typeof d.leftMl === 'string' ? d.leftMl : '',
-          rightMl: typeof d.rightMl === 'string' ? d.rightMl : ''
+          rightMl: typeof d.rightMl === 'string' ? d.rightMl : '',
+          pumpSide: (d.pumpSide === 'left' || d.pumpSide === 'right' || d.pumpSide === 'both') ? d.pumpSide : 'both',
+          pumpMin: typeof d.pumpMin === 'string' ? d.pumpMin : ''
         }
-      : { detail: '', note: '', leftMl: '', rightMl: '' };
+      : { detail: '', note: '', leftMl: '', rightMl: '', pumpSide: 'both', pumpMin: '' };
   }
 
   function saveMoreDraft(subId, patch) {
     const all = readAllMoreDrafts();
     const prev = all[subId] && typeof all[subId] === 'object'
       ? all[subId]
-      : { detail: '', note: '', leftMl: '', rightMl: '' };
+      : { detail: '', note: '', leftMl: '', rightMl: '', pumpSide: 'both', pumpMin: '' };
     all[subId] = { ...prev, ...patch };
     if (draftWriteTimer) clearTimeout(draftWriteTimer);
     draftWriteTimer = setTimeout(flushMoreDrafts, 200);
@@ -496,6 +498,8 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       let detailVal = draft.detail;
       let leftMlVal = draft.leftMl;
       let rightMlVal = draft.rightMl;
+      let pumpSideVal = draft.pumpSide || 'both';
+      let pumpMinVal = draft.pumpMin || '';
       let noteVal = draft.note;
       const selectedCareTags = new Set(
         selectedItem.id === 'care' && detailVal
@@ -526,35 +530,120 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         dynamicBox.appendChild(el('span', { class: 'field-label', text: '點選護理項目（可多選）' }));
         dynamicBox.appendChild(chipsWrap);
       } else if (selectedItem.id === 'pump') {
-        dynamicBox.appendChild(el('div', { class: 'modal-grid-2' }, [
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'more-pump-left', text: '左邊泵奶 (ml)' }),
-            el('input', {
-              id: 'more-pump-left',
-              type: 'text',
-              inputmode: 'numeric',
-              placeholder: '0',
-              value: leftMlVal,
-              onInput: (e) => {
-                leftMlVal = e.target.value;
-                saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
+        const leftField = el('div', { class: 'form-field' }, [
+          el('label', { for: 'more-pump-left', text: '左邊泵奶 (ml)' }),
+          el('input', {
+            id: 'more-pump-left',
+            type: 'text',
+            inputmode: 'numeric',
+            placeholder: '0',
+            value: leftMlVal,
+            onInput: (e) => {
+              leftMlVal = e.target.value;
+              saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
+            }
+          })
+        ]);
+        const rightField = el('div', { class: 'form-field' }, [
+          el('label', { for: 'more-pump-right', text: '右邊泵奶 (ml)' }),
+          el('input', {
+            id: 'more-pump-right',
+            type: 'text',
+            inputmode: 'numeric',
+            placeholder: '0',
+            value: rightMlVal,
+            onInput: (e) => {
+              rightMlVal = e.target.value;
+              saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
+            }
+          })
+        ]);
+        const mlGrid = el('div', { class: 'modal-grid-2' }, [leftField, rightField]);
+
+        const syncPumpSideUI = () => {
+          leftField.hidden = pumpSideVal === 'right';
+          rightField.hidden = pumpSideVal === 'left';
+          mlGrid.className = pumpSideVal === 'both' ? 'modal-grid-2' : '';
+          sideBtns.forEach(([sId, btn]) => {
+            btn.setAttribute('aria-pressed', String(pumpSideVal === sId));
+          });
+        };
+
+        const sideOptions = [
+          ['left', '左邊'],
+          ['right', '右邊'],
+          ['both', '雙邊']
+        ];
+        const sideBtns = [];
+        const sideGrid = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '選擇泵奶邊側' },
+          sideOptions.map(([sId, label]) => {
+            const btn = el('button', {
+              type: 'button',
+              class: 'breast-side-btn',
+              'data-pump-side': sId,
+              'aria-pressed': String(pumpSideVal === sId),
+              text: label,
+              onClick: () => {
+                pumpSideVal = sId;
+                saveMoreDraft(selectedItem.id, { pumpSide: pumpSideVal });
+                syncPumpSideUI();
               }
-            })
-          ]),
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'more-pump-right', text: '右邊泵奶 (ml)' }),
-            el('input', {
-              id: 'more-pump-right',
-              type: 'text',
-              inputmode: 'numeric',
-              placeholder: '0',
-              value: rightMlVal,
-              onInput: (e) => {
-                rightMlVal = e.target.value;
-                saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
+            });
+            sideBtns.push([sId, btn]);
+            return btn;
+          })
+        );
+        syncPumpSideUI();
+
+        const minInput = el('input', {
+          id: 'more-pump-min',
+          type: 'text',
+          inputmode: 'numeric',
+          placeholder: '其他分鐘（選填）',
+          value: pumpMinVal,
+          onInput: (e) => {
+            pumpMinVal = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+            if (e.target.value !== pumpMinVal) e.target.value = pumpMinVal;
+            saveMoreDraft(selectedItem.id, { pumpMin: pumpMinVal });
+            syncPumpMinChips();
+          }
+        });
+
+        const minPresetValues = [10, 15, 20, 30];
+        const minChips = [];
+        const syncPumpMinChips = () => {
+          const cur = pumpMinVal.trim();
+          minChips.forEach(([val, btn]) => {
+            btn.setAttribute('aria-pressed', String(cur === String(val)));
+          });
+        };
+        const minChipRow = el('div', { class: 'preset-chips', role: 'group', 'aria-label': '泵奶時間快捷掣' },
+          minPresetValues.map((mins) => {
+            const btn = el('button', {
+              type: 'button',
+              class: 'preset-chip',
+              'data-pump-min': String(mins),
+              'aria-pressed': String(pumpMinVal.trim() === String(mins)),
+              text: mins + '分鐘',
+              onClick: () => {
+                pumpMinVal = pumpMinVal.trim() === String(mins) ? '' : String(mins);
+                minInput.value = pumpMinVal;
+                saveMoreDraft(selectedItem.id, { pumpMin: pumpMinVal });
+                syncPumpMinChips();
               }
-            })
-          ])
+            });
+            minChips.push([mins, btn]);
+            return btn;
+          })
+        );
+
+        dynamicBox.appendChild(el('span', { class: 'field-label', text: '邊側' }));
+        dynamicBox.appendChild(sideGrid);
+        dynamicBox.appendChild(mlGrid);
+        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'more-pump-min', text: '泵咗幾耐（選填）' }),
+          minChipRow,
+          minInput
         ]));
       } else if (selectedItem.id === 'note_entry') {
         const counter = el('span', { class: 'note-counter', text: noteVal.length + '/500' });
@@ -765,17 +854,41 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               };
 
               if (selectedItem.id === 'pump') {
-                const l = Number.parseInt(leftMlVal || '0', 10) || 0;
-                const r = Number.parseInt(rightMlVal || '0', 10) || 0;
-                if (l < 0 || r < 0 || l > 500 || r > 500) {
+                const rawL = pumpSideVal === 'right' ? 0 : (Number.parseInt(leftMlVal || '0', 10) || 0);
+                const rawR = pumpSideVal === 'left' ? 0 : (Number.parseInt(rightMlVal || '0', 10) || 0);
+                if (rawL < 0 || rawR < 0 || rawL > 500 || rawR > 500) {
                   errEl.textContent = '單邊泵奶量須介乎 0 至 500 ml';
                   errEl.hidden = false;
                   return;
                 }
-                rec.leftMl = l;
-                rec.rightMl = r;
-                rec.amountMl = l + r;
-                rec.detailText = '共 ' + (l + r) + 'ml (左' + l + '/右' + r + ')';
+                const rawMinStr = String(pumpMinVal || '').trim();
+                let mins = 0;
+                if (rawMinStr !== '') {
+                  if (!/^\d+$/.test(rawMinStr)) {
+                    errEl.textContent = '泵奶時間請輸入整數分鐘（1–180）';
+                    errEl.hidden = false;
+                    return;
+                  }
+                  mins = Number.parseInt(rawMinStr, 10);
+                  if (mins < 1 || mins > 180) {
+                    errEl.textContent = '泵奶時間須介乎 1 至 180 分鐘';
+                    errEl.hidden = false;
+                    return;
+                  }
+                }
+                rec.pumpSide = pumpSideVal;
+                rec.leftMl = rawL;
+                rec.rightMl = rawR;
+                rec.amountMl = rawL + rawR;
+                if (mins > 0) rec.durationSec = mins * 60;
+                const minTag = mins > 0 ? (' ' + mins + '分鐘') : '';
+                if (pumpSideVal === 'left') {
+                  rec.detailText = '左邊' + minTag + ' · ' + rawL + 'ml';
+                } else if (pumpSideVal === 'right') {
+                  rec.detailText = '右邊' + minTag + ' · ' + rawR + 'ml';
+                } else {
+                  rec.detailText = '雙邊' + minTag + ' · 共 ' + (rawL + rawR) + 'ml (左' + rawL + '/右' + rawR + ')';
+                }
               } else if (selectedItem.id === 'note_entry' && !noteVal.trim()) {
                 errEl.textContent = '請輸入筆記內容';
                 errEl.hidden = false;
