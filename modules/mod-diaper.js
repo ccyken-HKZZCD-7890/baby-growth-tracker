@@ -879,7 +879,7 @@ function render(preserveScroll = true) {
   // 2. Pinned Sub-Tab Switcher
   let stockTabBadge = '';
   if (stockSnap.activeItem) {
-    stockTabBadge = ' (' + stockSnap.activeItem.size + ':' + stockSnap.activeItem.remainingPieces + '片)';
+    stockTabBadge = ' (' + stockSnap.activeItem.size + ':' + stockSnap.activeSizePieces + '片)';
   } else if (stockSnap.unusedBySize.length === 1) {
     stockTabBadge = ' (' + stockSnap.unusedBySize[0].size + ':' + stockSnap.unusedBySize[0].pieces + '片)';
   } else if (stockSnap.unusedBySize.length > 1) {

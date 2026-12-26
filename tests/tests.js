@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7j 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7j');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7j');
+test('01. 版本號必須正確為 v1.5.7k 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7k');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7k');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1932,7 +1932,7 @@ test('v1.5.7h-1. 共用泵奶 helper (buildPumpRecordFields / extractPumpDraftFr
   assertEqual(legacyBoth.pumpMin, '20');
 });
 
-test('v1.5.7j-1. computeDiaperStockStatus 按尺碼分開統計使用中與未用片數（含無現用狀態）', () => {
+test('v1.5.7k-1. computeDiaperStockStatus 同碼不同牌子合併計入使用中尺碼，未用存貨只列其他尺碼（含無現用與現用歸零狀態）', () => {
   const baseMs = new Date(2026, 11, 26, 10, 0, 0, 0).getTime();
   const nowMs = baseMs + 3600000;
   const tracker = {
@@ -1956,17 +1956,29 @@ test('v1.5.7j-1. computeDiaperStockStatus 按尺碼分開統計使用中與未�
   ];
 
   const snap = Utils.computeDiaperStockStatus(tracker, recs, nowMs);
+  assertEqual(snap.activeSize, 'S');
   assertEqual(snap.activePieces, 48);
-  assertEqual(snap.unusedPiecesAll, 232);
+  assertEqual(snap.activeSizePieces, 112);
+  assertEqual(snap.unusedPiecesAll, 168);
   assertEqual(snap.totalPiecesAll, 280);
+  assertEqual(snap.activeSizePieces + snap.unusedPiecesAll, snap.totalPiecesAll);
   assertEqual(snap.bySize.map((r) => r.size).join(','), 'NB,S,M,L');
-  assertEqual(snap.unusedBySize.length, 3);
-  assertEqual(snap.unusedBySize[0].size + ':' + snap.unusedBySize[0].pieces, 'S:64');
-  assertEqual(snap.unusedBySize[1].size + ':' + snap.unusedBySize[1].pieces, 'M:128');
-  assertEqual(snap.unusedBySize[2].size + ':' + snap.unusedBySize[2].pieces, 'L:40');
+  assertEqual(snap.unusedBySize.map((r) => r.size + ':' + r.pieces).join(','), 'M:128,L:40');
+
+  const zeroActiveTracker = {
+    ...tracker,
+    stocks: tracker.stocks.map((s) => s.id === 'ds_s_active' ? { ...s, basePieces: 0 } : s)
+  };
+  const zeroActiveSnap = Utils.computeDiaperStockStatus(zeroActiveTracker, recs, nowMs);
+  assertEqual(zeroActiveSnap.activePieces, 0);
+  assertEqual(zeroActiveSnap.activeSizePieces, 64);
+  assertEqual(zeroActiveSnap.unusedBySize.map((r) => r.size + ':' + r.pieces).join(','), 'M:128,L:40');
 
   const noActiveSnap = Utils.computeDiaperStockStatus({ ...tracker, activeStockId: '' }, recs, nowMs);
+  assertEqual(noActiveSnap.activeSize, '');
   assertEqual(noActiveSnap.activePieces, 0);
+  assertEqual(noActiveSnap.activeSizePieces, 0);
+  assertEqual(noActiveSnap.activeSizeDaysLeft, null);
   assertEqual(noActiveSnap.unusedPiecesAll, 282);
   assertEqual(noActiveSnap.unusedBySize.map((r) => r.size + ':' + r.pieces).join(','), 'S:114,M:128,L:40');
 });
