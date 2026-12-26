@@ -3,8 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7j`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7k`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7k（2026-12-26）— 尿片存貨倉同尺碼不同牌子合併計算
+- **同碼合併統計（`core/utils-diaper.js`）**：`computeDiaperStockStatus()` 新增 `activeSize`、`activeSizePieces`（合併計算所有同碼唔同牌子剩餘片數）及 `activeSizeDaysLeft`；`unusedBySize` 與 `unusedPiecesAll` 改為只計其他未用尺碼，唔再將現用尺碼嘅另一個牌子重覆拆入「未用存貨」。
+- **更新存貨倉、分頁籤與「更多」摘要顯示（`modules/mod-diaper-stock.js`、`modules/mod-diaper.js`、`modules/mod-more.js`）**：
+  - 存貨倉主卡「使用中」改為顯示現用尺碼同碼合共片數（多過 1 款同碼時會標示 `同碼合共 · 約夠 X 日`），「未用存貨」只顯示其他尺碼（無其他尺碼時顯示 `暫無其他尺碼存貨`）；上方「現用剩餘」與「預計夠用幾耐」維持顯示現正自動扣減嗰一包／牌子。
+  - 「尿片存貨倉」分頁籤改顯示現用尺碼同碼總片數（例如 `NB:178片`）；「更多」大堂卡片喺同碼有多款時會附加 `同碼共 X 片`，並只喺 `未用：` 列出其他尺碼（**無需重新部署 `server/Code.gs`**）。
+- **版本與快取對齊 `v1.5.7k`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7k`，並將單元測試更新為 `v1.5.7k-1`（涵蓋同碼多牌子合併、現用歸零及無現用邊界情況，共 72 組）。
 
 ---
 

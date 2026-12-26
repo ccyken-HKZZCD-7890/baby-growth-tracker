@@ -328,10 +328,17 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
     const buildSizeBreakdownBox = () => {
       const rows = [];
       if (active) {
-        rows.push(el('div', { class: 'dp-size-summary-row' }, [
+        const activeRowChildren = [
           el('span', { class: 'dp-size-summary-label', text: '使用中：' }),
-          el('span', { class: 'dp-tag dp-tag-best', text: active.size + '碼 ' + active.remainingPieces + ' 片' })
-        ]));
+          el('span', { class: 'dp-tag dp-tag-best', text: active.size + '碼 ' + snap.activeSizePieces + ' 片' })
+        ];
+        if (snap.activeSizePieces > active.remainingPieces) {
+          activeRowChildren.push(el('span', {
+            class: 'field-hint',
+            text: '同碼合共' + (snap.activeSizeDaysLeft !== null ? (' · 約夠 ' + Math.floor(snap.activeSizeDaysLeft) + ' 日') : '')
+          }));
+        }
+        rows.push(el('div', { class: 'dp-size-summary-row' }, activeRowChildren));
       }
       rows.push(el('div', { class: 'dp-size-summary-row' }, [
         el('span', { class: 'dp-size-summary-label', text: '未用存貨：' }),
@@ -342,7 +349,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
                 text: row.size + '碼 ' + row.pieces + ' 片'
               }))
             )
-          : el('span', { class: 'field-hint', text: '暫無其他未用存貨' })
+          : el('span', { class: 'field-hint', text: '暫無其他尺碼存貨' })
       ]));
       return el('div', { class: 'dp-size-breakdown' }, rows);
     };
