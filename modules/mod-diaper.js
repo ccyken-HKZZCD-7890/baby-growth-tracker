@@ -877,6 +877,15 @@ function render(preserveScroll = true) {
   ]));
 
   // 2. Pinned Sub-Tab Switcher
+  let stockTabBadge = '';
+  if (stockSnap.activeItem) {
+    stockTabBadge = ' (' + stockSnap.activeItem.size + ':' + stockSnap.activeItem.remainingPieces + '片)';
+  } else if (stockSnap.unusedBySize.length === 1) {
+    stockTabBadge = ' (' + stockSnap.unusedBySize[0].size + ':' + stockSnap.unusedBySize[0].pieces + '片)';
+  } else if (stockSnap.unusedBySize.length > 1) {
+    stockTabBadge = ' (' + stockSnap.unusedBySize.length + '個碼)';
+  }
+
   fixedTop.appendChild(el('div', { class: 'growth-tabs dp-tabs-2', role: 'tablist', 'aria-label': '切換格價或存貨倉' }, [
     el('button', {
       type: 'button',
@@ -895,7 +904,7 @@ function render(preserveScroll = true) {
       class: 'growth-tab-btn',
       role: 'tab',
       'aria-selected': String(local.subTab === 'stock'),
-      text: '📦 尿片存貨倉' + (stockSnap.totalPiecesAll > 0 ? ' (' + stockSnap.totalPiecesAll + '片)' : '') + lowBadge,
+      text: '📦 尿片存貨倉' + stockTabBadge + lowBadge,
       onClick: () => {
         if (local.subTab === 'stock') return;
         local.subTab = 'stock';

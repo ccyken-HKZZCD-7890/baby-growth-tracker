@@ -43,8 +43,11 @@ function getDiaperHubSnapshot() {
     const lowPrefix = a.isLowStock ? '⚠️ 存貨偏低：' : '現用：';
     const dayStr = a.daysLeft !== null ? ('（約夠 ' + Math.floor(a.daysLeft) + ' 日）') : '';
     parts.push(lowPrefix + a.brand + ' ' + a.size + '碼 剩 ' + a.remainingPieces + ' 片' + dayStr);
-  } else if (stockSnap.totalPiecesAll > 0) {
-    parts.push('屋企存貨共 ' + stockSnap.totalPiecesAll + ' 片');
+    if (stockSnap.unusedBySize.length > 0) {
+      parts.push('未用：' + stockSnap.unusedBySize.map((x) => x.size + ' ' + x.pieces + '片').join(' / '));
+    }
+  } else if (stockSnap.unusedBySize.length > 0) {
+    parts.push('未用：' + stockSnap.unusedBySize.map((x) => x.size + '碼 ' + x.pieces + '片').join(' / '));
   }
 
   if (quoteCount > 0) {

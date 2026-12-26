@@ -549,6 +549,31 @@ export function computeDiaperStockStatus(rawTracker, records, nowMs = Date.now()
 
   const activeItem = items.find((x) => x.isActive) || null;
   const totalPiecesAll = items.reduce((sum, x) => sum + x.remainingPieces, 0);
+  const activePieces = activeItem ? activeItem.remainingPieces : 0;
+  const unusedPiecesAll = Math.max(0, totalPiecesAll - activePieces);
+
+  const bySizeMap = new Map();
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    const sz = it.size;
+    let row = bySizeMap.get(sz);
+    if (!row) {
+      row = { size: sz, activePieces: 0, unusedPieces: 0, totalPieces: 0 };
+      bySizeMap.set(sz, row);
+    }
+    if (it.isActive) row.activePieces += it.remainingPieces;
+    else row.unusedPieces += it.remainingPieces;
+    row.totalPieces = row.activePieces + row.unusedPieces;
+  }
+  const bySize = Array.from(bySizeMap.values()).sort((a, b) => {
+    const sa = sizeOrder.has(a.size) ? sizeOrder.get(a.size) : 99;
+    const sb = sizeOrder.has(b.size) ? sizeOrder.get(b.size) : 99;
+    if (sa !== sb) return sa - sb;
+    return String(a.size).localeCompare(String(b.size));
+  });
+  const unusedBySize = bySize
+    .filter((row) => row.unusedPieces > 0)
+    .map((row) => ({ size: row.size, pieces: row.unusedPieces }));
 
   return {
     autoDeduct: tracker.autoDeduct,
@@ -556,6 +581,10 @@ export function computeDiaperStockStatus(rawTracker, records, nowMs = Date.now()
     activeItem,
     items,
     totalPiecesAll,
+    activePieces,
+    unusedPiecesAll,
+    bySize,
+    unusedBySize,
     burnRate: burn
   };
 }
