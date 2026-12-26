@@ -39,9 +39,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7i 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7i');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7i');
+test('01. 版本號必須正確為 v1.5.7j 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7j');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7j');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1930,6 +1930,45 @@ test('v1.5.7h-1. 共用泵奶 helper (buildPumpRecordFields / extractPumpDraftFr
   assertEqual(legacyBoth.leftMl, '40');
   assertEqual(legacyBoth.rightMl, '50');
   assertEqual(legacyBoth.pumpMin, '20');
+});
+
+test('v1.5.7j-1. computeDiaperStockStatus 按尺碼分開統計使用中與未用片數（含無現用狀態）', () => {
+  const baseMs = new Date(2026, 11, 26, 10, 0, 0, 0).getTime();
+  const nowMs = baseMs + 3600000;
+  const tracker = {
+    version: 1,
+    autoDeduct: true,
+    activeStockId: 'ds_s_active',
+    updatedAt: baseMs,
+    prices: [],
+    stocks: [
+      { id: 'ds_nb_zero', brand: 'F', size: 'NB', diaperKind: 'tape', piecesPerPack: 60, basePieces: 0, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs },
+      { id: 'ds_l_u', brand: 'E', size: 'L', diaperKind: 'pant', piecesPerPack: 40, basePieces: 40, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs },
+      { id: 'ds_m_u2', brand: 'D', size: 'M', diaperKind: 'tape', piecesPerPack: 48, basePieces: 48, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs },
+      { id: 'ds_m_u1', brand: 'C', size: 'M', diaperKind: 'tape', piecesPerPack: 80, basePieces: 80, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs },
+      { id: 'ds_s_u', brand: 'B', size: 'S', diaperKind: 'tape', piecesPerPack: 64, basePieces: 64, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs },
+      { id: 'ds_s_active', brand: 'A', size: 'S', diaperKind: 'tape', piecesPerPack: 50, basePieces: 50, baseAnchorMs: baseMs, lowStockDays: 5, updatedAt: baseMs }
+    ]
+  };
+  const recs = [
+    { id: 'dp_j1', category: 'diaper', diaperType: 'wet', timestamp: baseMs + 60000, updatedAt: baseMs + 60000, deletedAt: null },
+    { id: 'dp_j2', category: 'diaper', diaperType: 'dirty', timestamp: baseMs + 120000, updatedAt: baseMs + 120000, deletedAt: null }
+  ];
+
+  const snap = Utils.computeDiaperStockStatus(tracker, recs, nowMs);
+  assertEqual(snap.activePieces, 48);
+  assertEqual(snap.unusedPiecesAll, 232);
+  assertEqual(snap.totalPiecesAll, 280);
+  assertEqual(snap.bySize.map((r) => r.size).join(','), 'NB,S,M,L');
+  assertEqual(snap.unusedBySize.length, 3);
+  assertEqual(snap.unusedBySize[0].size + ':' + snap.unusedBySize[0].pieces, 'S:64');
+  assertEqual(snap.unusedBySize[1].size + ':' + snap.unusedBySize[1].pieces, 'M:128');
+  assertEqual(snap.unusedBySize[2].size + ':' + snap.unusedBySize[2].pieces, 'L:40');
+
+  const noActiveSnap = Utils.computeDiaperStockStatus({ ...tracker, activeStockId: '' }, recs, nowMs);
+  assertEqual(noActiveSnap.activePieces, 0);
+  assertEqual(noActiveSnap.unusedPiecesAll, 282);
+  assertEqual(noActiveSnap.unusedBySize.map((r) => r.size + ':' + r.pieces).join(','), 'S:114,M:128,L:40');
 });
 
 runAll();

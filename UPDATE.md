@@ -3,8 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7i`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7j`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7j（2026-12-26）— 尿片存貨倉改為按尺碼分開顯示「使用中」與「未用」數量
+- **按尺碼分拆統計（`core/utils-diaper.js`）**：`computeDiaperStockStatus()` 新增 `activePieces`、`unusedPiecesAll`、`bySize` 及 `unusedBySize`（依 `NB → S → M → L → XL → XXL` 排序並排除 0 片未用尺碼），同時保留 `totalPiecesAll` 維持向後兼容。
+- **更新存貨倉與「更多」摘要顯示（`modules/mod-diaper-stock.js`、`modules/mod-diaper.js`、`modules/mod-more.js`、`diaper-plugin.css`）**：
+  - 存貨倉主卡右上角改為顯示 `共 X 個尺碼 · Y 款`，並新增「**使用中**／**未用存貨**」分碼標籤列（未揀現用尿片時亦會顯示未用分碼數量）。
+  - 「尿片存貨倉」分頁籤與「更多」大堂卡片不再將唔同碼混合相加，改為顯示現用尺碼剩餘片數及未用分碼摘要（**無需重新部署 `server/Code.gs`**）。
+- **版本與快取對齊 `v1.5.7j`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7j`，同步更新 `diaper-plugin.css?v=1.5.7j` 並新增 `v1.5.7j-1` 單元測試（共 72 組）。
 
 ---
 

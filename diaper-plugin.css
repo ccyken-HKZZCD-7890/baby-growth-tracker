@@ -90,6 +90,10 @@
 .dp-hero-big { font-size: 1.48rem; font-weight: 900; color: var(--diaper); font-variant-numeric: tabular-nums }
 .dp-stock-hero.is-low .dp-hero-big { color: var(--warn) }
 .dp-hero-metric small { font-size: 0.72rem; color: var(--text-muted); font-weight: 700 }
+.dp-size-breakdown { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border) }
+.dp-size-summary-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.dp-size-summary-label { font-size: 0.74rem; font-weight: 800; color: var(--text-muted); flex-shrink: 0 }
+.dp-size-summary-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap }
 .dp-autodeduct-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px dashed var(--border) }
 .dp-autodeduct-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .dp-autodeduct-text strong { font-size: 0.84rem }

@@ -325,12 +325,35 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
       ? '暫未有近 7 日換片記錄，先按每日 7 片估算'
       : ('按近 7 日實際平均每日換 ' + snap.burnRate.dailyRate + ' 片計算');
 
+    const buildSizeBreakdownBox = () => {
+      const rows = [];
+      if (active) {
+        rows.push(el('div', { class: 'dp-size-summary-row' }, [
+          el('span', { class: 'dp-size-summary-label', text: '使用中：' }),
+          el('span', { class: 'dp-tag dp-tag-best', text: active.size + '碼 ' + active.remainingPieces + ' 片' })
+        ]));
+      }
+      rows.push(el('div', { class: 'dp-size-summary-row' }, [
+        el('span', { class: 'dp-size-summary-label', text: '未用存貨：' }),
+        snap.unusedBySize.length > 0
+          ? el('div', { class: 'dp-size-summary-chips' },
+              snap.unusedBySize.map((row) => el('span', {
+                class: 'dp-tag dp-tag-size',
+                text: row.size + '碼 ' + row.pieces + ' 片'
+              }))
+            )
+          : el('span', { class: 'field-hint', text: '暫無其他未用存貨' })
+      ]));
+      return el('div', { class: 'dp-size-breakdown' }, rows);
+    };
+
     let headlineNode;
     if (active) {
       const packBreakdown = '約 ' + active.fullPacks + ' 包 + ' + active.loosePieces + ' 散片（每包 ' + active.piecesPerPack + ' 片）';
       const dayEstimateText = active.daysLeft !== null
         ? ('預計夠用約 ' + active.daysLeft + ' 日' + (active.runOutDateKey ? ' · 約用到 ' + ctx.utils.formatDateChineseWithWeekday(active.runOutDateKey) : ''))
         : '';
+      const stockedSizesCount = snap.bySize.filter((r) => r.totalPieces > 0).length || snap.bySize.length;
 
       headlineNode = el('div', {
         class: 'dp-stock-hero' + (active.isLowStock ? ' is-low' : '')
@@ -340,7 +363,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             class: 'dp-tag ' + (active.isLowStock ? 'dp-tag-warn' : 'dp-tag-best'),
             text: active.isLowStock ? '⚠️ 存貨少過 ' + active.lowStockDays + ' 日，記得趁特價補貨！' : '✅ 現正使用中'
           }),
-          el('span', { class: 'field-hint', text: '全倉合共 ' + snap.totalPiecesAll + ' 片' })
+          el('span', { class: 'field-hint', text: '共 ' + stockedSizesCount + ' 個尺碼 · ' + snap.items.length + ' 款' })
         ]),
         el('strong', {
           class: 'dp-stock-hero-brand',
@@ -358,6 +381,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
             el('small', { text: dayEstimateText || burnDesc })
           ])
         ]),
+        buildSizeBreakdownBox(),
         el('p', { class: 'helper-text', text: '📊 ' + burnDesc })
       ]);
     } else {
@@ -368,7 +392,8 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
           text: snap.items.length > 0
             ? '請喺下方揀一款尿片撳「設為現正使用」，系統就會自動同換片記錄連動扣數同計夠用日數。'
             : '你可以喺「格價比較」撳「🛒 記低格價＋買入加落存貨倉」，或者喺下方直接新增屋企現有尿片！'
-        })
+        }),
+        snap.unusedBySize.length > 0 ? buildSizeBreakdownBox() : null
       ]);
     }
 
