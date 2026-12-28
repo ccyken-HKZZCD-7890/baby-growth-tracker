@@ -1207,7 +1207,7 @@ export function normalizeBagChecklist(raw) {
         .map((it) => ({
           id: typeof it.id === 'string' && it.id ? it.id.slice(0, LIMITS.maxIdLen) : generateId('bag'),
           title: sanitizeText(it.title, 48),
-          note: sanitizeText(it.note || '', 60),
+          note: sanitizeText(it.note || '', LIMITS.maxNoteLen),
           checked: Boolean(it.checked),
           isCustom: Boolean(it.isCustom)
         }));
@@ -1224,7 +1224,7 @@ export function normalizeBagChecklist(raw) {
       .map((it) => ({
         id: typeof it.id === 'string' && it.id ? it.id.slice(0, LIMITS.maxIdLen) : generateId('nb'),
         title: sanitizeText(it.title, 48),
-        note: sanitizeText(it.note || '', 60),
+        note: sanitizeText(it.note || '', LIMITS.maxNoteLen),
         checked: Boolean(it.checked),
         isCustom: Boolean(it.isCustom)
       }));

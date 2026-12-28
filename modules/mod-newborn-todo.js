@@ -6,7 +6,12 @@
 let ctx = null;
 let rootEl = null;
 let draftTitle = '';
+let draftNote = '';
 let savedScrollTop = 0;
+
+function getMaxNoteLen() {
+  return (ctx && ctx.utils && ctx.utils.LIMITS && ctx.utils.LIMITS.maxNoteLen) || 120;
+}
 
 function getNewbornTodos() {
   if (!ctx) return [];
@@ -21,11 +26,92 @@ async function saveNewbornTodos(nextTodos, toastMsg) {
     newbornTodos: nextTodos,
     newbornTodosInitialized: true
   }, toastMsg);
+  render(true);
+}
+
+function openEditNoteModal(item) {
+  if (!ctx) return;
+  const { el, sanitizeText } = ctx.utils;
+  const maxNoteLen = getMaxNoteLen();
+  let noteVal = item.note || '';
+
+  const countHint = el('span', {
+    class: 'field-hint',
+    text: Array.from(noteVal).length + ' / ' + maxNoteLen + ' 字'
+  });
+
+  const noteInput = el('textarea', {
+    id: 'todo-note-input',
+    rows: '3',
+    maxlength: String(maxNoteLen),
+    value: noteVal,
+    placeholder: '輸入備註（例：預約日期、預約編號、電話、要帶文件…）',
+    onInput: (e) => {
+      noteVal = e.target.value;
+      countHint.textContent = Array.from(noteVal).length + ' / ' + maxNoteLen + ' 字';
+    }
+  });
+
+  const persistNote = async (rawText) => {
+    const cleanNote = sanitizeText(rawText, maxNoteLen);
+    const fresh = getNewbornTodos();
+    const next = fresh.map((x) => (x.id === item.id ? { ...x, note: cleanNote } : x));
+    ctx.closeDynamicModal();
+    await saveNewbornTodos(next, cleanNote ? '📝 已儲存備註' : '已清除備註');
+  };
+
+  const footerBtns = [
+    el('button', {
+      type: 'button',
+      class: 'btn-secondary',
+      text: '取消',
+      onClick: () => ctx.closeDynamicModal()
+    })
+  ];
+  if (item.note) {
+    footerBtns.push(el('button', {
+      type: 'button',
+      class: 'btn-secondary',
+      text: '清除備註',
+      onClick: () => persistNote('')
+    }));
+  }
+  footerBtns.push(el('button', {
+    type: 'submit',
+    class: 'btn-primary',
+    text: '儲存備註'
+  }));
+
+  const form = el('form', {
+    class: 'more-form',
+    novalidate: 'novalidate',
+    onSubmit: async (e) => {
+      e.preventDefault();
+      await persistNote(noteVal);
+    }
+  }, [
+    el('p', { class: 'helper-text', text: '項目：' + item.title }),
+    el('div', { class: 'form-field' }, [
+      el('div', { class: 'amount-header' }, [
+        el('label', { for: 'todo-note-input', text: '備註內容（選填）' }),
+        countHint
+      ]),
+      noteInput
+    ]),
+    el('div', { class: 'modal-footer' }, footerBtns)
+  ]);
+
+  ctx.openDynamicModal({
+    title: '📝 待辦備註',
+    content: form,
+    focusEl: noteInput
+  });
 }
 
 function render(preserveScroll = true) {
   if (!rootEl || !ctx) return;
   const { el, clearEl, sanitizeText, generateId, captureScrollPos } = ctx.utils;
+  const maxNoteLen = getMaxNoteLen();
   if (preserveScroll) savedScrollTop = captureScrollPos(rootEl);
   else savedScrollTop = 0;
 
@@ -95,6 +181,13 @@ function render(preserveScroll = true) {
         el('div', { class: 'growth-item-actions' }, [
           el('button', {
             type: 'button',
+            class: 'btn-row-action',
+            'aria-label': '編輯備註：' + item.title,
+            text: '備註',
+            onClick: () => openEditNoteModal(item)
+          }),
+          el('button', {
+            type: 'button',
             class: 'btn-row-action btn-row-delete',
             'aria-label': '移除待辦：' + item.title,
             text: '移除',
@@ -120,9 +213,19 @@ function render(preserveScroll = true) {
     onInput: (e) => { draftTitle = e.target.value; }
   });
 
+  const addNoteInput = el('input', {
+    id: 'todo-page-add-note',
+    type: 'text',
+    maxlength: String(maxNoteLen),
+    autocomplete: 'off',
+    placeholder: '備註（選填，例：預約編號、電話、要帶文件）',
+    value: draftNote,
+    onInput: (e) => { draftNote = e.target.value; }
+  });
+
   const addCard = el('div', { class: 'card-block' }, [
     el('form', {
-      class: 'hist-search-row',
+      class: 'more-form',
       onSubmit: async (e) => {
         e.preventDefault();
         const title = sanitizeText(draftTitle, 48);
@@ -131,24 +234,29 @@ function render(preserveScroll = true) {
           addInput.focus();
           return;
         }
+        const note = sanitizeText(draftNote, maxNoteLen);
         const fresh = getNewbornTodos();
         const next = fresh.concat([{
           id: generateId('nb'),
           title,
-          note: '',
+          note,
           checked: false,
           isCustom: true
         }]);
         draftTitle = '';
+        draftNote = '';
         await saveNewbornTodos(next, '已新增待辦「' + title + '」');
       }
     }, [
-      addInput,
-      el('button', {
-        type: 'submit',
-        class: 'btn-mini btn-accent',
-        text: '＋ 新增'
-      })
+      el('div', { class: 'hist-search-row' }, [
+        addInput,
+        el('button', {
+          type: 'submit',
+          class: 'btn-mini btn-accent',
+          text: '＋ 新增'
+        })
+      ]),
+      addNoteInput
     ]),
     el('div', { class: 'history-summary-row' }, [
       el('span', { class: 'helper-text', text: '同家人自動同步，同媽媽袋清單分開保存。' }),
@@ -165,6 +273,7 @@ function render(preserveScroll = true) {
           });
           if (yes) {
             draftTitle = '';
+            draftNote = '';
             await saveNewbornTodos(ctx.utils.buildDefaultNewbornTodos(), '已還原預設待辦清單');
           }
         }
@@ -191,8 +300,10 @@ export default {
   unmount() {
     rootEl = null;
   },
-  onDataChange() {
-    if (!document.activeElement || document.activeElement.id !== 'todo-page-add-input') {
+  onDataChange(source) {
+    if (source !== 'sync_merged' && source !== 'backup_restored') return;
+    const activeId = document.activeElement ? document.activeElement.id : '';
+    if (activeId !== 'todo-page-add-input' && activeId !== 'todo-page-add-note') {
       render(true);
     }
   }

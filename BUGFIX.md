@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-26（對應版本 **`v1.5.7k`**／快取 **`baby-tracker-shell-v1.5.7k`**）
+> **最新更新日期**：2026-12-28（對應版本 **`v1.5.7l`**／快取 **`baby-tracker-shell-v1.5.7l`**）
 
 ---
 
@@ -212,3 +212,8 @@
 
 * **真正成因**：① `modules/mod-record.js` 改用 `ctx.openDynamicModal()` 時誤傳 `bodyEl`，但 `core/shell-ui.js` 嘅 `openDynamic()` 只讀取 `content` 或 `bodyNode`，令彈窗內文同底部「查看／改期」「我知道了，關閉」按鈕全部消失；② 用戶只能按右上角 `✕`、背景或 `Esc` 關閉，而 `showApptReminderModal()` 冇傳 `onClose` 回呼，關閉狀態唔會寫入 `bb_appt_dismissed_v1`；③ `render()` 每次重繪（包括切換食奶／瞓覺／換片／體溫生長／更多）都直接再呼叫彈窗且無防重入／其他彈窗檢查。主手機因舊版已記低當日已讀 key 所以未即時重現。
 * **修復方法（`core/shell-ui.js`、`core/app-shell.js`、`modules/mod-record.js`、`sw.js`）**：`openDynamic()` 兼容 `bodyEl`、回傳開啟結果並覆寫 `entry.onClose` 防舊回呼殘留；`appContext` 補出 `hasOpenModals()`；提醒改傳 `content`、`focusEl` 同 `onClose`（任何方式關閉都寫入當日已讀），並由 `render()` 移至 `mount()`、`visibilitychange` 及 `sync_merged`/`backup_restored` 檢查；同步遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7d` 及對齊 `index.html` 殘留嘅 `app-shell.js?v=1.5.7b`。
+
+## 37. 新生兒待辦清單打剔慢，需等待雲端同步完成先顯示剔號（v1.5.7l 已修復，2026-12-28）
+
+* **真正成因**：① `modules/mod-newborn-todo.js` 嘅 `saveNewbornTodos()` 儲存完本機 IndexedDB 後漏咗呼叫 `render(true)`，而 `core/app-shell.js` 嘅 `updateBagChecklist()` 亦無通知重繪，令畫面要等到雲端同步覆返嚟觸發 `sync_merged` 時先出現剔號（離線直頭唔郁）；② `core/sync.js` 預設只等 `600ms` 就同步一次，且延遲分支漏傳 `skipPhotos: true`，連續打剔易密密觸發同步；③ `localMutatedDuringFlight` 未涵蓋 `bagChecklist` 等單例狀態 `updatedAt`。
+* **修復方法（`modules/mod-newborn-todo.js`、`core/app-shell.js`、`core/sync.js`、`core/utils-views.js`）**：`saveNewbornTodos()` 儲存後即刻 `render(true)`，`onDataChange()` 只於外部 `sync_merged` / `backup_restored` 重畫；`updateBagChecklist()` 改用單調遞增 `updatedAt` 並以 `delayMs: 2500` + `skipPhotos: true` 合併連續打剔；`core/sync.js` 新增 `pendingUploadPhotos` 保護及單例狀態 flight 偵測補同步；同時新增每項待辦獨立「備註」編輯彈窗與底部選填備註，上限放寬至 `120` 字。

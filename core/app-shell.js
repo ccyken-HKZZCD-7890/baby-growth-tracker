@@ -511,12 +511,14 @@ function initAppShell() {
   }
 
   async function updateBagChecklist(nextBag, msg) {
+    const prevUpd = Number(state.bagChecklist && state.bagChecklist.updatedAt) || 0;
     state.bagChecklist = await db.saveBagChecklist({
       ...nextBag,
-      updatedAt: Date.now()
+      updatedAt: Math.max(Date.now(), prevUpd + 1)
     });
+    notifyActiveModule('bag_checklist_updated');
     if (msg) toast(msg);
-    scheduleSync({ skipPhotos: true });
+    scheduleSync({ skipPhotos: true, delayMs: 2500 });
     return state.bagChecklist;
   }
 
