@@ -236,6 +236,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
 
   let pendingDirty = false;
   let pendingGrowthDirty = false;
+  let pendingUploadPhotos = false;
   let configSaveChain = Promise.resolve();
 
   function enqueueSaveSyncConfig() {
@@ -247,11 +248,13 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
   async function markDirtyAndSchedule(opts = {}) {
     if (opts.growth) pendingGrowthDirty = true;
     else pendingDirty = true;
+    if (!opts.skipPhotos) pendingUploadPhotos = true;
 
     await loadConfigFromDb();
     if (!isConfigured(cachedConfig)) {
       pendingDirty = false;
       pendingGrowthDirty = false;
+      pendingUploadPhotos = false;
       return;
     }
     if (pendingDirty) cachedConfig.dirty = true;
@@ -269,18 +272,31 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
 
     if (opts.immediate) {
+      const skipPhotos = !pendingUploadPhotos;
+      pendingUploadPhotos = false;
       syncNow({
         silent: true,
         includeGrowth,
-        skipPhotos: Boolean(opts.skipPhotos)
+        skipPhotos
       });
       scheduleNextPoll();
       return;
     }
 
+    const delayMs = Number.isFinite(Number(opts.delayMs)) && Number(opts.delayMs) >= 0
+      ? Number(opts.delayMs)
+      : 600;
+
     debounceTimer = window.setTimeout(() => {
-      syncNow({ silent: true, includeGrowth: includeGrowth || Boolean(cachedConfig.growthDirty) });
-    }, 600);
+      debounceTimer = null;
+      const skipPhotos = !pendingUploadPhotos;
+      pendingUploadPhotos = false;
+      syncNow({
+        silent: true,
+        includeGrowth: includeGrowth || Boolean(cachedConfig.growthDirty),
+        skipPhotos
+      });
+    }, delayMs);
     scheduleNextPoll();
   }
 
@@ -348,6 +364,10 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const snapshot = getState();
         const startLocalCount = Array.isArray(snapshot.records) ? snapshot.records.length : 0;
         const startLocalMaxUpd = computeMaxUpdatedAt(snapshot.records);
+        const startBagUpd = Number(snapshot.bagChecklist && snapshot.bagChecklist.updatedAt) || 0;
+        const startDiaperUpd = Number(snapshot.diaperTracker && snapshot.diaperTracker.updatedAt) || 0;
+        const startHandoverUpd = Number(snapshot.handover && snapshot.handover.updatedAt) || 0;
+        const startProfileUpd = Number(snapshot.babyProfile && snapshot.babyProfile.updatedAt) || 0;
         const wasDirty = Boolean(cachedConfig.dirty);
         const canUseIncremental = !wasDirty &&
           lastSuccessfulPullAt > 0 &&
@@ -376,7 +396,11 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const latestLocal = getState();
         const localMutatedDuringFlight =
           (Array.isArray(latestLocal.records) ? latestLocal.records.length : 0) !== startLocalCount ||
-          computeMaxUpdatedAt(latestLocal.records) !== startLocalMaxUpd;
+          computeMaxUpdatedAt(latestLocal.records) !== startLocalMaxUpd ||
+          (Number(latestLocal.bagChecklist && latestLocal.bagChecklist.updatedAt) || 0) !== startBagUpd ||
+          (Number(latestLocal.diaperTracker && latestLocal.diaperTracker.updatedAt) || 0) !== startDiaperUpd ||
+          (Number(latestLocal.handover && latestLocal.handover.updatedAt) || 0) !== startHandoverUpd ||
+          (Number(latestLocal.babyProfile && latestLocal.babyProfile.updatedAt) || 0) !== startProfileUpd;
 
         let baseLocalRecords = latestLocal.records;
         const remotePurge = data && data.purgeMeta ? data.purgeMeta : null;
@@ -488,6 +512,18 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         consecutiveErrors = 0;
         refreshBadge();
         scheduleNextPoll();
+        if (localMutatedDuringFlight && !debounceTimer && isConfigured(cachedConfig) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          debounceTimer = window.setTimeout(() => {
+            debounceTimer = null;
+            const skipPhotos = !pendingUploadPhotos;
+            pendingUploadPhotos = false;
+            syncNow({
+              silent: true,
+              includeGrowth: Boolean(cachedConfig.growthDirty),
+              skipPhotos
+            });
+          }, 1200);
+        }
         return { ok: true, added: mergedRecs.added, updated: mergedRecs.updated };
       } catch (err) {
         syncing = false;

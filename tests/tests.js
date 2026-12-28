@@ -20,6 +20,7 @@ import {
   createModalStack
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
+import modNewbornTodo from '../modules/mod-newborn-todo.js';
 
 const tests = [];
 
@@ -39,9 +40,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7k 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7k');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7k');
+test('01. 版本號必須正確為 v1.5.7l 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7l');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7l');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -1981,6 +1982,103 @@ test('v1.5.7k-1. computeDiaperStockStatus 同碼不同牌子合併計入使用�
   assertEqual(noActiveSnap.activeSizeDaysLeft, null);
   assertEqual(noActiveSnap.unusedPiecesAll, 282);
   assertEqual(noActiveSnap.unusedBySize.map((r) => r.size + ':' + r.pieces).join(','), 'S:114,M:128,L:40');
+});
+
+test('v1.5.7l-1. 新生兒待辦清單：120 字備註上限、免等雲端同步即時打剔及每項備註新增／清除', async () => {
+  const longNote = '預約'.repeat(55); // 110 chars (<= 120)
+  const overNote = '超長備註'.repeat(40); // 160 chars (> 120)
+  const norm = Utils.normalizeBagChecklist({
+    newbornTodosInitialized: true,
+    updatedAt: 5000,
+    newbornTodos: [
+      { id: 'nb_t1', title: '測試項目一', note: longNote + '\n換行', checked: false, isCustom: true },
+      { id: 'nb_t2', title: '測試項目二', note: overNote, checked: false, isCustom: true }
+    ]
+  });
+  assertEqual(Array.from(norm.newbornTodos[0].note).length, 113, '110 字加換行空格應完整保留（上限 120 字）');
+  assert(!norm.newbornTodos[0].note.includes('\n'), '換行控制字元應轉為空格');
+  assertEqual(Array.from(norm.newbornTodos[1].note).length, 120, '超過 120 字應安全截斷至 120 字');
+
+  const merged = Utils.mergeBagChecklist(
+    { newbornTodosInitialized: true, updatedAt: 4000, newbornTodos: [] },
+    norm
+  );
+  assertEqual(merged.updatedAt, 5000, 'mergeBagChecklist 應保留較新 updatedAt');
+
+  // Runtime DOM test on modNewbornTodo without triggering cloud sync_merged
+  let bagState = Utils.normalizeBagChecklist(null);
+  let activeModal = null;
+  let closeCount = 0;
+  let saveCalls = 0;
+
+  const mockCtx = {
+    utils: Utils,
+    getState: () => ({ bagChecklist: bagState }),
+    updateBagChecklist: async (nextBag) => {
+      saveCalls += 1;
+      bagState = Utils.normalizeBagChecklist({
+        ...nextBag,
+        updatedAt: Math.max(Date.now(), (bagState.updatedAt || 0) + 1)
+      });
+      return bagState;
+    },
+    switchTab: () => {},
+    toast: () => {},
+    openConfirmModal: async () => false,
+    openDynamicModal: (opts) => { activeModal = opts; return true; },
+    closeDynamicModal: () => { closeCount += 1; activeModal = null; }
+  };
+
+  const container = document.createElement('div');
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  try {
+    modNewbornTodo.init(mockCtx);
+    modNewbornTodo.mount(container);
+
+    const badge = () => container.querySelector('.chart-badge');
+    assertEqual(badge().textContent, '已完成 0/7');
+
+    // 1. Tick first item — must immediately update DOM without sync_merged callback
+    const firstCheckBtn = container.querySelector('.growth-check-btn');
+    firstCheckBtn.click();
+    await tick();
+    assertEqual(saveCalls, 1);
+    assertEqual(container.querySelector('.growth-check-btn').textContent, '✓', '打剔後必須即時顯示剔號，毋須等待雲端同步');
+    assertEqual(badge().textContent, '已完成 1/7');
+
+    // 2. Edit note via per-row 備註 button
+    const noteBtns = Array.from(container.querySelectorAll('.btn-row-action')).filter((b) => b.textContent === '備註');
+    assert(noteBtns.length === 7, '每項待辦都應有獨立「備註」按鈕');
+    noteBtns[0].click();
+    assert(activeModal && activeModal.content, '按「備註」應開啟備註彈窗');
+
+    const noteTextarea = activeModal.content.querySelector('#todo-note-input');
+    const newNoteText = '已預約 1月8日 10:00 沙田登記處（編號 #A88）';
+    noteTextarea.value = newNoteText;
+    noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+    const noteForm = activeModal.content.tagName === 'FORM' ? activeModal.content : activeModal.content.querySelector('form');
+    noteForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+
+    assertEqual(closeCount, 1);
+    assertEqual(bagState.newbornTodos[0].checked, true, '更新備註後必須保留原本打剔狀態');
+    assertEqual(bagState.newbornTodos[0].note, newNoteText);
+    assertEqual(container.querySelector('.growth-item-sub').textContent, newNoteText, '畫面必須即時顯示新備註');
+
+    // 3. Clear note via 清除備註 button
+    const noteBtnsAfter = Array.from(container.querySelectorAll('.btn-row-action')).filter((b) => b.textContent === '備註');
+    noteBtnsAfter[0].click();
+    const clearBtn = Array.from(activeModal.content.querySelectorAll('button')).find((b) => b.textContent === '清除備註');
+    assert(Boolean(clearBtn), '已有備註時彈窗應顯示「清除備註」掣');
+    clearBtn.click();
+    await tick();
+
+    assertEqual(bagState.newbornTodos[0].note, '', '清除後備註應為空字串');
+    assertEqual(bagState.newbornTodos[0].checked, true, '清除備註後仍須保留打剔狀態');
+  } finally {
+    modNewbornTodo.unmount();
+  }
 });
 
 runAll();

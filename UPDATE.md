@@ -3,8 +3,16 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7k`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7l`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7l（2026-12-28）— 新生兒待辦清單即時打剔、合併背景同步及每項獨立備註
+- **即時打剔零等待（`modules/mod-newborn-todo.js`、`core/app-shell.js`）**：修正 `saveNewbornTodos()` 儲存落本機 IndexedDB 後漏咗呼叫 `render(true)` 嘅問題，打剔、新增、改備註、移除及還原全部即時更新畫面（離線一樣順）；`updateBagChecklist()` 改用單調遞增 `updatedAt` 並通知 `bag_checklist_updated`，而 `onDataChange()` 只喺外部 `sync_merged` / `backup_restored` 時重畫，避免雙重重繪。
+- **連續操作合併同步與防漏傳（`core/sync.js`）**：`markDirtyAndSchedule()` 支援 `delayMs`（清單改用 `2.5` 秒防抖合併連續打剔），補上 `pendingUploadPhotos` 保護免被 `skipPhotos: true` 蓋過待上傳換片相片，並將 `bagChecklist` / `diaperTracker` / `handover` / `babyProfile` 嘅 `updatedAt` 納入 `localMutatedDuringFlight` 與自動補同步排程（**無需重新部署 `server/Code.gs`**）。
+- **每項待辦獨立備註（`modules/mod-newborn-todo.js`、`core/utils-views.js`）**：每項右邊新增 **`備註`** 掣開啟編輯彈窗（支援字數提示、一鍵 `清除備註`），底部新增表單亦加入選填備註輸入框；清單備註上限由 `60` 字放寬至 `LIMITS.maxNoteLen`（`120` 字）。
+- **版本、快取與測試對齊 `v1.5.7l`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7l`，新增 `v1.5.7l-1` 測試驗證 120 字備註截斷、免等雲端同步即時打剔及備註編輯／清除流程（共 73 組）。
 
 ---
 
