@@ -15,9 +15,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="stylesheet" href="./base.css?v=1.5.7n">
-  <link rel="stylesheet" href="./charts-growth.css?v=1.5.7n">
-  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.7n">
+  <link rel="stylesheet" href="./base.css?v=1.5.7o">
+  <link rel="stylesheet" href="./charts-growth.css?v=1.5.7o">
+  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.7o">
 </head>
 
 <body>
@@ -32,7 +32,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.7n">v1.5.7n</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.7o">v1.5.7o</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -99,12 +99,12 @@
           <button id="btn-handover-done" type="button" class="handover-check" aria-label="標記交更交帶已完成"
             aria-pressed="false" hidden>○</button>
           <button id="btn-open-handover" type="button" class="handover-text-btn" aria-label="編輯交更便條">
-            <span id="handover-text" class="handover-text">📌 交更便條：按此寫低今日交帶（例：已食維他命D、下餐加10ml）</span>
+            <span id="handover-text" class="handover-text">📌 ＋ 交更便條（按此寫今日交帶）</span>
             <span id="handover-meta" class="handover-meta" hidden></span>
           </button>
         </div>
         <button id="btn-edit-handover" type="button" class="btn-mini handover-edit-btn"
-          aria-label="寫或修改交更便條">✏️</button>
+          aria-label="寫或修改交更便條" hidden>✏️</button>
       </section>
     </div>
 
@@ -189,9 +189,12 @@
 
         <p id="edit-error" class="field-error" role="alert" hidden></p>
 
-        <div class="modal-footer">
-          <button id="btn-cancel-edit" type="button" class="btn-secondary">取消</button>
-          <button id="btn-save-edit" type="submit" class="btn-primary">儲存變更</button>
+        <div class="modal-footer modal-footer-split">
+          <button id="btn-delete-edit" type="button" class="btn-danger-ghost" hidden>刪除記錄</button>
+          <div class="modal-footer-right">
+            <button id="btn-cancel-edit" type="button" class="btn-secondary">取消</button>
+            <button id="btn-save-edit" type="submit" class="btn-primary">儲存變更</button>
+          </div>
         </div>
       </form>
     </div>
@@ -481,7 +484,7 @@
   </div>
 
   <!-- 原生 ES Module 單一入口 -->
-  <script type="module" src="./core/app-shell.js?v=1.5.7n"></script>
+  <script type="module" src="./core/app-shell.js?v=1.5.7o"></script>
 </body>
 
 </html>

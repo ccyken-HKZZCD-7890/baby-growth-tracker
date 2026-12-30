@@ -155,6 +155,7 @@ function initAppShell() {
 
     ui.handoverBar.classList.toggle('is-empty', !hasText);
     ui.handoverBar.classList.toggle('is-done', hasText && Boolean(h.done));
+    if (ui.btnEditHandover) ui.btnEditHandover.hidden = !hasText;
     if (ui.btnHandoverDone) {
       ui.btnHandoverDone.hidden = !hasText;
       ui.btnHandoverDone.setAttribute('aria-pressed', String(Boolean(h.done)));
@@ -162,7 +163,7 @@ function initAppShell() {
     }
 
     if (!hasText) {
-      ui.handoverText.textContent = '📌 交更便條：按此寫低今日交帶（例：已食維他命D、下餐加10ml）';
+      ui.handoverText.textContent = '📌 ＋ 交更便條（按此寫今日交帶）';
       if (ui.handoverMeta) ui.handoverMeta.hidden = true;
     } else {
       ui.handoverText.textContent = '📌 ' + h.text;
@@ -871,6 +872,7 @@ function initAppShell() {
       getState: () => appContext.getState(),
       actions: {
         saveRecord,
+        deleteRecordWithUndo,
         updateCustomTypes,
         updateHandover,
         clearAllGrowth,

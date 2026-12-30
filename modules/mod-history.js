@@ -70,18 +70,10 @@ function renderRecordCard(r, isReadOnly) {
     }));
     actions.push(el('button', {
       type: 'button',
-      class: 'btn-row-action btn-row-delete',
-      'aria-label': '刪除記錄',
-      text: '刪除',
-      onClick: async () => {
-        const yes = await ctx.openConfirmModal({
-          title: '確定刪除此筆記錄？',
-          desc: timeStr + ' · ' + ctx.utils.formatRecordShortSummary(r) + '（刪除後 8 秒內可按復原）',
-          okText: '刪除',
-          cancelText: '保留'
-        });
-        if (yes) await ctx.deleteRecordWithUndo(r.id);
-      }
+      class: 'btn-row-action',
+      'aria-label': '以相同內容再記一筆',
+      text: '再記',
+      onClick: () => ctx.openEditModal({ cloneFrom: r })
     }));
   }
 

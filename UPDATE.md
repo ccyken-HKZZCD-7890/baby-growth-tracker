@@ -3,8 +3,21 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7n`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7o`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7o（2026-12-30）— 主頁精簡（備註預設摺疊＋超薄交更便條）、過往清單「再記」＋編輯彈窗刪除及圖表「今日奶量進度」
+- **改版前備份快照**：已預先建立 GitHub Release **`1.5.7n`**（commit `e13a2ae`）方便隨時還原參考。
+- **主頁備註預設摺疊＋超薄空白交更便條（`modules/mod-record.js`、`modules/mod-record-panels.js`、`core/app-shell.js`、`index.html`、`base.css`）**：
+  - 「快記」各頁（食奶、瞓覺、換片、體溫生長及更多項目，長筆記 `note_entry` 除外）嘅備註欄與常用備註掣預設摺疊成細掣 **`📝 ＋備註`**，有字時自動展開，清走字後可再按「收起」。「補充品／食藥」嘅藥名快捷掣（`D3 / 益生菌 / DHA / 退燒藥`）維持常駐顯示。
+  - 空白交更便條縮為單行虛線細列 `📌 ＋ 交更便條（按此寫今日交帶）` 並收起右邊 `✏️` 掣，寫咗內容先展開為卡片。
+- **過往清單「再記」與刪除搬入編輯彈窗（`modules/mod-history.js`、`core/shell-modal-edit.js`、`core/shell-ui.js`、`index.html`）**：
+  - 每條記錄原本嘅「刪除」掣改為 **`再記`**，撳後以相同內容開啟 `🔁 再記一筆`（時間自動設為依家，並清除舊 `photoId` / `growthId`）。
+  - 「刪除記錄」掣搬入編輯彈窗左下角（保留確認彈窗＋8 秒復原 Toast）。
+- **圖表新增「🎯 今日奶量進度」（`core/utils-views.js`、`modules/mod-charts.js`、`charts-growth.css`）**：新增 `computeTodayMilkProgress()`、`getDailyMilkGoalOverride()`、`saveDailyMilkGoalOverride()`，支援按最新體重 `150 ml/kg` 自動推算參考目標或手動自訂 `100–2500 ml`（**無需重新部署 `server/Code.gs`**）。
+- **版本、快取與測試對齊 `v1.5.7o`（`core/utils-constants.js`、`sw.js`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7o`，新增 `v1.5.7o-1`、`v1.5.7o-2` 測試（共 77 組）。
 
 ---
 
