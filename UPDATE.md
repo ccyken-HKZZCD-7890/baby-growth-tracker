@@ -3,8 +3,17 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7l`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7m`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7m（2026-12-30）— 修復補錄／編輯食奶彈窗 ml 數誤觸彈返預設值
+- **暫存彈窗內奶量草稿（`core/shell-modal-edit.js`）**：`editState` 新增僅限當次彈窗有效嘅 `feedAmountMl`，手動輸入（`input` / `change`）、撳快捷 ml 掣及切換「飲奶量／親餵」時保留已輸入數值；關閉取消唔會寫入儲存或殘留，下次打開或切換記錄類別時會自動重設為預設值（`Utils.getDefaultMilkMl()`）。
+- **避免無謂重畫 DOM（`core/shell-modal-edit.js`）**：
+  - 「🍼 飲奶量 (ml)」與「🤱 親餵」掣加入同模式早退保護，已揀中再誤觸唔會重畫輸入框或打斷 iOS 時間捲輪。
+  - 「親餵邊」（左邊／右邊／兩邊）改為原地更新 `aria-pressed`，同奶類掣一致，唔會重建時間欄位（**無需重新部署 `server/Code.gs`**）。
+- **版本、快取與測試對齊 `v1.5.7m`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7m`，新增 `v1.5.7m-1` 測試驗證誤觸同模式掣、來回切換飲奶量／親餵、揀親餵邊、快捷 ml 掣及重開彈窗重設行為（共 74 組）。
 
 ---
 

@@ -21,6 +21,7 @@ import {
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
+import { createEditRecordModal } from '../core/shell-modal-edit.js';
 
 const tests = [];
 
@@ -40,9 +41,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7l 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7l');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7l');
+test('01. 版本號必須正確為 v1.5.7m 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7m');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7m');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2078,6 +2079,126 @@ test('v1.5.7l-1. 新生兒待辦清單：120 字備註上限、免等雲端同�
     assertEqual(bagState.newbornTodos[0].checked, true, '清除備註後仍須保留打剔狀態');
   } finally {
     modNewbornTodo.unmount();
+  }
+});
+
+test('v1.5.7m-1. 補錄／編輯食奶彈窗：誤觸切換掣與來回切換飲奶量／親餵保留 ml，重開彈窗重設預設', async () => {
+  const host = document.createElement('div');
+  host.hidden = true;
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalEdit = make('div', 'modal-edit');
+  const modalEditTitle = make('h2', 'modal-edit-title');
+  const editForm = make('form', 'edit-form');
+  const editId = make('input', 'edit-id');
+  const editCategory = make('select', 'edit-category');
+  ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    editCategory.appendChild(opt);
+  });
+  const editTimeField = make('div', 'edit-time-field');
+  const editTimeLabel = make('label', 'edit-time-label');
+  const editTime = make('input', 'edit-time');
+  editTime.type = 'time';
+  const editDateLabel = make('label', 'edit-date-label');
+  const editDateDisplay = make('span', 'edit-date-display');
+  const editDate = make('input', 'edit-date');
+  editDate.type = 'date';
+  const editDynamicFields = make('div', 'edit-dynamic-fields');
+  const editNoteLabel = make('label', 'edit-note-label');
+  const editNote = make('textarea', 'edit-note');
+  const editNoteTagsHost = make('div', 'edit-note-tags-host');
+  const editError = make('p', 'edit-error');
+  const btnCloseEdit = make('button', 'btn-close-edit');
+  const btnCancelEdit = make('button', 'btn-cancel-edit');
+
+  const ui = {
+    modalEdit,
+    modalEditTitle,
+    editForm,
+    editId,
+    editCategory,
+    editTimeField,
+    editTimeLabel,
+    editTime,
+    editDateLabel,
+    editDateDisplay,
+    editDate,
+    editDynamicFields,
+    editNoteLabel,
+    editNote,
+    editNoteTagsHost,
+    editError,
+    btnCloseEdit,
+    btnCancelEdit
+  };
+
+  document.body.appendChild(host);
+
+  try {
+    const editModal = createEditRecordModal({
+      ui,
+      modals: { push: () => {}, close: async () => {} },
+      getPhoto: () => null,
+      getState: () => ({ records: [], customTypes: [] }),
+      actions: { toast: () => {}, saveRecord: async () => {}, switchTab: () => {} }
+    });
+    editModal.bindEditEvents();
+
+    const expectedDefault = String(Utils.getDefaultMilkMl());
+
+    // 1. Open new feed backfill -> initialized to default ml
+    editModal.openEditModal({ defaultCategory: 'feed' });
+    const mlBefore = document.getElementById('edit-feed-ml');
+    assertEqual(mlBefore.value, expectedDefault, '首次開啟補錄食奶應顯示預設奶量');
+
+    // 2. Enter custom ml and start time
+    mlBefore.value = '135';
+    mlBefore.dispatchEvent(new Event('input', { bubbles: true }));
+    const startEl = document.getElementById('edit-feed-start-time');
+    startEl.value = '09:10';
+    startEl.dispatchEvent(new Event('input', { bubbles: true }));
+
+    // 3. Re-clicking already-active 飲奶量 (ml) must NOT rebuild DOM or reset ml
+    const findModeBtn = (lbl) => Array.from(editDynamicFields.querySelectorAll('.feed-mode-btn'))
+      .find((b) => b.textContent === lbl);
+    findModeBtn('🍼 飲奶量 (ml)').click();
+    assert(document.getElementById('edit-feed-ml') === mlBefore, '已揀中「飲奶量」再誤觸唔應重建輸入框');
+    assertEqual(document.getElementById('edit-feed-ml').value, '135');
+
+    // 4. Switch to 親餵, pick 右邊 (must not rebuild start time input), switch back to 飲奶量 -> still 135 & 09:10
+    findModeBtn('🤱 親餵').click();
+    const startInBreast = document.getElementById('edit-feed-start-time');
+    const rightBtn = Array.from(editDynamicFields.querySelectorAll('.breast-side-btn'))
+      .find((b) => b.textContent === '右邊');
+    rightBtn.click();
+    assert(document.getElementById('edit-feed-start-time') === startInBreast, '切換親餵邊唔應重建時間輸入框');
+    assertEqual(rightBtn.getAttribute('aria-pressed'), 'true');
+
+    findModeBtn('🍼 飲奶量 (ml)').click();
+    assertEqual(document.getElementById('edit-feed-ml').value, '135', '切換親餵再返飲奶量應保留已輸入 135 ml');
+    assertEqual(document.getElementById('edit-feed-start-time').value, '09:10');
+
+    // 5. Click quick ml chip, switch to 親餵 and back -> preserves chip value
+    const firstChip = editDynamicFields.querySelector('.ml-chip');
+    const chipVal = firstChip.getAttribute('data-ml');
+    firstChip.click();
+    findModeBtn('🤱 親餵').click();
+    findModeBtn('🍼 飲奶量 (ml)').click();
+    assertEqual(document.getElementById('edit-feed-ml').value, chipVal, '撳快捷 ml 掣後切換模式應保留該值');
+
+    // 6. Close/reopen -> resets cleanly to default ml (no leaked draft)
+    btnCancelEdit.click();
+    editModal.openEditModal({ defaultCategory: 'feed' });
+    assertEqual(document.getElementById('edit-feed-ml').value, expectedDefault, '關閉重開補錄彈窗後應重設為預設奶量');
+  } finally {
+    host.remove();
   }
 });
 
