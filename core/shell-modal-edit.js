@@ -1007,32 +1007,46 @@ export function createEditRecordModal({
         ]));
       } else {
         const isMed = editState.moreSubType === 'med';
+        const multiCfg = Utils.MORE_MULTI_SELECT_ITEMS[editState.moreSubType];
         const detailInput = el('input', {
           id: 'edit-more-detail',
           type: 'text',
           maxlength: '80',
           value: record && record.detailText ? record.detailText : ''
         });
-        const detailTagsWidget = isMed
-          ? Utils.createQuickNoteTagsWidget({
-              category: 'more:med:detail',
-              getValue: () => detailInput.value,
-              setValue: (v) => { detailInput.value = v; },
-              maxLen: 80,
-              ariaLabel: '常用補充品／藥名',
-              placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
-              toast: actions.toast
-            })
-          : null;
+        let detailTagsWidget = null;
+        if (multiCfg) {
+          detailTagsWidget = Utils.createMultiSelectItemsWidget({
+            category: multiCfg.category,
+            getValue: () => detailInput.value,
+            setValue: (v) => { detailInput.value = v; },
+            maxLen: Utils.LIMITS.maxDetailLen,
+            ariaLabel: multiCfg.ariaLabel,
+            toast: actions.toast
+          });
+        } else if (isMed) {
+          detailTagsWidget = Utils.createQuickNoteTagsWidget({
+            category: 'more:med:detail',
+            getValue: () => detailInput.value,
+            setValue: (v) => { detailInput.value = v; },
+            maxLen: 80,
+            ariaLabel: '常用補充品／藥名',
+            placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
+            toast: actions.toast
+          });
+        }
         if (detailTagsWidget) {
           detailInput.addEventListener('input', () => {
             if (typeof detailTagsWidget.syncActive === 'function') detailTagsWidget.syncActive();
           });
         }
+        const detailLabelText = multiCfg
+          ? multiCfg.label + '（可點選或自填）'
+          : (isMed ? '補充內容（藥名／補充品，最多 80 字）' : '補充內容（例：藥名／食物／奶量 ml）');
         box.appendChild(el('div', { class: 'form-field' }, [
           el('label', {
             for: 'edit-more-detail',
-            text: isMed ? '補充內容（藥名／補充品，最多 80 字）' : '補充內容（例：藥名／食物／奶量 ml）'
+            text: detailLabelText
           }),
           detailInput,
           detailTagsWidget

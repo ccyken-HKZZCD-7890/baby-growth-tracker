@@ -3,8 +3,23 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7s`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7t`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7t（2026-12-30）— Service Worker 自動更新與 `?v=` 快取修復、成長檔案快捷備註、可加減多選項目（日常護理／沖涼／出牙）及拉桿排版修正
+- **根治 iOS PWA 舊版卡快取及新增自動更新提示（`sw.js`、`core/shell-ui.js`、`core/app-shell.js`）**：
+  - `sw.js` 改用 `toVersionedCacheKey()` 保留 `?v=` 版本參數（唔再斬走版本號），避免舊 Service Worker 攔截新版 JS/CSS 派錯舊檔；並拆開 `PRECACHE_CORE`（核心程式嚴格齊備）與 `PRECACHE_OPTIONAL`（圖示／manifest 盡力快取），同時預快取 `?v=v1.5.7t` 懶加載模組及支援 `SKIP_WAITING` 訊息。
+  - 新增 `setupServiceWorkerUpdates()`：改用 `register('./sw.js', { updateViaCache: 'none' })`、啟動與切回前景節流執行 `reg.update()`；偵測到新 SW 接管時，於剛開啟／未填表狀態自動刷新（附冷卻防無限重整），操作中則彈出單行 **`🆕 偵測到新版本`**＋**`按此更新`** Toast。
+- **補齊成長檔案快捷備註掣（`modules/mod-growth.js`、`modules/mod-growth-vaccine.js`）**：
+  - 連接一直已存在於「快捷備註與常用設定」但未掛載嘅三個分類：**`🥣 加固`（`more:solid`）**、**`🌟 里程碑`（`more:milestone`）** 及 **`💉 打針`（`more:vaccine`）**，與設定頁即時雙向同步。
+- **「日常護理／沖涼／出牙」拆分可加減多選項目與零重複特別備註（`core/utils-constants.js`、`core/utils-views.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`modules/mod-quick-settings.js`）**：
+  - 新增共用 `parseMultiSelectTokens()`、`toggleMultiSelectItemInText()`、`createMultiSelectItemsWidget()` 及 `MORE_MULTI_SELECT_ITEMS`。
+  - 「日常護理（`more:care:detail`）」、「沖涼（`more:bath:detail` — 含溫水、洗頭、沐浴露、搽潤膚霜、剪指甲、抹身）」、「出牙（`more:tooth:detail` — 含下門牙、上門牙、側門牙、犬齒、大牙、冒白點、已出牙仔）」均可於設定頁自訂加減（最多 20 粒），並於快記與編輯／補錄彈窗多選；下方備註欄只保留特別情況，徹底消除重複標籤。
+  - 清理 `more:pump` 備註內與邊側選擇器重複嘅 `雙邊／左邊／右邊` 預設標籤。
+- **修復泵奶拉桿每格「自訂」框拉寬換行問題（`base.css`）**：提高 `.pump-step-bar .pump-step-input` CSS 權重並設 `flex: 0 0 58px`，避免被全域 `input[type="text"]` 拉到 100% 寬度。
+- **版本、快取與測試對齊 `v1.5.7t`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7t`，新增 `v1.5.7t-1`、`v1.5.7t-2`、`v1.5.7t-3` 測試（共 86 組）。
 
 ---
 

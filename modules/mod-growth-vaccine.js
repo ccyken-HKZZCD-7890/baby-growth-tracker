@@ -214,6 +214,7 @@ export function createVaccineGrowthController({ getCtx, local, el, combineDateTi
       onInput: (e) => { reaction48hVal = e.target.value; }
     });
 
+    let vacNoteTags = null;
     const noteInput = el('input', {
       id: 'vac-modal-note',
       type: 'text',
@@ -221,7 +222,22 @@ export function createVaccineGrowthController({ getCtx, local, el, combineDateTi
       autocomplete: 'off',
       placeholder: '補充記錄',
       value: noteVal,
-      onInput: (e) => { noteVal = e.target.value; }
+      onInput: (e) => {
+        noteVal = e.target.value;
+        if (vacNoteTags && typeof vacNoteTags.syncActive === 'function') {
+          vacNoteTags.syncActive();
+        }
+      }
+    });
+    vacNoteTags = ctx.utils.createQuickNoteTagsWidget({
+      category: 'more:vaccine',
+      getValue: () => noteVal,
+      setValue: (v) => {
+        noteVal = v;
+        noteInput.value = v;
+      },
+      maxLen: 160,
+      toast: ctx.toast
     });
 
     const privatePresetSection = isNewCustom
@@ -316,7 +332,8 @@ export function createVaccineGrowthController({ getCtx, local, el, combineDateTi
 
       el('div', { class: 'form-field' }, [
         el('label', { for: 'vac-modal-note', text: '備註（選填）' }),
-        noteInput
+        noteInput,
+        vacNoteTags
       ]),
 
       errEl,

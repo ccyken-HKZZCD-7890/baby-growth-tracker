@@ -13,6 +13,9 @@ import { formatDateChineseWithWeekday } from './utils.js';
 export const SHELL_CONSTANTS = Object.freeze({
   TOAST_MS: 3500,
   TOAST_UNDO_MS: 8000,
+  TOAST_UPDATE_MS: 15000,
+  SW_UPDATE_THROTTLE_MS: 30000,
+  SW_RELOAD_COOLDOWN_MS: 15000,
   FAST_SYNC_TIMEOUT_MS: 3000,
   DEFAULT_ARCHIVE_DAYS: 60,
   FEED_MAX_DURATION_MIN: 240,
@@ -210,12 +213,16 @@ export function createToastManager(ui) {
     ui.toastMsg.textContent = String(msg || '');
     let fn = null;
     let label = '復原';
+    let customDurationMs = 0;
     if (typeof actionOrUndoFn === 'function') {
       fn = actionOrUndoFn;
       if (typeof actionLabel === 'string' && actionLabel.trim()) label = actionLabel.trim();
     } else if (actionOrUndoFn && typeof actionOrUndoFn === 'object' && typeof actionOrUndoFn.onClick === 'function') {
       fn = actionOrUndoFn.onClick;
       if (typeof actionOrUndoFn.label === 'string' && actionOrUndoFn.label.trim()) label = actionOrUndoFn.label.trim();
+      if (Number.isFinite(actionOrUndoFn.durationMs) && actionOrUndoFn.durationMs > 0) {
+        customDurationMs = actionOrUndoFn.durationMs;
+      }
     }
     toastUndoAction = fn;
     if (ui.toastUndo) {
@@ -226,10 +233,11 @@ export function createToastManager(ui) {
     announce(msg);
 
     if (toastTimer) window.clearTimeout(toastTimer);
+    const delayMs = customDurationMs || (toastUndoAction ? SHELL_CONSTANTS.TOAST_UNDO_MS : SHELL_CONSTANTS.TOAST_MS);
     toastTimer = window.setTimeout(() => {
       ui.toast.hidden = true;
       toastUndoAction = null;
-    }, toastUndoAction ? SHELL_CONSTANTS.TOAST_UNDO_MS : SHELL_CONSTANTS.TOAST_MS);
+    }, delayMs);
   }
 
   async function triggerUndo() {
@@ -515,4 +523,157 @@ export function downloadBlobFile(blob, fileName) {
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), SHELL_CONSTANTS.URL_REVOKE_DELAY_MS);
+}
+
+/* ==========================================================================
+   Service Worker Update Manager (v1.5.7t)
+   ========================================================================== */
+
+const SW_RELOAD_STORAGE_KEY = 'bb_sw_reloaded_at';
+
+export function setupServiceWorkerUpdates({
+  swContainer = typeof navigator !== 'undefined' ? navigator.serviceWorker : null,
+  toast = null,
+  canAutoReload = () => false,
+  reloadPage = () => {
+    if (typeof window !== 'undefined' && window.location && typeof window.location.reload === 'function') {
+      window.location.reload();
+    }
+  },
+  storage = typeof window !== 'undefined' ? window.sessionStorage : null,
+  doc = typeof document !== 'undefined' ? document : null,
+  now = () => Date.now(),
+  updateThrottleMs = SHELL_CONSTANTS.SW_UPDATE_THROTTLE_MS,
+  reloadCooldownMs = SHELL_CONSTANTS.SW_RELOAD_COOLDOWN_MS
+} = {}) {
+  if (!swContainer || typeof swContainer.register !== 'function') return null;
+
+  const hadController = Boolean(swContainer.controller);
+  let registration = null;
+  let reloading = false;
+  let disposed = false;
+  let lastCheckAt = 0;
+
+  function showUpdateToast(waitingWorker) {
+    if (typeof toast !== 'function') return;
+    toast('🆕 偵測到新版本', {
+      label: '按此更新',
+      durationMs: SHELL_CONSTANTS.TOAST_UPDATE_MS,
+      onClick: () => {
+        if (waitingWorker && typeof waitingWorker.postMessage === 'function') {
+          try { waitingWorker.postMessage({ type: 'SKIP_WAITING' }); } catch (_) {}
+        }
+        reloadPage();
+      }
+    });
+  }
+
+  function readLastReloadAt() {
+    try {
+      if (!storage || typeof storage.getItem !== 'function') return 0;
+      const v = Number.parseInt(storage.getItem(SW_RELOAD_STORAGE_KEY) || '0', 10);
+      return Number.isFinite(v) ? v : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function writeLastReloadAt(ts) {
+    try {
+      if (storage && typeof storage.setItem === 'function') {
+        storage.setItem(SW_RELOAD_STORAGE_KEY, String(ts));
+      }
+    } catch (_) {}
+  }
+
+  function handleNewController() {
+    if (disposed || !hadController || reloading) return;
+    const curNow = now();
+    const lastReloadAt = readLastReloadAt();
+    if (lastReloadAt > 0 && (curNow - lastReloadAt) < reloadCooldownMs) {
+      showUpdateToast(null);
+      return;
+    }
+    if (typeof canAutoReload === 'function' && canAutoReload()) {
+      reloading = true;
+      writeLastReloadAt(curNow);
+      reloadPage();
+    } else {
+      showUpdateToast(null);
+    }
+  }
+
+  function promptWaiting(worker) {
+    if (disposed || !worker || !swContainer.controller) return;
+    try {
+      if (typeof worker.postMessage === 'function') {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      }
+    } catch (_) {}
+    if (hadController && (typeof canAutoReload !== 'function' || !canAutoReload())) {
+      showUpdateToast(worker);
+    }
+  }
+
+  function checkForUpdate(force = false) {
+    if (disposed || !registration || typeof registration.update !== 'function') {
+      return Promise.resolve(false);
+    }
+    const curNow = now();
+    if (!force && lastCheckAt > 0 && (curNow - lastCheckAt) < updateThrottleMs) {
+      return Promise.resolve(false);
+    }
+    lastCheckAt = curNow;
+    return Promise.resolve(registration.update()).then(() => true).catch(() => false);
+  }
+
+  const onVisibilityChange = () => {
+    if (doc && doc.visibilityState === 'visible') {
+      checkForUpdate(false);
+    }
+  };
+
+  if (typeof swContainer.addEventListener === 'function') {
+    swContainer.addEventListener('controllerchange', handleNewController);
+  }
+  if (doc && typeof doc.addEventListener === 'function') {
+    doc.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  Promise.resolve()
+    .then(() => swContainer.register('./sw.js', { updateViaCache: 'none' }))
+    .then((reg) => {
+      if (disposed || !reg) return;
+      registration = reg;
+      if (reg.waiting) {
+        promptWaiting(reg.waiting);
+      }
+      if (typeof reg.addEventListener === 'function') {
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing || typeof installing.addEventListener !== 'function') return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && swContainer.controller) {
+              promptWaiting(installing);
+            }
+          });
+        });
+      }
+      checkForUpdate(true);
+    })
+    .catch(() => {});
+
+  return {
+    checkForUpdate,
+    notifyUpdateReady: showUpdateToast,
+    dispose: () => {
+      disposed = true;
+      if (typeof swContainer.removeEventListener === 'function') {
+        swContainer.removeEventListener('controllerchange', handleNewController);
+      }
+      if (doc && typeof doc.removeEventListener === 'function') {
+        doc.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    }
+  };
 }
