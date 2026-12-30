@@ -387,16 +387,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .rt-dot-diaper.is-poop { background: #b58c38 }
 .qnote-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 6px }
 .qnote-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
-.qnote-wrap.is-compact .qnote-strip { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none }
-.qnote-wrap.is-compact .qnote-strip::-webkit-scrollbar { display: none }
-.qnote-wrap.is-compact .quick-tag-btn { flex-shrink: 0 }
-.qnote-edit-btn { border-style: dashed; color: var(--text-muted) }
-.qnote-edit-btn[aria-pressed="true"] { background: var(--milk-soft); border-color: var(--milk); border-style: solid; color: var(--milk) }
 .qnote-tag-del { background: var(--danger-soft); border-color: var(--danger); color: var(--danger) }
-.qnote-manage-bar { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface-alt); border: 1px dashed var(--border) }
 .qnote-add-row { display: flex; gap: 6px; align-items: center }
 .qnote-add-row input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 16px; padding: 4px 8px }
-.qnote-manage-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+.pump-ml-stack { display: flex; flex-direction: column; gap: 10px }
+.pump-ml-field { gap: 4px }
+.pump-ml-head { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+.pump-range-slider { width: 100%; height: 36px; accent-color: var(--more); cursor: pointer; margin: 2px 0 }
+.pump-range-scale { display: flex; justify-content: space-between; font-size: 0.7rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; margin-top: -4px }
+.pump-step-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--surface-alt); border: 1px dashed var(--border); font-size: 0.76rem; font-weight: 800; color: var(--text-muted) }
+.pump-step-pill { min-height: 30px; padding: 2px 10px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 800 }
+.pump-step-pill[aria-pressed="true"] { border-color: var(--more); background: var(--more); color: var(--on-accent) }
+.pump-step-input { width: 58px; min-height: 30px; padding: 2px 6px; font-size: 16px; text-align: center }
+.qset-cat-grid { display: flex; flex-wrap: wrap; gap: 6px }
+.qset-cat-btn { min-height: 34px; padding: 4px 10px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface-alt); color: var(--text); font-size: 0.78rem; font-weight: 800 }
+.qset-cat-btn[aria-pressed="true"] { border-color: var(--milk); background: var(--milk); color: var(--on-accent) }
 .sync-status-box, .cloud-stat-card { padding: 9px 11px; border-radius: var(--radius-md); background: var(--surface-alt); border: 1.5px solid var(--border); font-size: 0.8rem; font-weight: 700; line-height: 1.48 }
 .share-section { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; border-top: 1px dashed var(--border) }
 .share-section:first-child { padding-top: 0; border-top: 0 }

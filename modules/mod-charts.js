@@ -525,7 +525,7 @@ function render(preserveScroll = false) {
 
   clear(rootEl);
 
-  const { records, timers } = ctx.getState();
+  const { records, timers, babyProfile } = ctx.getState();
   const nowMs = Date.now();
   const series = (local.subTab === 'milk_diaper' || local.subTab === 'sleep_temp')
     ? getCachedChartSeries(records, local.days, nowMs)
@@ -575,55 +575,6 @@ function render(preserveScroll = false) {
   const stack = el('div', { class: 'charts-stack' });
 
   if (local.subTab === 'milk_diaper') {
-    const milkProg = ctx.utils.computeTodayMilkProgress(records, nowMs, null);
-    const goalCardBody = [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '🎯 今日奶量進度' }),
-        el('span', {
-          class: 'chart-badge ' + (milkProg.reached ? 'badge-diaper' : 'badge-milk'),
-          text: milkProg.goalMl ? (milkProg.pct + '%') : (milkProg.feedCount + ' 餐')
-        })
-      ])
-    ];
-    if (milkProg.goalMl) {
-      const directNote = milkProg.directCount > 0 ? (' · 另親餵 ' + milkProg.directCount + ' 次') : '';
-      const statusText = (milkProg.reached ? '🎉 已達今日參考量！' : ('仲差 ' + milkProg.remainingMl + ' ml')) + directNote;
-      const sourceText = '按最新體重 ' + milkProg.weightKg + ' kg × 120 ml/kg 參考';
-      goalCardBody.push(
-        el('div', { class: 'milk-goal-summary' }, [
-          el('strong', { class: 'milk-goal-value', text: milkProg.todayMl + ' / ' + milkProg.goalMl + ' ml' })
-        ]),
-        el('div', {
-          class: 'milk-goal-track',
-          role: 'progressbar',
-          'aria-valuemin': '0',
-          'aria-valuemax': String(milkProg.goalMl),
-          'aria-valuenow': String(milkProg.todayMl),
-          'aria-label': '今日奶量進度'
-        }, [
-          el('div', {
-            class: 'milk-goal-fill' + (milkProg.reached ? ' is-reached' : ''),
-            style: 'width:' + milkProg.barPct.toFixed(1) + '%'
-          })
-        ]),
-        el('div', { class: 'milk-goal-meta' }, [
-          el('span', { text: statusText }),
-          el('span', { text: sourceText })
-        ])
-      );
-    } else {
-      goalCardBody.push(
-        el('div', { class: 'milk-goal-summary' }, [
-          el('strong', { class: 'milk-goal-value', text: milkProg.todayMl + ' ml' })
-        ]),
-        el('p', {
-          class: 'helper-text',
-          text: '記低 BB 體重後自動按 120 ml/kg 估算每日參考奶量。'
-        })
-      );
-    }
-    stack.appendChild(el('div', { class: 'chart-card milk-goal-card' }, goalCardBody));
-
     // 1. Daily Milk (Stacked: Formula / Breast / Mixed + Cumulative Toggle)
     const isCumMilk = local.milkView === 'cumulative';
     const cumCount = series.milkCumulative.length;
@@ -680,6 +631,56 @@ function render(preserveScroll = false) {
         el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 大便次數'])
       ]),
       el('div', { class: 'chart-canvas-box' }, buildDiaperBarSvg(series.diaperByDay))
+    ]));
+
+    // 3. Bottom Daily Milk Reference Range Card (Weight 120–150 ml/kg + Dynamic HK DH Age Guidance)
+    const milkRef = ctx.utils.computeDailyMilkReference(records, babyProfile, nowMs);
+    stack.appendChild(el('div', { class: 'chart-card milk-ref-card' }, [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '📋 每日奶量參考範圍' }),
+        el('span', {
+          class: 'chart-badge badge-milk',
+          text: milkRef.hasBirthDate ? milkRef.age.shortLabel : '衞生署 / 體重參考'
+        })
+      ]),
+      el('div', { class: 'milk-ref-list' }, [
+        el('div', { class: 'milk-ref-row' }, [
+          el('div', { class: 'milk-ref-head' }, [
+            el('span', { text: '⚖️ 按體重估算（120–150 ml/kg）' })
+          ]),
+          el('strong', {
+            class: 'milk-ref-range',
+            text: milkRef.weightKg
+              ? ('約 ' + milkRef.weightLowMl + '–' + milkRef.weightHighMl + ' ml／日')
+              : '未有體重記錄'
+          }),
+          el('span', {
+            class: 'milk-ref-sub',
+            text: milkRef.weightKg
+              ? ('依最新體重 ' + milkRef.weightKg + ' kg 計算')
+              : '記低 BB 體重後自動計算上下限'
+          })
+        ]),
+        el('div', { class: 'milk-ref-row is-age-active' }, [
+          el('div', { class: 'milk-ref-head' }, [
+            el('span', { text: '🏥 衞生署建議 · ' + milkRef.dhTitle }),
+            !milkRef.hasBirthDate
+              ? el('button', {
+                  type: 'button',
+                  class: 'btn-mini',
+                  text: '去設定出生日期 ›',
+                  onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
+                })
+              : null
+          ]),
+          el('strong', { class: 'milk-ref-range', text: milkRef.dhRangeText }),
+          el('span', { class: 'milk-ref-sub', text: milkRef.dhHint })
+        ])
+      ]),
+      el('p', {
+        class: 'helper-text',
+        text: '衞生署提醒：每個 BB 食量不同，請以濕片 ≥5–6 片／日、大便正常及生長曲線穩定作主要判斷。'
+      })
     ]));
   } else if (local.subTab === 'sleep_temp') {
     // 1. Daily Sleep

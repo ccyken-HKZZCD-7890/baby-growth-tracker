@@ -917,35 +917,24 @@ export function createEditRecordModal({
         sel
       ]));
       if (editState.moreSubType === 'pump') {
-        const leftField = el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-pump-left', text: '左邊泵奶 (ml)' }),
-          el('input', {
-            id: 'edit-pump-left',
-            type: 'text',
-            inputmode: 'numeric',
-            placeholder: '0',
-            value: editState.pumpLeftMl,
-            onInput: (e) => { editState.pumpLeftMl = e.target.value; }
-          })
-        ]);
-        const rightField = el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-pump-right', text: '右邊泵奶 (ml)' }),
-          el('input', {
-            id: 'edit-pump-right',
-            type: 'text',
-            inputmode: 'numeric',
-            placeholder: '0',
-            value: editState.pumpRightMl,
-            onInput: (e) => { editState.pumpRightMl = e.target.value; }
-          })
-        ]);
-        const mlGrid = el('div', { class: 'modal-grid-2' }, [leftField, rightField]);
+        const leftField = Utils.createPumpMlSliderField({
+          id: 'edit-pump-left',
+          label: '左邊泵奶 (ml)',
+          value: editState.pumpLeftMl,
+          onChange: (v) => { editState.pumpLeftMl = v; }
+        });
+        const rightField = Utils.createPumpMlSliderField({
+          id: 'edit-pump-right',
+          label: '右邊泵奶 (ml)',
+          value: editState.pumpRightMl,
+          onChange: (v) => { editState.pumpRightMl = v; }
+        });
+        const mlStack = el('div', { class: 'pump-ml-stack' }, [leftField, rightField]);
 
         const sideBtns = [];
         const syncPumpSideUI = () => {
           leftField.hidden = editState.pumpSide === 'right';
           rightField.hidden = editState.pumpSide === 'left';
-          mlGrid.className = editState.pumpSide === 'both' ? 'modal-grid-2' : '';
           sideBtns.forEach(([sId, btn]) => {
             btn.setAttribute('aria-pressed', String(editState.pumpSide === sId));
           });
@@ -1009,7 +998,8 @@ export function createEditRecordModal({
 
         box.appendChild(el('span', { class: 'field-label', text: '邊側' }));
         box.appendChild(sideGrid);
-        box.appendChild(mlGrid);
+        box.appendChild(mlStack);
+        box.appendChild(Utils.createPumpStepControl({ toast: actions.toast }));
         box.appendChild(el('div', { class: 'form-field' }, [
           el('label', { for: 'edit-pump-min', text: '泵咗幾耐（選填）' }),
           minChipRow,

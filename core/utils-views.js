@@ -1018,9 +1018,8 @@ export function resetQuickMlPresets() {
   return DEFAULT_QUICK_ML_PRESETS.slice();
 }
 
-export function createQuickMlPresetsWidget({ getValue, setValue, toast }) {
+export function createQuickMlPresetsWidget({ getValue, setValue }) {
   const wrap = el('div', { class: 'qml-wrap' });
-  let editing = false;
   let currentButtons = [];
 
   const syncPressed = () => {
@@ -1055,80 +1054,6 @@ export function createQuickMlPresetsWidget({ getValue, setValue, toast }) {
       })
     );
     wrap.appendChild(grid);
-
-    const bar = el('div', { class: 'qml-meta-bar' }, [
-      el('button', {
-        type: 'button',
-        class: 'qml-gear-btn',
-        'aria-expanded': String(editing),
-        text: editing ? '✕ 完成自訂' : '⚙️ 自訂常用奶量 (' + presets.length + '/6)',
-        onClick: () => {
-          editing = !editing;
-          draw();
-        }
-      })
-    ]);
-    wrap.appendChild(bar);
-
-    if (!editing) return;
-
-    const addInput = el('input', {
-      type: 'text',
-      inputmode: 'numeric',
-      maxlength: '3',
-      class: 'qml-add-input',
-      placeholder: '輸入 ml（1–500）'
-    });
-
-    const doAdd = () => {
-      const n = Number.parseInt(addInput.value.replace(/[^\d]/g, ''), 10);
-      if (!Number.isFinite(n) || n < LIMITS.minMl || n > LIMITS.maxMl) {
-        if (toast) toast('請輸入有效奶量（' + LIMITS.minMl + '–' + LIMITS.maxMl + ' ml）');
-        return;
-      }
-      const list = getQuickMlPresets();
-      if (list.includes(n)) {
-        if (toast) toast('已經有 ' + n + ' ml 快捷掣');
-        return;
-      }
-      if (list.length >= MAX_QUICK_ML_PRESETS) {
-        if (toast) toast('最多只可設 6 粒，請先刪除舊項目');
-        return;
-      }
-      saveQuickMlPresets(list.concat(n));
-      if (toast) toast('✅ 已新增 ' + n + ' ml（快記＋補錄同步）');
-    };
-
-    const editorBox = el('div', { class: 'qml-editor' }, [
-      el('div', { class: 'qml-edit-chips' }, presets.map((ml) => el('button', {
-        type: 'button',
-        class: 'qml-del-chip',
-        'aria-label': '移除 ' + ml + ' ml',
-        text: ml + ' ×',
-        onClick: () => {
-          const list = getQuickMlPresets();
-          if (list.length <= 1) {
-            if (toast) toast('最少要保留 1 粒快捷奶量');
-            return;
-          }
-          saveQuickMlPresets(list.filter((x) => x !== ml));
-        }
-      }))),
-      el('div', { class: 'qml-add-row' }, [
-        addInput,
-        el('button', { type: 'button', class: 'btn-mini btn-accent', text: '+ 新增', onClick: doAdd }),
-        el('button', {
-          type: 'button',
-          class: 'btn-mini',
-          text: '還原',
-          onClick: () => {
-            resetQuickMlPresets();
-            if (toast) toast('已還原預設 30 / 60 / 90 / 120 / 180 / 240');
-          }
-        })
-      ])
-    ]);
-    wrap.appendChild(editorBox);
   }
 
   const onSync = () => {
@@ -1145,6 +1070,213 @@ export function createQuickMlPresetsWidget({ getValue, setValue, toast }) {
   draw();
   wrap.syncPressed = syncPressed;
   return wrap;
+}
+
+/* ==========================================================================
+   Pump Milk Slider Step & Shared Slider Builders (v1.5.7s)
+   ========================================================================== */
+
+const PUMP_SLIDER_STEP_KEY = 'bb_pump_slider_step_v1';
+export const PUMP_SLIDER_STEP_EVENT = 'bb:pump-step-changed';
+export const DEFAULT_PUMP_SLIDER_STEP = 5;
+export const PUMP_SLIDER_STEP_PRESETS = Object.freeze([1, 5, 10]);
+
+export function getPumpSliderStep() {
+  try {
+    const raw = Number.parseInt(localStorage.getItem(PUMP_SLIDER_STEP_KEY) || '', 10);
+    if (Number.isInteger(raw) && raw >= 1 && raw <= 50) return raw;
+  } catch (_) {}
+  return DEFAULT_PUMP_SLIDER_STEP;
+}
+
+export function savePumpSliderStep(val) {
+  const str = String(val ?? '').trim();
+  if (!/^\d+$/.test(str)) return null;
+  const n = Number.parseInt(str, 10);
+  if (!Number.isInteger(n) || n < 1 || n > 50) return null;
+  try {
+    localStorage.setItem(PUMP_SLIDER_STEP_KEY, String(n));
+  } catch (_) {}
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(PUMP_SLIDER_STEP_EVENT, { detail: { step: n } }));
+  }
+  return n;
+}
+
+export function createPumpMlSliderField({ id, label, value = '', onChange }) {
+  const parseMl = (raw) => {
+    const cleaned = String(raw ?? '').replace(/[^\d]/g, '');
+    if (!cleaned) return 0;
+    const n = Number.parseInt(cleaned, 10);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(LIMITS.maxPumpSideMl, n);
+  };
+
+  const initNum = parseMl(value);
+  let sliderMax = initNum > 250 ? LIMITS.maxPumpSideMl : 250;
+
+  const stepHint = el('span', { class: 'field-hint', text: '每格 ' + getPumpSliderStep() + ' ml' });
+  const textInput = el('input', {
+    id,
+    type: 'text',
+    inputmode: 'numeric',
+    placeholder: '0',
+    value: value !== undefined && value !== null ? String(value) : ''
+  });
+  const scaleMid = el('span', { text: String(Math.round(sliderMax / 2)) });
+  const scaleMax = el('span', { text: sliderMax + ' ml' });
+  const slider = el('input', {
+    type: 'range',
+    class: 'pump-range-slider',
+    min: '0',
+    max: String(sliderMax),
+    step: String(getPumpSliderStep()),
+    value: String(initNum),
+    'aria-label': label + '拉桿'
+  });
+
+  const updateScale = (nextMax) => {
+    sliderMax = nextMax;
+    slider.max = String(nextMax);
+    scaleMid.textContent = String(Math.round(nextMax / 2));
+    scaleMax.textContent = nextMax + ' ml';
+  };
+
+  textInput.addEventListener('input', (e) => {
+    const rawVal = e.target.value;
+    if (typeof onChange === 'function') onChange(rawVal);
+    const n = parseMl(rawVal);
+    if (n > 250 && sliderMax !== LIMITS.maxPumpSideMl) {
+      updateScale(LIMITS.maxPumpSideMl);
+    }
+    slider.value = String(n);
+  });
+
+  const syncFromSlider = () => {
+    const v = Number(slider.value) || 0;
+    const nextStr = v > 0 ? String(v) : '';
+    textInput.value = nextStr;
+    if (typeof onChange === 'function') onChange(nextStr);
+  };
+  slider.addEventListener('input', syncFromSlider);
+  slider.addEventListener('change', syncFromSlider);
+
+  const field = el('div', { class: 'form-field pump-ml-field' }, [
+    el('div', { class: 'pump-ml-head' }, [
+      el('label', { for: id, text: label }),
+      stepHint
+    ]),
+    textInput,
+    slider,
+    el('div', { class: 'pump-range-scale', 'aria-hidden': 'true' }, [
+      el('span', { text: '0' }),
+      scaleMid,
+      scaleMax
+    ])
+  ]);
+
+  const onStepChanged = (e) => {
+    if (!field.isConnected) {
+      window.removeEventListener(PUMP_SLIDER_STEP_EVENT, onStepChanged);
+      return;
+    }
+    const nextStep = e && e.detail && Number.isInteger(e.detail.step)
+      ? e.detail.step
+      : getPumpSliderStep();
+    slider.step = String(nextStep);
+    stepHint.textContent = '每格 ' + nextStep + ' ml';
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(PUMP_SLIDER_STEP_EVENT, onStepChanged);
+  }
+
+  return field;
+}
+
+export function createPumpStepControl({ toast = null } = {}) {
+  const pillBtns = [];
+  const customInput = el('input', {
+    type: 'text',
+    inputmode: 'numeric',
+    maxlength: '2',
+    class: 'pump-step-input',
+    placeholder: '自訂',
+    'aria-label': '自訂泵奶拉桿每格 ml'
+  });
+
+  const syncUI = (stepVal) => {
+    const cur = Number.isInteger(stepVal) ? stepVal : getPumpSliderStep();
+    pillBtns.forEach(([p, btn]) => {
+      btn.setAttribute('aria-pressed', String(cur === p));
+    });
+    customInput.value = PUMP_SLIDER_STEP_PRESETS.includes(cur) ? '' : String(cur);
+  };
+
+  PUMP_SLIDER_STEP_PRESETS.forEach((p) => {
+    const btn = el('button', {
+      type: 'button',
+      class: 'pump-step-pill',
+      'data-pump-step': String(p),
+      'aria-pressed': String(getPumpSliderStep() === p),
+      text: p + ' ml',
+      onClick: () => {
+        savePumpSliderStep(p);
+        syncUI(p);
+        if (typeof toast === 'function') toast('已設泵奶拉桿每格為 ' + p + ' ml');
+      }
+    });
+    pillBtns.push([p, btn]);
+  });
+
+  const commitCustom = () => {
+    const raw = customInput.value.trim();
+    if (!raw) {
+      syncUI(getPumpSliderStep());
+      return;
+    }
+    const saved = savePumpSliderStep(raw);
+    if (!saved) {
+      if (typeof toast === 'function') toast('請輸入 1–50 之間嘅整數 ml');
+      syncUI(getPumpSliderStep());
+      return;
+    }
+    syncUI(saved);
+    if (typeof toast === 'function') toast('已設泵奶拉桿每格為 ' + saved + ' ml');
+  };
+
+  customInput.addEventListener('change', commitCustom);
+  customInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitCustom();
+      customInput.blur();
+    }
+  });
+
+  const bar = el('div', { class: 'pump-step-bar', role: 'group', 'aria-label': '設定泵奶拉桿每格數值' }, [
+    el('span', { text: '拉桿每格' }),
+    ...pillBtns.map(([, btn]) => btn),
+    customInput,
+    el('span', { text: 'ml' })
+  ]);
+
+  syncUI(getPumpSliderStep());
+
+  const onStepChanged = (e) => {
+    if (!bar.isConnected) {
+      window.removeEventListener(PUMP_SLIDER_STEP_EVENT, onStepChanged);
+      return;
+    }
+    const nextStep = e && e.detail && Number.isInteger(e.detail.step)
+      ? e.detail.step
+      : getPumpSliderStep();
+    syncUI(nextStep);
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener(PUMP_SLIDER_STEP_EVENT, onStepChanged);
+  }
+
+  return bar;
 }
 
 /* ==========================================================================
@@ -1889,151 +2021,40 @@ export function createQuickNoteTagsWidget({
   getValue,
   setValue,
   maxLen = LIMITS.maxNoteLen,
-  compact = false,
-  ariaLabel = '常用備註標籤',
-  placeholder = '新增常用備註（例：好乖、瞓唔冧…）',
-  toast = null
+  ariaLabel = '常用備註標籤'
 }) {
-  let manageMode = false;
-  let draftText = '';
-  const wrap = el('div', { class: 'qnote-wrap' + (compact ? ' is-compact' : '') });
+  const wrap = el('div', { class: 'qnote-wrap' });
   const strip = el('div', { class: 'qnote-strip', role: 'group', 'aria-label': ariaLabel });
-  const manageBar = el('div', { class: 'qnote-manage-bar', hidden: 'hidden' });
-
-  function notify(msg) {
-    if (typeof toast === 'function' && msg) toast(msg);
-  }
 
   function renderStrip() {
     clearEl(strip);
     const tags = getQuickNoteTags(category);
+    if (tags.length === 0) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
     const curText = typeof getValue === 'function' ? String(getValue() || '') : '';
 
     for (let i = 0; i < tags.length; i += 1) {
       const tag = tags[i];
-      if (manageMode) {
-        strip.appendChild(el('button', {
-          type: 'button',
-          class: 'quick-tag-btn qnote-tag-del',
-          text: tag + ' ×',
-          'aria-label': '移除備註標籤：' + tag,
-          onClick: () => {
-            const next = tags.filter((x) => x !== tag);
-            saveQuickNoteTags(category, next);
-            notify('已移除「' + tag + '」');
-            renderAll();
-          }
-        }));
-      } else {
-        strip.appendChild(el('button', {
-          type: 'button',
-          class: 'quick-tag-btn',
-          'aria-pressed': String(curText.includes(tag)),
-          text: tag,
-          onClick: () => {
-            const next = toggleQuickNoteTagInText(getValue ? getValue() : '', tag, maxLen);
-            if (typeof setValue === 'function') setValue(next);
-            renderStrip();
-          }
-        }));
-      }
-    }
-
-    strip.appendChild(el('button', {
-      type: 'button',
-      class: 'quick-tag-btn qnote-edit-btn',
-      'aria-pressed': String(manageMode),
-      text: manageMode ? '✓ 完成' : '⚙️ 自訂',
-      onClick: () => {
-        manageMode = !manageMode;
-        draftText = '';
-        renderAll();
-      }
-    }));
-  }
-
-  function renderManageBar() {
-    clearEl(manageBar);
-    if (!manageMode) {
-      manageBar.hidden = true;
-      return;
-    }
-    manageBar.hidden = false;
-
-    const addInput = el('input', {
-      type: 'text',
-      maxlength: '24',
-      autocomplete: 'off',
-      placeholder,
-      value: draftText,
-      onInput: (e) => { draftText = e.target.value; }
-    });
-
-    const handleAdd = () => {
-      const clean = sanitizeText(draftText, 24);
-      if (!clean) {
-        notify('請先輸入要新增嘅備註標籤');
-        addInput.focus();
-        return;
-      }
-      const tags = getQuickNoteTags(category);
-      if (tags.includes(clean)) {
-        notify('呢個常用備註已經存在啦');
-        return;
-      }
-      if (tags.length >= 20) {
-        notify('每個分類最多可設 20 個常用備註');
-        return;
-      }
-      saveQuickNoteTags(category, tags.concat([clean]));
-      draftText = '';
-      notify('已加入常用備註「' + clean + '」');
-      renderAll();
-    };
-
-    manageBar.appendChild(el('div', { class: 'qnote-add-row' }, [
-      addInput,
-      el('button', {
+      strip.appendChild(el('button', {
         type: 'button',
-        class: 'btn-mini btn-primary',
-        text: '＋ 加入',
-        onClick: handleAdd
-      })
-    ]));
-
-    manageBar.appendChild(el('div', { class: 'qnote-manage-actions' }, [
-      el('button', {
-        type: 'button',
-        class: 'btn-mini',
-        text: '↩️ 還原預設',
+        class: 'quick-tag-btn',
+        'aria-pressed': String(curText.includes(tag)),
+        text: tag,
         onClick: () => {
-          resetQuickNoteTags(category);
-          notify('已還原呢一類嘅預設常用備註');
-          renderAll();
+          const next = toggleQuickNoteTagInText(getValue ? getValue() : '', tag, maxLen);
+          if (typeof setValue === 'function') setValue(next);
+          renderStrip();
         }
-      }),
-      el('button', {
-        type: 'button',
-        class: 'btn-mini btn-accent',
-        text: '完成編輯',
-        onClick: () => {
-          manageMode = false;
-          draftText = '';
-          renderAll();
-        }
-      })
-    ]));
-  }
-
-  function renderAll() {
-    renderStrip();
-    renderManageBar();
+      }));
+    }
   }
 
   wrap.appendChild(strip);
-  wrap.appendChild(manageBar);
   wrap.syncActive = () => {
-    if (!manageMode) renderStrip();
+    renderStrip();
   };
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     const onExternalChange = (e) => {
@@ -2043,12 +2064,12 @@ export function createQuickNoteTagsWidget({
       }
       const targetCat = e && e.detail ? e.detail.category : '';
       if (!targetCat || targetCat === category) {
-        renderAll();
+        renderStrip();
       }
     };
     window.addEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
   }
-  renderAll();
+  renderStrip();
   return wrap;
 }
 
@@ -2142,5 +2163,72 @@ export function computeTodayMilkProgress(records, nowMs = Date.now(), manualGoal
     barPct,
     remainingMl,
     reached
+  };
+}
+
+export function computeDailyMilkReference(records, babyProfile = null, nowMs = Date.now()) {
+  const active = getActiveRecords(records);
+  let latestWeight = null;
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r) continue;
+    if (r.category === 'health' && Number.isFinite(Number(r.weightKg)) && Number(r.weightKg) > 0) {
+      if (!latestWeight || (Number(r.timestamp) || 0) > (Number(latestWeight.timestamp) || 0)) {
+        latestWeight = r;
+      }
+    }
+  }
+
+  const weightKg = latestWeight ? Number(latestWeight.weightKg) : null;
+  const weightLowMl = weightKg ? Math.min(1200, Math.max(200, Math.round((weightKg * 120) / 10) * 10)) : null;
+  const weightHighMl = weightKg ? Math.min(1200, Math.max(200, Math.round((weightKg * 150) / 10) * 10)) : null;
+
+  const profile = normalizeBabyProfile(babyProfile);
+  const age = profile.birthDate ? calculateBabyAge(profile.birthDate, nowMs) : { valid: false };
+
+  let dhStage = 'unknown';
+  let dhTitle = '未設定出生日期（衞生署一般參考）';
+  let dhRangeText = '1 個月：約 550–970 ml／日 · 2–5 個月：約 630–1,110 ml／日';
+  let dhHint = '填入 BB 出生日期後會自動按月齡動態提醒';
+
+  if (age.valid) {
+    if (age.totalDays < 30) {
+      dhStage = 'newborn';
+      dhTitle = '初生階段（' + age.label + '）';
+      dhRangeText = '按日齡逐步遞增，滿 1 個月約 550–970 ml／日';
+      dhHint = '初生首月按肚餓信號回應式餵哺，滿一週後留意每日 ≥5–6 片濕片';
+    } else if (age.monthsInt === 1) {
+      dhStage = 'm1';
+      dhTitle = '1 個月大（' + age.label + '）';
+      dhRangeText = '約 550–970 ml／日';
+      dhHint = '衞生署《奶瓶餵哺指引》1 個月大參考範圍';
+    } else if (age.monthsInt >= 2 && age.monthsInt <= 5) {
+      dhStage = 'm2_5';
+      dhTitle = age.monthsInt + ' 個月大（' + age.label + '）';
+      dhRangeText = '約 630–1,110 ml／日';
+      dhHint = '衞生署《奶瓶餵哺指引》2–5 個月大參考範圍';
+    } else if (age.monthsInt >= 6 && age.monthsInt <= 11) {
+      dhStage = 'm6_11';
+      dhTitle = age.monthsInt + ' 個月大（' + age.label + '）';
+      dhRangeText = '約 600–800 ml／日（隨加固漸減）';
+      dhHint = '衞生署建議約 6 個月開始加固，奶量隨固體食物增加而自然減少';
+    } else {
+      dhStage = 'm12_plus';
+      dhTitle = age.monthsInt + ' 個月大（' + age.label + '）';
+      dhRangeText = '約 360–480 ml／日（約 1.5–2 杯）';
+      dhHint = '衞生署建議 1 歲後以均衡固體食物為主，每日飲奶不宜超過 480 ml';
+    }
+  }
+
+  return {
+    weightKg,
+    weightLowMl,
+    weightHighMl,
+    hasBirthDate: Boolean(age.valid),
+    age,
+    dhStage,
+    dhTitle,
+    dhRangeText,
+    dhHint
   };
 }

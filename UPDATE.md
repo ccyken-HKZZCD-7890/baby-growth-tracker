@@ -3,8 +3,20 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7r`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7s`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7s（2026-12-30）— 圖表底部每日奶量參考（動態衞生署月齡建議）、「快捷備註與常用設定」子頁及泵奶拉桿
+- **圖表移除頂部今日進度，改放底部「📋 每日奶量參考範圍」（`core/utils-views.js`、`modules/mod-charts.js`、`charts-growth.css`）**：
+  - 新增 `computeDailyMilkReference()`，同時顯示最新體重估算區間（**`120–150 ml/kg`**）及按 `babyProfile.birthDate` 動態切換嘅 **衞生署月齡建議**（初生、1 個月 `550–970 ml`、2–5 個月 `630–1,110 ml`、6–11 個月 `600–800 ml`、12 個月或以上 `360–480 ml`）；未填出生日期時提供 `去設定出生日期 ›` 捷徑。
+- **新增「🏷️ 快捷備註與常用設定」子頁並移除各頁齒輪／橫向捲動（`modules/mod-quick-settings.js`、`modules/mod-more.js`、`core/app-shell.js`、`core/utils-views.js`、`modules/mod-record.js`、`base.css`、`sw.js`）**：
+  - 懶加載子頁集中管理：**食奶常用奶量快捷掣（最多 6 粒）**、**泵奶拉桿每格數值（預設 `5 ml`，可自訂 `1–50 ml`）** 及 **全部快捷備註分類（每類最多 20 粒，含自定義項目）**；純本機 `localStorage`，**無需重新部署 `server/Code.gs`**。
+  - 快記與補錄／編輯彈窗保留所有快捷標籤及常用奶量掣，移除各列右邊 `⚙️ 自訂` / `⚙️ 自訂常用奶量` 齒輪掣；取消 `.qnote-wrap.is-compact` 橫向滑動，全部改為自動向下換行（`flex-wrap: wrap`）。
+- **泵奶 `ml` 新增雙向拉桿 Slider Bar（`core/utils-views.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`base.css`）**：
+  - 新增共用 `createPumpMlSliderField()` 與 `createPumpStepControl()`；快記及補錄泵奶左右邊改為全闊直排輸入框＋`<input type="range">` 拉桿（預設 `0–250 ml`，輸入 `> 250` 自動擴展上限至 `500 ml`），預設每格 **`5 ml`**，支援 `1 / 5 / 10 ml` 或自訂 `1–50 ml` 並即時跨頁連動。
+- **版本、快取與測試對齊 `v1.5.7s`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7s` 並預快取 `mod-quick-settings.js`；更新 `v1.5.7q-1` 並新增 `v1.5.7s-1`、`v1.5.7s-2` 測試（共 83 組）。
 
 ---
 

@@ -21,6 +21,13 @@
 .milk-goal-fill { height: 100%; border-radius: var(--radius-pill); background: var(--milk); transition: width 0.2s ease }
 .milk-goal-fill.is-reached { background: var(--ok) }
 .milk-goal-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; color: var(--text-muted) }
+.milk-ref-list { display: flex; flex-direction: column; gap: 8px }
+.milk-ref-row { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border-radius: var(--radius-md); background: var(--surface-alt); border: 1.5px solid var(--border) }
+.milk-ref-row.is-age-active { background: var(--milk-soft); border-color: var(--milk) }
+.milk-ref-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.78rem; font-weight: 800; color: var(--text-muted) }
+.milk-ref-row.is-age-active .milk-ref-head { color: var(--milk) }
+.milk-ref-range { font-size: 1rem; font-weight: 900; color: var(--text); font-variant-numeric: tabular-nums }
+.milk-ref-sub { font-size: 0.74rem; font-weight: 700; color: var(--text-muted); line-height: 1.38 }
 .growth-top-bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--radius-md); background: var(--surface); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm) }
 .growth-top-title { display: flex; flex-direction: column; min-width: 0 }
 .growth-top-title strong { font-size: 0.92rem }

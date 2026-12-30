@@ -23,6 +23,7 @@ import {
 import modRecord from '../modules/mod-record.js';
 import modCharts from '../modules/mod-charts.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
+import modQuickSettings from '../modules/mod-quick-settings.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
 
 const tests = [];
@@ -43,9 +44,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7r 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7r');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7r');
+test('01. 版本號必須正確為 v1.5.7s 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7s');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7s');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2953,8 +2954,9 @@ test('v1.5.7q-1. 補相直開 picker、新覆診預約「睇覆診日程」Toast
     });
     modCharts.mount(chartHost);
     assertEqual(chartHost.textContent.includes('設定目標'), false, '圖表不應再顯示「設定目標」按鈕');
-    assert(chartHost.textContent.includes('120 ml/kg'), '圖表應顯示 120 ml/kg 參考文案');
-    assert(chartHost.textContent.includes('300 / 600 ml'), '5.0 kg × 120 ml/kg 應顯示 600 ml 參考量');
+    assertEqual(chartHost.textContent.includes('今日奶量進度'), false, '圖表不應再顯示「今日奶量進度」條');
+    assert(chartHost.textContent.includes('120–150 ml/kg'), '圖表應顯示 120–150 ml/kg 參考文案');
+    assert(chartHost.textContent.includes('600–750 ml'), '5.0 kg × 120–150 ml/kg 應顯示 600–750 ml 參考範圍');
   } finally {
     modCharts.unmount();
     chartHost.remove();
@@ -3098,6 +3100,247 @@ test('v1.5.7r-1. 全站統一改用「尿＋屎」及快記／補錄未來覆診
     assert(Boolean(lastModal.action) && lastModal.action.label === '睇覆診日程', '補錄新覆診預約應保留「睇覆診日程」按鈕');
   } finally {
     host.remove();
+  }
+});
+
+test('v1.5.7s-1. computeDailyMilkReference 體重 120–150 ml/kg＋按月齡動態衞生署建議，並置於圖表最底', () => {
+  const nowMs = new Date(2026, 11, 30, 12, 0, 0, 0).getTime();
+  const recs = [{ id: 'w1', category: 'health', weightKg: 5.0, timestamp: nowMs - 86400000, deletedAt: null }];
+
+  // Unset birthDate
+  const rUnset = Utils.computeDailyMilkReference(recs, { birthDate: '' }, nowMs);
+  assertEqual(rUnset.weightLowMl, 600);
+  assertEqual(rUnset.weightHighMl, 750);
+  assertEqual(rUnset.dhStage, 'unknown');
+  assertEqual(rUnset.hasBirthDate, false);
+
+  // Newborn (10 days old)
+  const rNewborn = Utils.computeDailyMilkReference(recs, { birthDate: '2026-12-20' }, nowMs);
+  assertEqual(rNewborn.dhStage, 'newborn');
+  assert(rNewborn.dhRangeText.includes('550–970'));
+
+  // 1 month old
+  const rM1 = Utils.computeDailyMilkReference(recs, { birthDate: '2026-11-15' }, nowMs);
+  assertEqual(rM1.dhStage, 'm1');
+  assert(rM1.dhRangeText.includes('550–970'));
+
+  // 3 months old
+  const rM3 = Utils.computeDailyMilkReference(recs, { birthDate: '2026-09-15' }, nowMs);
+  assertEqual(rM3.dhStage, 'm2_5');
+  assert(rM3.dhRangeText.includes('630–1,110'));
+
+  // 8 months old
+  const rM8 = Utils.computeDailyMilkReference(recs, { birthDate: '2026-04-15' }, nowMs);
+  assertEqual(rM8.dhStage, 'm6_11');
+  assert(rM8.dhRangeText.includes('600–800'));
+
+  // 14 months old
+  const rM14 = Utils.computeDailyMilkReference(recs, { birthDate: '2025-10-15' }, nowMs);
+  assertEqual(rM14.dhStage, 'm12_plus');
+  assert(rM14.dhRangeText.includes('360–480'));
+
+  // Verify card is LAST card in modCharts milk_diaper stack
+  const chartHost = document.createElement('div');
+  document.body.appendChild(chartHost);
+  try {
+    modCharts.init({
+      utils: Utils,
+      getState: () => ({
+        records: recs,
+        timers: Utils.createDefaultTimers(),
+        babyProfile: { birthDate: '2026-09-15', sex: 'boy', updatedAt: nowMs }
+      }),
+      toast: () => {},
+      switchTab: () => {},
+      openDynamicModal: () => {},
+      closeDynamicModal: () => {}
+    });
+    modCharts.mount(chartHost);
+    const cards = chartHost.querySelectorAll('.charts-stack > .chart-card');
+    assert(cards.length >= 3, '奶量／換片圖表分頁應有至少 3 張卡片');
+    const lastCard = cards[cards.length - 1];
+    assert(lastCard.classList.contains('milk-ref-card'), '最後一張卡片必須係每日奶量參考卡');
+    assert(lastCard.textContent.includes('600–750 ml'));
+    assert(lastCard.textContent.includes('630–1,110 ml'));
+    assertEqual(chartHost.textContent.includes('今日奶量進度'), false);
+    assertEqual(chartHost.textContent.includes('設定目標'), false);
+  } finally {
+    modCharts.unmount();
+    chartHost.remove();
+  }
+});
+
+test('v1.5.7s-2. 快捷設定子頁（奶量 6 粒／標籤 20 粒）、各頁移除齒輪及泵奶拉桿雙向連動', async () => {
+  const mlKey = 'bb_quick_ml_presets_v1';
+  const tagKey = 'bb_quick_note_tags_v1';
+  const stepKey = 'bb_pump_slider_step_v1';
+  const prevMl = localStorage.getItem(mlKey);
+  const prevTags = localStorage.getItem(tagKey);
+  const prevStep = localStorage.getItem(stepKey);
+
+  const recHost = document.createElement('div');
+  const setHost = document.createElement('div');
+  const editHost = document.createElement('div');
+  editHost.hidden = true;
+  document.body.appendChild(recHost);
+  document.body.appendChild(setHost);
+  document.body.appendChild(editHost);
+
+  try {
+    localStorage.removeItem(mlKey);
+    localStorage.removeItem(tagKey);
+    localStorage.removeItem(stepKey);
+
+    // 1. Quick Log: no .qnote-edit-btn / no .qml-gear-btn, quick ml & tags still work
+    modRecord.init({
+      utils: Utils,
+      getState: () => ({ records: [], timers: Utils.createDefaultTimers(), customTypes: [] }),
+      toast: () => {},
+      switchTab: () => {},
+      saveRecord: async (rec) => rec,
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_s2',
+      openEditModal: () => {},
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'feed' });
+    assertEqual(Boolean(recHost.querySelector('.qml-gear-btn')), false, '食奶快記不應再顯示「⚙️ 自訂常用奶量」齒輪');
+    const toggleBtn = recHost.querySelector('.note-toggle-btn');
+    if (toggleBtn) toggleBtn.click();
+    assertEqual(Boolean(recHost.querySelector('.qnote-edit-btn')), false, '食奶快記備註不應再顯示「⚙️ 自訂」齒輪');
+    assert(recHost.querySelectorAll('.quick-tag-btn').length >= 1, '食奶快捷標籤仍應正常顯示');
+    const collapseBtn = recHost.querySelector('.note-collapse-btn');
+    if (collapseBtn) collapseBtn.click();
+
+    // 2. Quick Log Pump: slider default step=5, dragging updates input, typing >250 expands max to 500, step live-syncs
+    modRecord.mount(recHost, { mode: 'more' });
+    await new Promise((r) => setTimeout(r, 40));
+    const pumpBtn = Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('泵奶'));
+    if (!recHost.querySelector('#more-pump-left')) pumpBtn.click();
+    const leftInput = recHost.querySelector('#more-pump-left');
+    const leftSlider = recHost.querySelector('.pump-range-slider');
+    assert(Boolean(leftInput && leftSlider), '快記泵奶應顯示拉桿與數字輸入框');
+    assertEqual(leftSlider.step, '5', '泵奶拉桿預設每格應為 5 ml');
+    leftSlider.value = '85';
+    leftSlider.dispatchEvent(new Event('input', { bubbles: true }));
+    assertEqual(leftInput.value, '85', '拉動拉桿應即時更新泵奶 ml 輸入框');
+    leftInput.value = '320';
+    leftInput.dispatchEvent(new Event('input', { bubbles: true }));
+    assertEqual(leftSlider.max, '500', '手動輸入超過 250 ml 應自動擴展拉桿上限至 500');
+    assertEqual(leftSlider.value, '320');
+    Utils.savePumpSliderStep(10);
+    assertEqual(leftSlider.step, '10', '更新步進值應即時同步拉桿 step');
+
+    // 3. Edit Modal: no gear buttons, pump slider syncs
+    const make = (tag, id) => {
+      const node = document.createElement(tag);
+      if (id) node.id = id;
+      editHost.appendChild(node);
+      return node;
+    };
+    const modalEdit = make('div', 'modal-edit');
+    const modalEditTitle = make('h2', 'modal-edit-title');
+    const editForm = make('form', 'edit-form');
+    const editId = make('input', 'edit-id');
+    const editCategory = make('select', 'edit-category');
+    ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = val;
+      editCategory.appendChild(opt);
+    });
+    const editTimeField = make('div', 'edit-time-field');
+    const editTimeLabel = make('label', 'edit-time-label');
+    const editTime = make('input', 'edit-time');
+    editTime.type = 'time';
+    const editDateLabel = make('label', 'edit-date-label');
+    const editDateDisplay = make('span', 'edit-date-display');
+    const editDate = make('input', 'edit-date');
+    editDate.type = 'date';
+    const editDynamicFields = make('div', 'edit-dynamic-fields');
+    const editNoteLabel = make('label', 'edit-note-label');
+    const editNote = make('textarea', 'edit-note');
+    const editNoteTagsHost = make('div', 'edit-note-tags-host');
+    const editError = make('p', 'edit-error');
+    const btnCloseEdit = make('button', 'btn-close-edit');
+    const btnCancelEdit = make('button', 'btn-cancel-edit');
+    const btnDeleteEdit = make('button', 'btn-delete-edit');
+
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit, modalEditTitle, editForm, editId, editCategory,
+        editTimeField, editTimeLabel, editTime, editDateLabel, editDateDisplay,
+        editDate, editDynamicFields, editNoteLabel, editNote, editNoteTagsHost,
+        editError, btnCloseEdit, btnCancelEdit, btnDeleteEdit
+      },
+      modals: { push: () => {}, close: async () => {}, openConfirm: async () => false },
+      getPhoto: () => null,
+      getState: () => ({ records: [], customTypes: [] }),
+      actions: { toast: () => {}, saveRecord: async (p) => p, deleteRecordWithUndo: async () => {}, switchTab: () => {} }
+    });
+    editModal.bindEditEvents();
+    editModal.openEditModal({ defaultCategory: 'feed' });
+    assertEqual(Boolean(editHost.querySelector('.qml-gear-btn')), false, '補錄食奶不應再顯示齒輪掣');
+    assertEqual(Boolean(editHost.querySelector('.qnote-edit-btn')), false, '補錄備註不應再顯示齒輪掣');
+    editModal.openEditModal({ defaultCategory: 'more', defaultSubType: 'pump' });
+    const editSlider = editHost.querySelector('.pump-range-slider');
+    assert(Boolean(editSlider), '補錄泵奶應顯示拉桿');
+    assertEqual(editSlider.step, '10', '補錄泵奶拉桿應共用最新步進值 10');
+
+    // 4. Quick Settings subpage enforces max 6 quick ml presets, max 20 tags, and updates pump step
+    const sToasts = [];
+    modQuickSettings.init({
+      utils: Utils,
+      getState: () => ({ customTypes: [] }),
+      switchTab: () => {},
+      toast: (msg) => sToasts.push(msg)
+    });
+    modQuickSettings.mount(setHost);
+
+    // Default already has 6 ML presets -> adding a 7th must be rejected
+    const mlInp = setHost.querySelector('#qset-ml-input');
+    mlInp.value = '210';
+    mlInp.dispatchEvent(new Event('input', { bubbles: true }));
+    mlInp.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assertEqual(Utils.getQuickMlPresets().length, 6, '常用奶量最多只可設 6 粒');
+    assert(sToasts[sToasts.length - 1].includes('最多'), '超過 6 粒應顯示上限提示');
+
+    // Pump step pill updates shared value
+    setHost.querySelector('.pump-step-pill[data-pump-step="1"]').click();
+    assertEqual(Utils.getPumpSliderStep(), 1);
+
+    // Adding tags stops at 20 per category
+    const baseTags = Utils.getQuickNoteTags('feed');
+    const fill = baseTags.slice();
+    let idx = 1;
+    while (fill.length < 20) {
+      fill.push('標籤' + idx);
+      idx += 1;
+    }
+    Utils.saveQuickNoteTags('feed', fill);
+    modQuickSettings.onDataChange();
+    const tagInp = setHost.querySelector('#qset-tag-input');
+    tagInp.value = '第二十一粒';
+    tagInp.dispatchEvent(new Event('input', { bubbles: true }));
+    tagInp.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assertEqual(Utils.getQuickNoteTags('feed').length, 20, '每個分類快捷備註最多只可設 20 粒');
+  } finally {
+    modRecord.unmount();
+    modQuickSettings.unmount();
+    recHost.remove();
+    setHost.remove();
+    editHost.remove();
+    if (prevMl === null) localStorage.removeItem(mlKey);
+    else localStorage.setItem(mlKey, prevMl);
+    if (prevTags === null) localStorage.removeItem(tagKey);
+    else localStorage.setItem(tagKey, prevTags);
+    if (prevStep === null) localStorage.removeItem(stepKey);
+    else localStorage.setItem(stepKey, prevStep);
   }
 });
 

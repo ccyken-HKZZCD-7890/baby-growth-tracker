@@ -547,40 +547,29 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         dynamicBox.appendChild(el('span', { class: 'field-label', text: '點選護理項目（可多選）' }));
         dynamicBox.appendChild(chipsWrap);
       } else if (selectedItem.id === 'pump') {
-        const leftField = el('div', { class: 'form-field' }, [
-          el('label', { for: 'more-pump-left', text: '左邊泵奶 (ml)' }),
-          el('input', {
-            id: 'more-pump-left',
-            type: 'text',
-            inputmode: 'numeric',
-            placeholder: '0',
-            value: leftMlVal,
-            onInput: (e) => {
-              leftMlVal = e.target.value;
-              saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
-            }
-          })
-        ]);
-        const rightField = el('div', { class: 'form-field' }, [
-          el('label', { for: 'more-pump-right', text: '右邊泵奶 (ml)' }),
-          el('input', {
-            id: 'more-pump-right',
-            type: 'text',
-            inputmode: 'numeric',
-            placeholder: '0',
-            value: rightMlVal,
-            onInput: (e) => {
-              rightMlVal = e.target.value;
-              saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
-            }
-          })
-        ]);
-        const mlGrid = el('div', { class: 'modal-grid-2' }, [leftField, rightField]);
+        const leftField = ctx.utils.createPumpMlSliderField({
+          id: 'more-pump-left',
+          label: '左邊泵奶 (ml)',
+          value: leftMlVal,
+          onChange: (v) => {
+            leftMlVal = v;
+            saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
+          }
+        });
+        const rightField = ctx.utils.createPumpMlSliderField({
+          id: 'more-pump-right',
+          label: '右邊泵奶 (ml)',
+          value: rightMlVal,
+          onChange: (v) => {
+            rightMlVal = v;
+            saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
+          }
+        });
+        const mlStack = el('div', { class: 'pump-ml-stack' }, [leftField, rightField]);
 
         const syncPumpSideUI = () => {
           leftField.hidden = pumpSideVal === 'right';
           rightField.hidden = pumpSideVal === 'left';
-          mlGrid.className = pumpSideVal === 'both' ? 'modal-grid-2' : '';
           sideBtns.forEach(([sId, btn]) => {
             btn.setAttribute('aria-pressed', String(pumpSideVal === sId));
           });
@@ -656,7 +645,8 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
 
         dynamicBox.appendChild(el('span', { class: 'field-label', text: '邊側' }));
         dynamicBox.appendChild(sideGrid);
-        dynamicBox.appendChild(mlGrid);
+        dynamicBox.appendChild(mlStack);
+        dynamicBox.appendChild(ctx.utils.createPumpStepControl({ toast: ctx.toast }));
         dynamicBox.appendChild(el('div', { class: 'form-field' }, [
           el('label', { for: 'more-pump-min', text: '泵咗幾耐（選填）' }),
           minChipRow,
