@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.7s';
-export const CORE_BUILD = 'v1.5.7s';
+export const APP_VERSION = 'v1.5.7t';
+export const CORE_BUILD = 'v1.5.7t';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -224,18 +224,39 @@ export const DEFAULT_QUICK_NOTE_TAGS = Object.freeze({
   diaper: Object.freeze(['份量多', '有少少稀', '紅屁股', '搽護臀膏']),
   health: Object.freeze(['耳探', '精神好', '打針後', '微燒']),
   more: Object.freeze(['D3', '益生菌', '剪指甲', '沖涼']),
-  'more:care': Object.freeze(['臍帶乾爽', '搽護臀膏', '剪指甲', '抹面/口腔']),
-  'more:pump': Object.freeze(['雙邊', '左邊', '右邊', '冰袋儲存']),
+  'more:care:detail': Object.freeze(['臍帶護理', '搽護臀膏', '搽潤膚霜', '剪指甲', '抹面/口腔', '清鼻屎']),
+  'more:care': Object.freeze(['臍帶乾爽', '皮膚偏乾', '輕微紅疹', '有少少喊']),
+  'more:pump': Object.freeze(['冰袋儲存', '冷藏', '即飲', '有少少塞奶']),
   'more:med': Object.freeze(['跟奶飲', '食晒', '飯後食', '有少少吐']),
   'more:med:detail': Object.freeze(['D3', '益生菌', 'DHA', '退燒藥']),
-  'more:bath': Object.freeze(['洗頭', '搽潤膚霜', '剪指甲', '水溫OK']),
+  'more:bath:detail': Object.freeze(['溫水', '洗頭', '沐浴露', '搽潤膚霜', '剪指甲', '抹身']),
+  'more:bath': Object.freeze(['好開心玩水', '有喊扭計', '皮膚偏乾', '有紅點/濕疹']),
   'more:vaccine': Object.freeze(['左大脾', '右大脾', '精神好', '留意發燒']),
   'more:solid': Object.freeze(['食晒', '食咗一半', '冇過敏', '下次再試']),
   'more:milestone': Object.freeze(['首次做到', '做得好穩', '有拍片']),
-  'more:tooth': Object.freeze(['下門牙', '上門牙', '少少發燒', '流口水多']),
+  'more:tooth:detail': Object.freeze(['下門牙', '上門牙', '側門牙', '犬齒', '大牙', '冒白點', '已出牙仔']),
+  'more:tooth': Object.freeze(['流口水多', '愛咬嘢', '牙肉紅腫', '扭計煩躁', '微燒']),
   'more:doctor': Object.freeze(['健康院', '兒科診所', '覆診', '冇發燒'])
 });
-export const CARE_TAGS = Object.freeze(['臍帶乾爽', '臍帶護理', '搽護臀膏', '剪指甲', '抹面/口腔']);
+export const CARE_TAGS = DEFAULT_QUICK_NOTE_TAGS['more:care:detail'];
+
+export const MORE_MULTI_SELECT_ITEMS = Object.freeze({
+  care: Object.freeze({
+    category: 'more:care:detail',
+    label: '點選護理項目（可多選）',
+    ariaLabel: '日常護理快捷項目'
+  }),
+  bath: Object.freeze({
+    category: 'more:bath:detail',
+    label: '點選沖涼項目（可多選）',
+    ariaLabel: '沖涼快捷項目'
+  }),
+  tooth: Object.freeze({
+    category: 'more:tooth:detail',
+    label: '點選出牙項目（可多選）',
+    ariaLabel: '出牙快捷項目'
+  })
+});
 
 export const BUILTIN_MORE_TYPES = Object.freeze([
   { id: 'care', label: '日常護理', emoji: '🩹' },

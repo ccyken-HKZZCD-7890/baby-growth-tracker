@@ -18,10 +18,12 @@ import {
   AppError,
   runAction,
   createModalStack,
-  createToastManager
+  createToastManager,
+  setupServiceWorkerUpdates
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
 import modCharts from '../modules/mod-charts.js';
+import modGrowth from '../modules/mod-growth.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
 import modQuickSettings from '../modules/mod-quick-settings.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
@@ -44,9 +46,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7s 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7s');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7s');
+test('01. 版本號必須正確為 v1.5.7t 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7t');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7t');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -3342,6 +3344,378 @@ test('v1.5.7s-2. 快捷設定子頁（奶量 6 粒／標籤 20 粒）、各頁�
     if (prevStep === null) localStorage.removeItem(stepKey);
     else localStorage.setItem(stepKey, prevStep);
   }
+});
+
+test('v1.5.7t-1. 成長檔案補齊加固、里程碑及打針快捷備註掣', async () => {
+  const tagKey = 'bb_quick_note_tags_v1';
+  const prevTags = localStorage.getItem(tagKey);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  let capturedModal = null;
+
+  try {
+    localStorage.removeItem(tagKey);
+    modGrowth.init({
+      utils: Utils,
+      getState: () => ({ growth: [] }),
+      toast: () => {},
+      switchTab: () => {},
+      saveGrowthItem: async (item) => item,
+      openConfirmModal: async () => false,
+      openDynamicModal: (opts) => { capturedModal = opts; return true; },
+      closeDynamicModal: () => { capturedModal = null; }
+    });
+
+    // 1. Solid tab shows more:solid quick note chips
+    modGrowth.mount(host, { subTab: 'solid' });
+    const solidTagBtn = Array.from(host.querySelectorAll('.quick-tag-btn'))
+      .find((b) => b.textContent === '食晒');
+    assert(Boolean(solidTagBtn), '加固試食應顯示「食晒」快捷備註掣');
+    solidTagBtn.click();
+    assertEqual(host.querySelector('#solid-note-input').value, '食晒', '點按加固快捷備註應填入 #solid-note-input');
+
+    // 2. Milestone tab shows more:milestone quick note chips when expanded
+    modGrowth.mount(host, { subTab: 'milestone' });
+    const dateBtn = Array.from(host.querySelectorAll('.btn-row-action'))
+      .find((b) => b.textContent === '日期');
+    assert(Boolean(dateBtn), '發展里程碑應有「日期」展開掣');
+    dateBtn.click();
+    const msTagBtn = Array.from(host.querySelectorAll('.quick-tag-btn'))
+      .find((b) => b.textContent === '首次做到');
+    assert(Boolean(msTagBtn), '發展里程碑備註應顯示「首次做到」快捷掣');
+    msTagBtn.click();
+    assertEqual(host.querySelector('#milestone-note-input').value, '首次做到', '點按里程碑快捷備註應填入備註欄');
+
+    // 3. Vaccine detail modal shows more:vaccine quick note chips
+    modGrowth.mount(host, { subTab: 'vaccine' });
+    const vacDetailBtn = Array.from(host.querySelectorAll('.btn-row-action'))
+      .find((b) => b.textContent === '詳情');
+    assert(Boolean(vacDetailBtn), '疫苗列應有「詳情」按鈕');
+    vacDetailBtn.click();
+    assert(Boolean(capturedModal && capturedModal.content), '點按疫苗詳情應開啟動態彈窗');
+    const vacTagBtn = Array.from(capturedModal.content.querySelectorAll('.quick-tag-btn'))
+      .find((b) => b.textContent === '左大脾');
+    assert(Boolean(vacTagBtn), '疫苗詳情備註應顯示「左大脾」快捷掣');
+    vacTagBtn.click();
+    assertEqual(capturedModal.content.querySelector('#vac-modal-note').value, '左大脾', '點按疫苗快捷備註應填入 #vac-modal-note');
+  } finally {
+    modGrowth.unmount();
+    host.remove();
+    if (prevTags === null) localStorage.removeItem(tagKey);
+    else localStorage.setItem(tagKey, prevTags);
+  }
+});
+
+test('v1.5.7t-2. 日常護理／沖涼／出牙可自訂多選項目＋零重複特別備註，並清理泵奶冗餘標籤', async () => {
+  const tagKey = 'bb_quick_note_tags_v1';
+  const prevTags = localStorage.getItem(tagKey);
+  const recHost = document.createElement('div');
+  const setHost = document.createElement('div');
+  const editHost = document.createElement('div');
+  editHost.hidden = true;
+  document.body.appendChild(recHost);
+  document.body.appendChild(setHost);
+  document.body.appendChild(editHost);
+
+  const savedRecs = [];
+
+  try {
+    localStorage.removeItem(tagKey);
+
+    // 1. Verify zero overlap between :detail items and special note tags
+    ['care', 'bath', 'tooth'].forEach((subId) => {
+      const items = Utils.DEFAULT_QUICK_NOTE_TAGS['more:' + subId + ':detail'];
+      const notes = Utils.DEFAULT_QUICK_NOTE_TAGS['more:' + subId];
+      assert(Array.isArray(items) && items.length > 0, subId + ' 應有預設可多選項目');
+      const overlap = items.filter((x) => notes.includes(x));
+      assertEqual(overlap.length, 0, subId + ' 項目與備註不應重複：' + overlap.join(','));
+    });
+
+    // 2. Verify pump note defaults drop redundant 雙邊/左邊/右邊
+    const pumpNotes = Utils.DEFAULT_QUICK_NOTE_TAGS['more:pump'];
+    assertEqual(pumpNotes.includes('雙邊'), false, '泵奶備註不應重複「雙邊」');
+    assertEqual(pumpNotes.includes('左邊'), false, '泵奶備註不應重複「左邊」');
+    assertEqual(pumpNotes.includes('右邊'), false, '泵奶備註不應重複「右邊」');
+
+    // 3. Quick Log: bath & tooth multi-select items join with 、 into detailText, special note into note
+    modRecord.init({
+      utils: Utils,
+      getState: () => ({ records: [], timers: Utils.createDefaultTimers(), customTypes: [] }),
+      toast: () => {},
+      switchTab: () => {},
+      saveRecord: async (rec) => { savedRecs.push(rec); return rec; },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_t2',
+      openEditModal: () => {},
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'more' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('沖涼')).click();
+    const getBathChip = (lbl) => Array.from(recHost.querySelectorAll('.preset-chip')).find((b) => b.textContent === lbl);
+    assert(Boolean(getBathChip('溫水') && getBathChip('剪指甲')), '沖涼應顯示「溫水」同「剪指甲」多選項目掣');
+    getBathChip('溫水').click();
+    getBathChip('剪指甲').click();
+    assertEqual(getBathChip('溫水').getAttribute('aria-pressed'), 'true');
+    assertEqual(getBathChip('剪指甲').getAttribute('aria-pressed'), 'true');
+    const bathNoteTag = Array.from(recHost.querySelectorAll('.quick-tag-btn')).find((b) => b.textContent === '好開心玩水');
+    assert(Boolean(bathNoteTag), '沖涼備註應顯示特別情況標籤');
+    bathNoteTag.click();
+    recHost.querySelector('form.more-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    const savedBath = savedRecs[savedRecs.length - 1];
+    assertEqual(savedBath.detailText, '溫水、剪指甲', '沖涼多選項目應以「、」寫入 detailText');
+    assertEqual(savedBath.note, '好開心玩水', '沖涼特別備註應寫入 note');
+
+    // Tooth multi-select
+    modRecord.init({
+      utils: Utils,
+      getState: () => ({ records: [], timers: Utils.createDefaultTimers(), customTypes: [] }),
+      toast: () => {},
+      switchTab: () => {},
+      saveRecord: async (rec) => { savedRecs.push(rec); return rec; },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_t2b',
+      openEditModal: () => {},
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'more' });
+    await new Promise((r) => setTimeout(r, 40));
+    const toothBtn = Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('出牙'));
+    if (!recHost.querySelector('[aria-label="出牙快捷項目"]')) toothBtn.click();
+    const lowerChip = Array.from(recHost.querySelectorAll('.preset-chip')).find((b) => b.textContent === '下門牙');
+    const dotChip = Array.from(recHost.querySelectorAll('.preset-chip')).find((b) => b.textContent === '冒白點');
+    assert(Boolean(lowerChip && dotChip), '出牙應顯示「下門牙」同「冒白點」多選項目掣');
+    lowerChip.click();
+    dotChip.click();
+    recHost.querySelector('form.more-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    assertEqual(savedRecs[savedRecs.length - 1].detailText, '下門牙、冒白點');
+
+    // 4. Quick Settings adds/removes customizable item in more:bath:detail & live-updates Quick Log
+    modQuickSettings.init({
+      utils: Utils,
+      getState: () => ({ customTypes: [] }),
+      switchTab: () => {},
+      toast: () => {}
+    });
+    modQuickSettings.mount(setHost);
+    const bathDetailCatBtn = setHost.querySelector('.qset-cat-btn[data-qcat="more:bath:detail"]');
+    assert(Boolean(bathDetailCatBtn), '快捷設定應有「沖涼項目」分類');
+    bathDetailCatBtn.click();
+    const tagInp = setHost.querySelector('#qset-tag-input');
+    tagInp.value = '浸草藥';
+    tagInp.dispatchEvent(new Event('input', { bubbles: true }));
+    tagInp.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assert(Utils.getQuickNoteTags('more:bath:detail').includes('浸草藥'), '新增自訂沖涼項目應即時儲存');
+
+    const bathBtnAgain = Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('沖涼'));
+    bathBtnAgain.click();
+    assert(Boolean(Array.from(recHost.querySelectorAll('.preset-chip')).find((b) => b.textContent === '浸草藥')), '快記沖涼應即時顯示新加入項目');
+
+    // 5. Edit modal preserves legacy bath detailText and syncs multi-select chip pressed state
+    const make = (tag, id) => {
+      const node = document.createElement(tag);
+      if (id) node.id = id;
+      editHost.appendChild(node);
+      return node;
+    };
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit: make('div', 'modal-edit'),
+        modalEditTitle: make('h2', 'modal-edit-title'),
+        editForm: make('form', 'edit-form'),
+        editId: make('input', 'edit-id'),
+        editCategory: (() => {
+          const s = make('select', 'edit-category');
+          ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+            const o = document.createElement('option');
+            o.value = val;
+            o.textContent = val;
+            s.appendChild(o);
+          });
+          return s;
+        })(),
+        editTimeField: make('div', 'edit-time-field'),
+        editTimeLabel: make('label', 'edit-time-label'),
+        editTime: (() => { const i = make('input', 'edit-time'); i.type = 'time'; return i; })(),
+        editDateLabel: make('label', 'edit-date-label'),
+        editDateDisplay: make('span', 'edit-date-display'),
+        editDate: (() => { const i = make('input', 'edit-date'); i.type = 'date'; return i; })(),
+        editDynamicFields: make('div', 'edit-dynamic-fields'),
+        editNoteLabel: make('label', 'edit-note-label'),
+        editNote: make('textarea', 'edit-note'),
+        editNoteTagsHost: make('div', 'edit-note-tags-host'),
+        editError: make('p', 'edit-error'),
+        btnCloseEdit: make('button', 'btn-close-edit'),
+        btnCancelEdit: make('button', 'btn-cancel-edit'),
+        btnDeleteEdit: make('button', 'btn-delete-edit')
+      },
+      modals: { push: () => {}, close: async () => {}, openConfirm: async () => false },
+      getPhoto: () => null,
+      getState: () => ({ records: [], customTypes: [] }),
+      actions: { toast: () => {}, saveRecord: async (p) => p, deleteRecordWithUndo: async () => {}, switchTab: () => {} }
+    });
+    editModal.bindEditEvents();
+    editModal.openEditModal({
+      record: {
+        id: 'legacy_bath_1',
+        category: 'more',
+        subType: 'bath',
+        subLabel: '沖涼',
+        subEmoji: '🛁',
+        detailText: '溫水、自訂舊紀錄',
+        note: '',
+        timestamp: Date.now(),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        deletedAt: null
+      }
+    });
+    assertEqual(editHost.querySelector('#edit-more-detail').value, '溫水、自訂舊紀錄', '編輯舊沖涼記錄必須保留原有 detailText');
+    const editWarmChip = Array.from(editHost.querySelectorAll('.preset-chip')).find((b) => b.textContent === '溫水');
+    assertEqual(editWarmChip.getAttribute('aria-pressed'), 'true', '編輯彈窗多選晶片應與原有 detailText 同步亮起');
+  } finally {
+    modRecord.unmount();
+    modQuickSettings.unmount();
+    recHost.remove();
+    setHost.remove();
+    editHost.remove();
+    if (prevTags === null) localStorage.removeItem(tagKey);
+    else localStorage.setItem(tagKey, prevTags);
+  }
+});
+
+test('v1.5.7t-3. setupServiceWorkerUpdates 支援 updateViaCache:none、防首次安裝誤重整、冷卻及更新 Toast', async () => {
+  const makeFakeStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => { map.set(k, String(v)); }
+    };
+  };
+  const makeMockSw = (initialController) => {
+    const listeners = new Map();
+    const posted = [];
+    const registerCalls = [];
+    let updateCalls = 0;
+    const waitingWorker = { postMessage: (m) => posted.push(m) };
+    const reg = {
+      waiting: null,
+      installing: null,
+      update: async () => { updateCalls += 1; },
+      addEventListener: () => {}
+    };
+    return {
+      sw: {
+        controller: initialController,
+        register: async (url, opts) => {
+          registerCalls.push({ url, opts });
+          return reg;
+        },
+        addEventListener: (ev, fn) => {
+          if (!listeners.has(ev)) listeners.set(ev, []);
+          listeners.get(ev).push(fn);
+        },
+        removeEventListener: (ev, fn) => {
+          const arr = listeners.get(ev) || [];
+          listeners.set(ev, arr.filter((x) => x !== fn));
+        }
+      },
+      reg,
+      waitingWorker,
+      posted,
+      registerCalls,
+      getUpdateCalls: () => updateCalls,
+      emit: (ev) => {
+        (listeners.get(ev) || []).forEach((fn) => fn());
+      }
+    };
+  };
+
+  // 1. First install (controller === null) must NOT reload or toast on controllerchange
+  const first = makeMockSw(null);
+  let firstReloads = 0;
+  const firstToasts = [];
+  const doc1 = new EventTarget();
+  const h1 = setupServiceWorkerUpdates({
+    swContainer: first.sw,
+    toast: (m, a) => firstToasts.push({ m, a }),
+    canAutoReload: () => true,
+    reloadPage: () => { firstReloads += 1; },
+    storage: makeFakeStorage(),
+    doc: doc1
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assertEqual(first.registerCalls[0].url, './sw.js');
+  assertEqual(first.registerCalls[0].opts.updateViaCache, 'none', '必須使用 updateViaCache: none 註冊');
+  assertEqual(first.getUpdateCalls(), 1, '啟動時應主動呼叫 reg.update()');
+  first.emit('controllerchange');
+  assertEqual(firstReloads, 0, '首次安裝不應自動重新整理');
+  assertEqual(firstToasts.length, 0, '首次安裝不應彈更新 Toast');
+  h1.dispose();
+
+  // 2. Upgrade (controller !== null): auto-reloads once, respects cooldown, shows toast when busy
+  const upg = makeMockSw({ state: 'activated' });
+  upg.reg.waiting = upg.waitingWorker;
+  let reloads = 0;
+  const toasts = [];
+  let curNow = 100000;
+  let allowAuto = true;
+  const store = makeFakeStorage();
+  const h2 = setupServiceWorkerUpdates({
+    swContainer: upg.sw,
+    toast: (m, a) => toasts.push({ m, a }),
+    canAutoReload: () => allowAuto,
+    reloadPage: () => { reloads += 1; },
+    storage: store,
+    doc: new EventTarget(),
+    now: () => curNow,
+    reloadCooldownMs: 15000
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert(upg.posted.some((m) => m && m.type === 'SKIP_WAITING'), '應向 waiting worker 發送 SKIP_WAITING');
+  upg.emit('controllerchange');
+  assertEqual(reloads, 1, '空閒升級應自動重整 1 次');
+
+  // Second controllerchange inside cooldown -> must NOT auto-reload, show Toast instead
+  curNow += 3000;
+  const h3 = setupServiceWorkerUpdates({
+    swContainer: upg.sw,
+    toast: (m, a) => toasts.push({ m, a }),
+    canAutoReload: () => true,
+    reloadPage: () => { reloads += 1; },
+    storage: store,
+    doc: new EventTarget(),
+    now: () => curNow,
+    reloadCooldownMs: 15000
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  upg.emit('controllerchange');
+  assertEqual(reloads, 1, '冷卻期內不應重複自動重整');
+  const lastToast = toasts[toasts.length - 1];
+  assert(Boolean(lastToast && lastToast.m.includes('新版本') && lastToast.a.label === '按此更新'), '冷卻期或忙碌時應彈「按此更新」Toast');
+  lastToast.a.onClick();
+  assertEqual(reloads, 2, '點擊「按此更新」應立即重整頁面');
+  h3.dispose();
+
+  // Busy user (canAutoReload === false)
+  allowAuto = false;
+  curNow += 30000;
+  upg.emit('controllerchange');
+  assertEqual(reloads, 2, '用戶填表／忙碌時不應強制自動重整');
+  h2.dispose();
 });
 
 runAll();

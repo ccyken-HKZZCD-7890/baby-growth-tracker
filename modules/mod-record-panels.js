@@ -518,34 +518,22 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       let pumpSideVal = draft.pumpSide || 'both';
       let pumpMinVal = draft.pumpMin || '';
       let noteVal = draft.note;
-      const selectedCareTags = new Set(
-        selectedItem.id === 'care' && detailVal
-          ? detailVal.split(/[、,，]/).map((s) => s.trim()).filter(Boolean)
-          : []
-      );
-
       const dynamicBox = el('div', { class: 'more-dynamic-fields' });
+      const multiCfg = ctx.utils.MORE_MULTI_SELECT_ITEMS[selectedItem.id];
 
-      if (selectedItem.id === 'care') {
-        const chipsWrap = el('div', { class: 'preset-chips', role: 'group', 'aria-label': '日常護理快捷標籤' });
-        ctx.utils.CARE_TAGS.forEach((tag) => {
-          const chip = el('button', {
-            type: 'button',
-            class: 'preset-chip',
-            'aria-pressed': String(selectedCareTags.has(tag)),
-            text: tag,
-            onClick: () => {
-              if (selectedCareTags.has(tag)) selectedCareTags.delete(tag);
-              else selectedCareTags.add(tag);
-              chip.setAttribute('aria-pressed', String(selectedCareTags.has(tag)));
-              detailVal = Array.from(selectedCareTags).join('、');
-              saveMoreDraft('care', { detail: detailVal });
-            }
-          });
-          chipsWrap.appendChild(chip);
-        });
-        dynamicBox.appendChild(el('span', { class: 'field-label', text: '點選護理項目（可多選）' }));
-        dynamicBox.appendChild(chipsWrap);
+      if (multiCfg) {
+        dynamicBox.appendChild(el('span', { class: 'field-label', text: multiCfg.label }));
+        dynamicBox.appendChild(ctx.utils.createMultiSelectItemsWidget({
+          category: multiCfg.category,
+          getValue: () => detailVal,
+          setValue: (v) => {
+            detailVal = v;
+            saveMoreDraft(selectedItem.id, { detail: detailVal });
+          },
+          maxLen: ctx.utils.LIMITS.maxDetailLen,
+          ariaLabel: multiCfg.ariaLabel,
+          toast: ctx.toast
+        }));
       } else if (selectedItem.id === 'pump') {
         const leftField = ctx.utils.createPumpMlSliderField({
           id: 'more-pump-left',
@@ -722,9 +710,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       } else {
         const isMed = selectedItem.id === 'med';
         const placeholders = {
-          med: '例：維他命 D3 1 滴、退燒藥 2.5ml…',
-          bath: '例：暖水沖涼＋搽潤膚膏',
-          tooth: '例：下排左門牙冒白點'
+          med: '例：維他命 D3 1 滴、退燒藥 2.5ml…'
         };
         let detailTagsWidget = null;
         const detailInput = el('input', {

@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-30（對應版本 **`v1.5.7s`**／快取 **`baby-tracker-shell-v1.5.7s`**）
+> **最新更新日期**：2026-12-30（對應版本 **`v1.5.7t`**／快取 **`baby-tracker-shell-v1.5.7t`**）
 
 ---
 
@@ -222,3 +222,9 @@
 
 * **真正成因**：① `core/shell-modal-edit.js` 嘅 `editState` 未暫存當次彈窗輸入嘅 `ml` 數，每次重畫 `renderEditDynamicFields('feed', record)` 都會用 `record.amountMl` 或 `Utils.getDefaultMilkMl()` 重建 `#edit-feed-ml`；② 「🍼 飲奶量 (ml)」／「🤱 親餵」掣緊貼時間捲輪下方且無同模式早退保護，iOS 17 收起原生時間捲輪時誤觸一下即觸發整組重畫並抹走已輸入奶量；③ 親餵邊（左邊／右邊／兩邊）掣亦會觸發整組重畫。
 * **修復方法（`core/shell-modal-edit.js`）**：`editState` 新增僅限當次彈窗有效嘅 `feedAmountMl`（開彈窗或切換類別時重設為預設值，關閉取消唔寫入儲存或殘留）；`input` / `change` / 快捷 ml 掣及切換至親餵前同步寫入 `feedAmountMl`；「飲奶量／親餵」加同模式早退保護；「親餵邊」改為原地更新 `aria-pressed` 唔再重建時間欄位。
+
+## 39. iOS 主畫面 PWA 卡死舊版需重加、成長檔案缺快捷備註及泵奶「自訂」框拉寬（v1.5.7t 已修復，2026-12-30）
+
+* **現象**：① iPhone 主畫面 PWA 重開多次仍停於舊版，需刪除並重新加入主畫面先升到 `v1.5.7s`；② 「快捷備註與常用設定」內已有 `里程碑／加固／打針` 分類，但成長檔案實際畫面未顯示快捷掣；③ 泵奶拉桿每格「自訂」輸入框被拉寬至整行，把 `ml` 擠落下一行。
+* **真正成因**：① iOS 主畫面 PWA 擁有與 Safari 獨立嘅儲存與 Service Worker 容器，加上舊 `sw.js` 用 `toCleanCacheKey()` 斬走 `?v=` 版本參數（令舊 SW 攔截新版 JS/CSS 派錯舊快取）、全量 `Promise.all` 預快取偶發超時即放棄升級，以及 `core/app-shell.js` 未設 `{ updateViaCache: 'none' }` 與 `controllerchange` 自動刷新／提示；② `modules/mod-growth.js` 與 `modules/mod-growth-vaccine.js` 未呼叫 `createQuickNoteTagsWidget()`；③ `base.css` 全域 `input[type="text"]` 權重（`0,1,1`）蓋過 `.pump-step-input`（`0,1,0`）。
+* **修復方法（`sw.js`、`core/shell-ui.js`、`core/app-shell.js`、`modules/mod-growth.js`、`modules/mod-growth-vaccine.js`、`base.css`）**：改用 `toVersionedCacheKey()` 保留 `?v=` 鍵、拆開核心／可選資源預快取並補齊 `SKIP_WAITING`；新增 `setupServiceWorkerUpdates()`（`updateViaCache: 'none'`＋切回前景 `update()`＋安全自動刷新或「🆕 偵測到新版本・按此更新」Toast）；補齊 `more:solid`、`more:milestone`、`more:vaccine` 快捷備註掣；提高 `.pump-step-bar .pump-step-input` 權重並設 `flex: 0 0 58px`；同時將日常護理／沖涼／出牙拆分為可自訂多選項目（`:detail`）與零重複特別備註，並清理泵奶冗餘標籤。

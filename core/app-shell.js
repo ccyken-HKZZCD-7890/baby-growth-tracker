@@ -17,7 +17,8 @@ import {
   createUiRefs,
   createToastManager,
   createModalStack,
-  applyThemeToDocument
+  applyThemeToDocument,
+  setupServiceWorkerUpdates
 } from './shell-ui.js';
 import { createShellModals } from './shell-modals.js';
 
@@ -992,9 +993,24 @@ function initAppShell() {
     initServices();
     bindShellEvents();
 
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
+    const bootAt = Date.now();
+    let lastVisibleAt = bootAt;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') lastVisibleAt = Date.now();
+    });
+    setupServiceWorkerUpdates({
+      toast,
+      canAutoReload: () => {
+        if (modals.hasOpenModals()) return false;
+        if (ui.wnBlackoutOverlay && !ui.wnBlackoutOverlay.hidden) return false;
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) {
+          return false;
+        }
+        const now = Date.now();
+        return (now - bootAt) <= 10000 || (now - lastVisibleAt) <= 4000;
+      }
+    });
 
     const migRes = await loadInitialState();
 

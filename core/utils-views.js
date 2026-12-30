@@ -2073,6 +2073,108 @@ export function createQuickNoteTagsWidget({
   return wrap;
 }
 
+export function parseMultiSelectTokens(rawText) {
+  const out = [];
+  const seen = new Set();
+  const parts = String(rawText || '').split(/[、,，]/);
+  for (let i = 0; i < parts.length; i += 1) {
+    const clean = parts[i].trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function toggleMultiSelectItemInText(currentText, item, maxLen = LIMITS.maxDetailLen) {
+  const cleanItem = String(item || '').trim();
+  const tokens = parseMultiSelectTokens(currentText);
+  if (!cleanItem) {
+    return { text: tokens.join('、'), added: false, overflow: false };
+  }
+  const idx = tokens.indexOf(cleanItem);
+  if (idx !== -1) {
+    tokens.splice(idx, 1);
+    return { text: tokens.join('、'), added: false, overflow: false };
+  }
+  const nextText = tokens.concat([cleanItem]).join('、');
+  if (nextText.length > maxLen) {
+    return { text: String(currentText || '').trim(), added: false, overflow: true };
+  }
+  return { text: nextText, added: true, overflow: false };
+}
+
+export function createMultiSelectItemsWidget({
+  category,
+  getValue,
+  setValue,
+  maxLen = LIMITS.maxDetailLen,
+  ariaLabel = '快捷項目',
+  toast = null
+}) {
+  const wrap = el('div', { class: 'qnote-wrap' });
+  const chipsWrap = el('div', { class: 'preset-chips', role: 'group', 'aria-label': ariaLabel });
+  const emptyHint = el('p', {
+    class: 'helper-text',
+    text: '尚未設定快捷項目，可到「更多 → 快捷備註與常用設定」新增',
+    hidden: true
+  });
+
+  function renderChips() {
+    clearEl(chipsWrap);
+    const items = getQuickNoteTags(category);
+    if (items.length === 0) {
+      chipsWrap.hidden = true;
+      emptyHint.hidden = false;
+      return;
+    }
+    chipsWrap.hidden = false;
+    emptyHint.hidden = true;
+    const selectedSet = new Set(parseMultiSelectTokens(typeof getValue === 'function' ? getValue() : ''));
+
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      chipsWrap.appendChild(el('button', {
+        type: 'button',
+        class: 'preset-chip',
+        'aria-pressed': String(selectedSet.has(item)),
+        text: item,
+        onClick: () => {
+          const curVal = typeof getValue === 'function' ? getValue() : '';
+          const res = toggleMultiSelectItemInText(curVal, item, maxLen);
+          if (res.overflow) {
+            if (typeof toast === 'function') toast('項目字數已達上限（最多 ' + maxLen + ' 字）');
+            return;
+          }
+          if (typeof setValue === 'function') setValue(res.text);
+          renderChips();
+        }
+      }));
+    }
+  }
+
+  wrap.appendChild(chipsWrap);
+  wrap.appendChild(emptyHint);
+  wrap.syncActive = () => {
+    renderChips();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onExternalChange = (e) => {
+      if (!wrap.isConnected) {
+        window.removeEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
+        return;
+      }
+      const targetCat = e && e.detail ? e.detail.category : '';
+      if (!targetCat || targetCat === category) {
+        renderChips();
+      }
+    };
+    window.addEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
+  }
+  renderChips();
+  return wrap;
+}
+
 /* ==========================================================================
    Daily Milk Goal & Today's Progress Helpers (v1.5.7o)
    ========================================================================== */

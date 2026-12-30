@@ -1,22 +1,22 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.7s — sw.js（離線優先＋弱網逾時快退＋防新舊混載 Service Worker）
-   1. 安裝時以 cache: 'reload' 繞過瀏覽器舊 HTTP 快取預先拉齊全站檔案，杜絕升級瞬間新 JS 配舊 CSS 混載
-   2. 內置 3.5 秒 Network Timeout：喺健康院地庫、升降機或地鐵「假連網 (Lie-Fi)」時即時回退本機快取
+   BB成長記錄表 v1.5.7t — sw.js（保留 ?v= 版本鍵＋弱網逾時快退＋防新舊混載 Service Worker）
+   1. 靜態資源保留 ?v= 版本參數作快取鍵，避免舊 SW 攔截新版 JS/CSS 派錯舊檔
+   2. 拆開核心程式碼（嚴格齊備）與圖示資源（盡力快取），防止單一圖示偶發超時卡死升級
+   3. 內置 Network Timeout 及 SKIP_WAITING 訊息接收，配合前端自動更新／提示刷新
    ========================================================================== */
 
-const CACHE_NAME = 'baby-tracker-shell-v1.5.7s';
+const APP_VER = '1.5.7t';
+const CACHE_NAME = 'baby-tracker-shell-v' + APP_VER;
 const NETWORK_TIMEOUT_MS = 3500;
+const PRECACHE_TIMEOUT_MS = 12000;
 
-const PRECACHE_ASSETS = [
+const PRECACHE_CORE = [
   './',
   './index.html',
-  './base.css?v=1.5.7s',
-  './charts-growth.css?v=1.5.7s',
-  './diaper-plugin.css?v=1.5.7s',
-  './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png',
-  './apple-touch-icon.png',
+  './base.css?v=' + APP_VER,
+  './charts-growth.css?v=' + APP_VER,
+  './diaper-plugin.css?v=' + APP_VER,
+  './core/app-shell.js?v=' + APP_VER,
   './core/utils-constants.js',
   './core/utils-domain.js',
   './core/utils-diaper.js',
@@ -30,24 +30,30 @@ const PRECACHE_ASSETS = [
   './core/shell-ui.js',
   './core/shell-modals.js',
   './core/shell-modal-edit.js',
-  './core/app-shell.js',
-  './modules/mod-record.js',
+  './modules/mod-record.js?v=v' + APP_VER,
+  './modules/mod-timeline.js?v=v' + APP_VER,
+  './modules/mod-history.js?v=v' + APP_VER,
+  './modules/mod-charts.js?v=v' + APP_VER,
+  './modules/mod-growth.js?v=v' + APP_VER,
+  './modules/mod-growth-chart.js?v=v' + APP_VER,
+  './modules/mod-more.js?v=v' + APP_VER,
+  './modules/mod-whitenoise.js?v=v' + APP_VER,
+  './modules/mod-bag.js?v=v' + APP_VER,
+  './modules/mod-diaper.js?v=v' + APP_VER,
+  './modules/mod-doctor.js?v=v' + APP_VER,
+  './modules/mod-newborn-todo.js?v=v' + APP_VER,
+  './modules/mod-quick-settings.js?v=v' + APP_VER,
   './modules/mod-record-panels.js',
-  './modules/mod-timeline.js',
-  './modules/mod-history.js',
-  './modules/mod-charts.js',
-  './modules/mod-growth.js',
   './modules/mod-growth-vaccine.js',
-  './modules/mod-growth-chart.js',
-  './modules/mod-more.js',
-  './modules/mod-doctor.js',
-  './modules/mod-newborn-todo.js',
-  './modules/mod-quick-settings.js',
-  './modules/mod-whitenoise.js',
-  './modules/mod-bag.js',
-  './modules/mod-diaper.js',
   './modules/mod-diaper-ocr-ui.js',
   './modules/mod-diaper-stock.js'
+];
+
+const PRECACHE_OPTIONAL = [
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 
 function toCleanCacheKey(rawUrl) {
@@ -55,26 +61,44 @@ function toCleanCacheKey(rawUrl) {
   return u.origin + u.pathname;
 }
 
-function fetchWithTimeout(req, timeoutMs) {
+function toVersionedCacheKey(rawUrl) {
+  const u = new URL(rawUrl, self.location.href);
+  const v = u.searchParams.get('v');
+  return v ? (u.origin + u.pathname + '?v=' + encodeURIComponent(v)) : (u.origin + u.pathname);
+}
+
+function fetchWithTimeout(req, timeoutMs, cacheMode = 'no-cache') {
   if (typeof AbortController === 'undefined') {
-    return fetch(req, { cache: 'no-cache' });
+    return fetch(req, { cache: cacheMode });
   }
   const controller = new AbortController();
   const timerId = setTimeout(() => controller.abort(), timeoutMs);
-  return fetch(req, { signal: controller.signal, cache: 'no-cache' }).finally(() => clearTimeout(timerId));
+  return fetch(req, { signal: controller.signal, cache: cacheMode }).finally(() => clearTimeout(timerId));
 }
+
+function precacheAsset(cache, assetUrl) {
+  const req = new Request(assetUrl, { cache: 'reload' });
+  return fetchWithTimeout(req, PRECACHE_TIMEOUT_MS, 'reload').then((resp) => {
+    if (!resp || !resp.ok) throw new Error('Precache failed: ' + assetUrl);
+    return cache.put(toVersionedCacheKey(assetUrl), resp);
+  });
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => Promise.all(
-        PRECACHE_ASSETS.map((assetUrl) =>
-          fetch(new Request(assetUrl, { cache: 'reload' })).then((resp) => {
-            if (!resp || !resp.ok) throw new Error('Precache failed: ' + assetUrl);
-            return cache.put(toCleanCacheKey(assetUrl), resp);
-          })
-        )
-      ))
+      .then((cache) =>
+        Promise.all(PRECACHE_CORE.map((assetUrl) => precacheAsset(cache, assetUrl)))
+          .then(() => Promise.all(
+            PRECACHE_OPTIONAL.map((assetUrl) => precacheAsset(cache, assetUrl).catch(() => null))
+          ))
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -96,6 +120,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/sw.js')) return;
 
   const cleanCacheKey = toCleanCacheKey(req.url);
 
@@ -117,19 +142,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static versioned assets (.js, .css, .png, .webmanifest): Cache-First for instant cold start
+  // Static assets: preserve ?v= in Cache-First lookup so old SW never serves stale versioned JS/CSS
+  const assetKey = toVersionedCacheKey(req.url);
   event.respondWith(
-    caches.match(cleanCacheKey).then((cached) => {
+    caches.match(assetKey).then((cached) => {
       if (cached) return cached;
       return fetchWithTimeout(req, NETWORK_TIMEOUT_MS)
         .then((networkResp) => {
           if (networkResp && networkResp.status === 200 && networkResp.type === 'basic') {
             const clone = networkResp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(cleanCacheKey, clone)).catch(() => {});
+            caches.open(CACHE_NAME).then((cache) => cache.put(assetKey, clone)).catch(() => {});
           }
           return networkResp;
         })
-        .catch(() => new Response('Offline', { status: 503, statusText: 'Offline' }));
+        .catch(() => caches.match(cleanCacheKey).then((fallback) => (
+          fallback || caches.match(req, { ignoreSearch: true }) || new Response('Offline', { status: 503, statusText: 'Offline' })
+        )));
     })
   );
 });

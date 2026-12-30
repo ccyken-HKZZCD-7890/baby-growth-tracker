@@ -398,7 +398,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pump-step-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--surface-alt); border: 1px dashed var(--border); font-size: 0.76rem; font-weight: 800; color: var(--text-muted) }
 .pump-step-pill { min-height: 30px; padding: 2px 10px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 800 }
 .pump-step-pill[aria-pressed="true"] { border-color: var(--more); background: var(--more); color: var(--on-accent) }
-.pump-step-input { width: 58px; min-height: 30px; padding: 2px 6px; font-size: 16px; text-align: center }
+.pump-step-bar .pump-step-input { width: 58px; flex: 0 0 58px; min-height: 30px; padding: 2px 6px; font-size: 16px; text-align: center }
 .qset-cat-grid { display: flex; flex-wrap: wrap; gap: 6px }
 .qset-cat-btn { min-height: 34px; padding: 4px 10px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface-alt); color: var(--text); font-size: 0.78rem; font-weight: 800 }
 .qset-cat-btn[aria-pressed="true"] { border-color: var(--milk); background: var(--milk); color: var(--on-accent) }

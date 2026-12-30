@@ -290,18 +290,38 @@ function renderSolidTab(panel, allGrowth) {
       ])
     ]),
 
-    el('div', { class: 'form-field' }, [
-      el('label', { for: 'solid-note-input', text: '反應／喜好備註（選填）' }),
-      el('input', {
+    (() => {
+      let solidNoteTags = null;
+      const solidNoteInput = el('input', {
         id: 'solid-note-input',
         type: 'text',
         maxlength: '160',
         autocomplete: 'off',
         placeholder: '例：好鍾意食、食完冇出紅點、便便正常…',
         value: f.note,
-        onInput: (e) => { f.note = e.target.value; }
-      })
-    ]),
+        onInput: (e) => {
+          f.note = e.target.value;
+          if (solidNoteTags && typeof solidNoteTags.syncActive === 'function') {
+            solidNoteTags.syncActive();
+          }
+        }
+      });
+      solidNoteTags = ctx.utils.createQuickNoteTagsWidget({
+        category: 'more:solid',
+        getValue: () => f.note,
+        setValue: (v) => {
+          f.note = v;
+          solidNoteInput.value = v;
+        },
+        maxLen: 160,
+        toast: ctx.toast
+      });
+      return el('div', { class: 'form-field' }, [
+        el('label', { for: 'solid-note-input', text: '反應／喜好備註（選填）' }),
+        solidNoteInput,
+        solidNoteTags
+      ]);
+    })(),
 
     el('button', { type: 'submit', class: 'btn-primary-save btn-theme-sleep-stop', text: '✅ 儲存試食並同步至時間線與清單' })
   ]));
@@ -527,10 +547,37 @@ function renderMilestoneTab(panel, growthMap) {
               mDatePicker
             ])
           ]),
-          el('div', { class: 'form-field' }, [
-            el('label', { text: '記錄備註（選填）' }),
-            el('input', { type: 'text', maxlength: '160', placeholder: '例：今日喺地墊第一次自己轉身！', value: mNote, onInput: (e) => { mNote = e.target.value; } })
-          ]),
+          (() => {
+            let mNoteTags = null;
+            const mNoteInput = el('input', {
+              id: 'milestone-note-input',
+              type: 'text',
+              maxlength: '160',
+              placeholder: '例：今日喺地墊第一次自己轉身！',
+              value: mNote,
+              onInput: (e) => {
+                mNote = e.target.value;
+                if (mNoteTags && typeof mNoteTags.syncActive === 'function') {
+                  mNoteTags.syncActive();
+                }
+              }
+            });
+            mNoteTags = ctx.utils.createQuickNoteTagsWidget({
+              category: 'more:milestone',
+              getValue: () => mNote,
+              setValue: (v) => {
+                mNote = v;
+                mNoteInput.value = v;
+              },
+              maxLen: 160,
+              toast: ctx.toast
+            });
+            return el('div', { class: 'form-field' }, [
+              el('label', { for: 'milestone-note-input', text: '記錄備註（選填）' }),
+              mNoteInput,
+              mNoteTags
+            ]);
+          })(),
           el('div', { class: 'modal-footer' }, [
             el('button', { type: 'submit', class: 'btn-primary', text: '儲存並同步時間線' })
           ])
