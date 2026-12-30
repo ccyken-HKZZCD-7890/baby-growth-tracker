@@ -153,7 +153,11 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               label: '📷 補相',
               onClick: () => {
                 const latest = ctx.getState().records.find((r) => r.id === savedRec.id && !r.deletedAt) || savedRec;
-                ctx.openEditModal({ record: latest, focusPhoto: true });
+                if (typeof ctx.pickAndAttachDiaperPhoto === 'function') {
+                  ctx.pickAndAttachDiaperPhoto(latest);
+                } else {
+                  ctx.openEditModal({ record: latest, focusPhoto: true });
+                }
               }
             });
           } else {
@@ -915,7 +919,12 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 return;
               }
 
-              await ctx.saveRecord(rec, successMsg);
+              await ctx.saveRecord(rec, successMsg, isFutureAppt ? {
+                toastAction: {
+                  label: '睇覆診日程',
+                  onClick: () => ctx.switchTab('doctor')
+                }
+              } : undefined);
               clearMoreDraft(selectedItem.id);
               if (isDoctorItem) {
                 local.doctorApptDate = '';

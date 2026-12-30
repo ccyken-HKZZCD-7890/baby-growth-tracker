@@ -1298,8 +1298,17 @@ export function createEditRecordModal({
           label: '📷 補相',
           onClick: () => {
             const latest = getState().records.find((r) => r.id === savedRec.id && !r.deletedAt) || savedRec;
-            openEditModal({ record: latest, focusPhoto: true });
+            if (typeof actions.pickAndAttachDiaperPhoto === 'function') {
+              actions.pickAndAttachDiaperPhoto(latest);
+            } else {
+              openEditModal({ record: latest, focusPhoto: true });
+            }
           }
+        });
+      } else if (!existingRec && savedRec.category === 'more' && savedRec.subType === 'doctor' && Number(savedRec.timestamp) > Date.now() + 60000) {
+        actions.toast(baseMsg, {
+          label: '睇覆診日程',
+          onClick: () => actions.switchTab('doctor')
         });
       } else {
         actions.toast(baseMsg);

@@ -192,7 +192,8 @@ export function createUiRefs(doc = document) {
     btnBlackoutStop: byId('btn-blackout-stop'),
     toast: byId('toast'),
     toastMsg: byId('toast-msg'),
-    toastUndo: byId('toast-undo')
+    toastUndo: byId('toast-undo'),
+    toastPhotoPicker: byId('toast-photo-picker')
   };
 }
 

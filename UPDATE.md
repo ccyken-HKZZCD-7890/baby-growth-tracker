@@ -3,8 +3,19 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7p`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7q`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7q（2026-12-30）— 修復「📷 補相」Toast 直開相機／圖庫、新增「睇覆診日程」Toast、今日奶量參考調低至 120 ml/kg 並移除設定目標掣
+- **修復大便換片「📷 補相」Toast 無反應／唔會直接彈相機問題（`index.html`、`core/shell-ui.js`、`core/app-shell.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`）**：
+  - 原本 `📷 補相` 僅非同步開啟編輯彈窗，喺 iOS Safari 上未能直接彈出影相／揀相視窗。現新增常駐隱藏 `#toast-photo-picker` 並於點擊手勢內同步觸發 `pickAndAttachDiaperPhoto()`，一撳即彈相機／相片圖庫，揀相後自動壓縮（2048px JPEG 0.8）、儲存並補附返該筆大便換片記錄（**無需重新部署 `server/Code.gs`**）。
+- **新增「睇覆診日程」Toast 捷徑（`modules/mod-record-panels.js`、`core/shell-modal-edit.js`）**：
+  - 於快記「更多 → 睇醫生」或補錄彈窗新增未來覆診預約後，Toast 附帶 **`睇覆診日程`** 按鈕，一撳直入覆診日程分頁。
+- **今日奶量參考調低並移除手動設定掣（`core/utils-views.js`、`modules/mod-charts.js`）**：
+  - 自動參考公式由 `150 ml/kg` 下調至 **`120 ml/kg`**，並移除圖表右上角 `⚙️ 設定目標` 按鈕與設定彈窗。
+- **版本、快取與測試對齊 `v1.5.7q`（`core/utils-constants.js`、`sw.js`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7q`，更新 `v1.5.7o-1` 並新增 `v1.5.7q-1` 測試（共 80 組）。
 
 ---
 
