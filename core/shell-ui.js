@@ -204,11 +204,23 @@ export function createToastManager(ui) {
     if (ui.srAnnouncer) ui.srAnnouncer.textContent = String(msg || '');
   }
 
-  function toast(msg, undoFn) {
+  function toast(msg, actionOrUndoFn, actionLabel) {
     if (!ui.toast || !ui.toastMsg) return;
     ui.toastMsg.textContent = String(msg || '');
-    toastUndoAction = typeof undoFn === 'function' ? undoFn : null;
-    if (ui.toastUndo) ui.toastUndo.hidden = !toastUndoAction;
+    let fn = null;
+    let label = '復原';
+    if (typeof actionOrUndoFn === 'function') {
+      fn = actionOrUndoFn;
+      if (typeof actionLabel === 'string' && actionLabel.trim()) label = actionLabel.trim();
+    } else if (actionOrUndoFn && typeof actionOrUndoFn === 'object' && typeof actionOrUndoFn.onClick === 'function') {
+      fn = actionOrUndoFn.onClick;
+      if (typeof actionOrUndoFn.label === 'string' && actionOrUndoFn.label.trim()) label = actionOrUndoFn.label.trim();
+    }
+    toastUndoAction = fn;
+    if (ui.toastUndo) {
+      ui.toastUndo.textContent = label;
+      ui.toastUndo.hidden = !toastUndoAction;
+    }
     ui.toast.hidden = false;
     announce(msg);
 
@@ -220,6 +232,10 @@ export function createToastManager(ui) {
   }
 
   async function triggerUndo() {
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     const fn = toastUndoAction;
     toastUndoAction = null;
     if (ui.toast) ui.toast.hidden = true;

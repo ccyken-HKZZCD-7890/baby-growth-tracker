@@ -946,6 +946,7 @@ export function computeChartSeries(allRecords, daysCount, nowMs) {
 }
 
 const DEFAULT_MILK_ML_KEY = 'bb_default_milk_ml_v1';
+export const DEFAULT_MILK_EVENT = 'bb:default-milk-changed';
 
 export function getDefaultMilkMl() {
   try {
@@ -961,6 +962,9 @@ export function saveDefaultMilkMl(val) {
   try {
     localStorage.setItem(DEFAULT_MILK_ML_KEY, String(num));
   } catch (_) {}
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(DEFAULT_MILK_EVENT, { detail: { ml: num } }));
+  }
   return num;
 }
 

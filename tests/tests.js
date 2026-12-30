@@ -17,7 +17,8 @@ import {
 import {
   AppError,
   runAction,
-  createModalStack
+  createModalStack,
+  createToastManager
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
@@ -41,9 +42,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7o 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7o');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7o');
+test('01. 版本號必須正確為 v1.5.7p 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7p');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7p');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2541,9 +2542,324 @@ test('v1.5.7o-2. 編輯彈窗刪除＋再記一筆（cloneFrom）清除舊相／
     assert(Boolean(toggleBtn) && toggleBtn.textContent.includes('＋備註'), '預設應顯示「＋備註」細掣');
     toggleBtn.click();
     assert(Boolean(recHost.querySelector('#input-feed-note')), '撳「＋備註」後應即時展開輸入框');
+    const collapseBtn = recHost.querySelector('.note-collapse-btn');
+    if (collapseBtn) collapseBtn.click();
   } finally {
     modRecord.unmount();
     recHost.remove();
+  }
+});
+
+test('v1.5.7p-1. 快記只收食奶備註、一行細字補錄連結及快記預設奶量雙向相連', async () => {
+  const defaultKey = 'bb_default_milk_ml_v1';
+  const prevDefault = localStorage.getItem(defaultKey);
+  const waitForEl = async (root, sel, maxWaitMs = 1500) => {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const found = root.querySelector(sel);
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return root.querySelector(sel);
+  };
+
+  const recHost = document.createElement('div');
+  document.body.appendChild(recHost);
+  const openedEdits = [];
+  const savedRecords = [];
+  const toasts = [];
+  const state = { records: [], timers: Utils.createDefaultTimers(), customTypes: [] };
+
+  try {
+    Utils.saveDefaultMilkMl(120);
+    modRecord.init({
+      utils: Utils,
+      getState: () => state,
+      toast: (msg, action) => toasts.push({ msg, action }),
+      switchTab: () => {},
+      saveRecord: async (rec) => {
+        savedRecords.push(rec);
+        state.records.unshift(rec);
+        return rec;
+      },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_p1',
+      openEditModal: (opts) => openedEdits.push(opts),
+      openConfirmModal: async () => true,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'feed' });
+
+    // Feed: note collapsed, default ml prefilled, backfill link present
+    assertEqual(Boolean(recHost.querySelector('#input-feed-note')), false, '食奶備註欄應維持預設摺疊');
+    assert(Boolean(recHost.querySelector('.note-toggle-btn')), '食奶頁應顯示「＋備註」細掣');
+    const mlInput = recHost.querySelector('#input-ml');
+    assert(Boolean(mlInput), '食奶頁應有奶量輸入框');
+    assertEqual(mlInput.value, '120', '快記食奶應自動預填共用預設奶量');
+
+    const feedBackfill = recHost.querySelector('.btn-backfill-link[data-backfill="feed"]');
+    assert(Boolean(feedBackfill), '食奶頁應有一行細字補錄連結');
+    feedBackfill.click();
+    assertEqual(openedEdits[openedEdits.length - 1].defaultCategory, 'feed');
+
+    // Live sync from Backfill default update while untouched
+    Utils.saveDefaultMilkMl(150);
+    assertEqual(recHost.querySelector('#input-ml').value, '150', '外部更新預設奶量時快記未修改應即時連動');
+
+    // Manual edit + ★ 設為預設 updates shared default
+    const curMl = recHost.querySelector('#input-ml');
+    curMl.value = '165';
+    curMl.dispatchEvent(new Event('input', { bubbles: true }));
+    const setDefBtn = recHost.querySelector('#btn-feed-set-default');
+    assert(Boolean(setDefBtn), '快記食奶應提供「★ 設為預設」掣');
+    setDefBtn.click();
+    assertEqual(Utils.getDefaultMilkMl(), 165, '快記撳「★ 設為預設」應寫入共用預設');
+
+    // Submit bottle feed resets ml back to shared default (not empty)
+    const editMl = recHost.querySelector('#input-ml');
+    editMl.value = '190';
+    editMl.dispatchEvent(new Event('input', { bubbles: true }));
+    recHost.querySelector('form.record-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    assertEqual(savedRecords.length, 1);
+    assertEqual(savedRecords[0].amountMl, 190);
+    assertEqual(recHost.querySelector('#input-ml').value, '165', '儲存食奶後應還原為共用預設奶量');
+
+    // Sleep: note expanded, single-line backfill link replaces btn-secondary btn-full
+    recHost.querySelector('[data-mode="sleep"]').click();
+    assert(Boolean(recHost.querySelector('#input-sleep-note')), '瞓覺備註欄應常駐展開');
+    assertEqual(Boolean(recHost.querySelector('.note-toggle-btn')), false, '瞓覺頁唔應有「＋備註」摺疊掣');
+    assertEqual(Boolean(recHost.querySelector('.btn-secondary.btn-full')), false, '瞓覺頁舊大粒補錄掣應已移除');
+    const sleepBackfill = recHost.querySelector('.btn-backfill-link[data-backfill="sleep"]');
+    assert(Boolean(sleepBackfill), '瞓覺頁應有一行細字補錄連結');
+    sleepBackfill.click();
+    assertEqual(openedEdits[openedEdits.length - 1].defaultCategory, 'sleep');
+
+    // Diaper: note expanded, single-line backfill link replaces btn-secondary btn-full
+    recHost.querySelector('[data-mode="diaper"]').click();
+    const diaperNote = await waitForEl(recHost, '#input-diaper-note');
+    assert(Boolean(diaperNote), '換片備註欄應常駐展開');
+    assertEqual(Boolean(recHost.querySelector('.note-toggle-btn')), false, '換片頁唔應有「＋備註」摺疊掣');
+    assertEqual(Boolean(recHost.querySelector('.btn-secondary.btn-full')), false, '換片頁舊大粒補錄掣應已移除');
+    const diaperBackfill = recHost.querySelector('.btn-backfill-link[data-backfill="diaper"]');
+    assert(Boolean(diaperBackfill), '換片頁應有一行細字補錄連結');
+    diaperBackfill.click();
+    assertEqual(openedEdits[openedEdits.length - 1].defaultCategory, 'diaper');
+
+    // Health: note expanded
+    recHost.querySelector('[data-mode="health"]').click();
+    assert(Boolean(recHost.querySelector('#input-health-note')), '體溫生長備註欄應常駐展開');
+    assertEqual(Boolean(recHost.querySelector('.note-toggle-btn')), false, '體溫生長頁唔應有「＋備註」摺疊掣');
+
+    // More -> med: note expanded
+    recHost.querySelector('[data-mode="more"]').click();
+    const medBtn = Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('補充品'));
+    assert(Boolean(medBtn), '更多頁應有「補充品／食藥」掣');
+    medBtn.click();
+    assert(Boolean(recHost.querySelector('#input-more-note')), '更多項目備註欄應常駐展開');
+    assertEqual(Boolean(recHost.querySelector('.note-toggle-btn')), false, '更多項目唔應有「＋備註」摺疊掣');
+  } finally {
+    modRecord.unmount();
+    recHost.remove();
+    if (prevDefault === null) localStorage.removeItem(defaultKey);
+    else localStorage.setItem(defaultKey, prevDefault);
+  }
+});
+
+test('v1.5.7p-2. Toast 動態按鈕與快記／補錄大便換片無附相「📷 補相」捷徑', async () => {
+  // 1. Toast manager dynamic label + backward-compatible default '復原'
+  const toastEl = document.createElement('div');
+  toastEl.hidden = true;
+  const toastMsg = document.createElement('span');
+  const toastUndo = document.createElement('button');
+  toastUndo.hidden = true;
+  const mgr = createToastManager({ toast: toastEl, toastMsg, toastUndo });
+
+  let undoHits = 0;
+  mgr.toast('已刪除', () => { undoHits += 1; });
+  assertEqual(toastUndo.hidden, false);
+  assertEqual(toastUndo.textContent, '復原');
+  await mgr.triggerUndo();
+  assertEqual(undoHits, 1);
+  assertEqual(toastEl.hidden, true);
+
+  let photoHits = 0;
+  mgr.toast('✅ 已記錄', { label: '📷 補相', onClick: () => { photoHits += 1; } });
+  assertEqual(toastUndo.hidden, false);
+  assertEqual(toastUndo.textContent, '📷 補相');
+  await mgr.triggerUndo();
+  assertEqual(photoHits, 1);
+  assertEqual(toastEl.hidden, true);
+
+  // 2. Quick log diaper: dirty & both without photo emit 📷 補相, wet does not
+  const waitForEl = async (root, sel, maxWaitMs = 1500) => {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const found = root.querySelector(sel);
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return root.querySelector(sel);
+  };
+  const recHost = document.createElement('div');
+  document.body.appendChild(recHost);
+  const qToasts = [];
+  const qOpened = [];
+  const qState = { records: [], timers: Utils.createDefaultTimers(), customTypes: [] };
+  try {
+    const mockCtxP2 = {
+      utils: Utils,
+      getState: () => qState,
+      toast: (msg, action) => qToasts.push({ msg, action }),
+      switchTab: () => {},
+      saveRecord: async (rec) => {
+        qState.records.unshift(rec);
+        return rec;
+      },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_p2',
+      openEditModal: (opts) => qOpened.push(opts),
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    };
+    const submitDiaperType = async (label) => {
+      modRecord.init(mockCtxP2);
+      modRecord.mount(recHost, { mode: 'diaper' });
+      await waitForEl(recHost, '.diaper-type-btn');
+      const prevLen = qToasts.length;
+      Array.from(recHost.querySelectorAll('.diaper-type-btn')).find((b) => b.textContent.includes(label)).click();
+      recHost.querySelector('form.record-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 20));
+      assertEqual(qToasts.length, prevLen + 1, label + ' 儲存後應發出新 Toast');
+      return qToasts[qToasts.length - 1];
+    };
+
+    const dirtyToast = await submitDiaperType('大便');
+    assert(Boolean(dirtyToast.action) && dirtyToast.action.label === '📷 補相', '快記大便無附相應出「📷 補相」Toast');
+    dirtyToast.action.onClick();
+    assertEqual(qOpened[qOpened.length - 1].focusPhoto, true);
+    assertEqual(qOpened[qOpened.length - 1].record.diaperType, 'dirty');
+
+    const bothToast = await submitDiaperType('尿＋大便');
+    assert(Boolean(bothToast.action) && bothToast.action.label === '📷 補相', '快記尿＋大便無附相應出「📷 補相」Toast');
+
+    const wetToast = await submitDiaperType('尿 (濕片)');
+    assertEqual(Boolean(wetToast.action), false, '快記純濕片唔應出「📷 補相」Toast');
+  } finally {
+    modRecord.unmount();
+    recHost.remove();
+  }
+
+  // 3. Edit/Backfill modal: dirty without photo emits 📷 補相 & opens with is-photo-focus; wet & removed photo do not
+  const host = document.createElement('div');
+  host.hidden = true;
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalEdit = make('div', 'modal-edit');
+  const modalEditTitle = make('h2', 'modal-edit-title');
+  const editForm = make('form', 'edit-form');
+  const editId = make('input', 'edit-id');
+  const editCategory = make('select', 'edit-category');
+  ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    editCategory.appendChild(opt);
+  });
+  const editTimeField = make('div', 'edit-time-field');
+  const editTimeLabel = make('label', 'edit-time-label');
+  const editTime = make('input', 'edit-time');
+  editTime.type = 'time';
+  const editDateLabel = make('label', 'edit-date-label');
+  const editDateDisplay = make('span', 'edit-date-display');
+  const editDate = make('input', 'edit-date');
+  editDate.type = 'date';
+  const editDynamicFields = make('div', 'edit-dynamic-fields');
+  const editNoteLabel = make('label', 'edit-note-label');
+  const editNote = make('textarea', 'edit-note');
+  const editNoteTagsHost = make('div', 'edit-note-tags-host');
+  const editError = make('p', 'edit-error');
+  const btnCloseEdit = make('button', 'btn-close-edit');
+  const btnCancelEdit = make('button', 'btn-cancel-edit');
+  const btnDeleteEdit = make('button', 'btn-delete-edit');
+
+  const mToasts = [];
+  const mState = { records: [], customTypes: [] };
+  document.body.appendChild(host);
+  try {
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit, modalEditTitle, editForm, editId, editCategory,
+        editTimeField, editTimeLabel, editTime, editDateLabel, editDateDisplay,
+        editDate, editDynamicFields, editNoteLabel, editNote, editNoteTagsHost,
+        editError, btnCloseEdit, btnCancelEdit, btnDeleteEdit
+      },
+      modals: { push: () => {}, close: async () => {}, openConfirm: async () => true },
+      getPhoto: () => null,
+      getState: () => mState,
+      actions: {
+        toast: (msg, action) => mToasts.push({ msg, action }),
+        saveRecord: async (payload) => {
+          mState.records.unshift(payload);
+          return payload;
+        },
+        deleteRecordWithUndo: async () => {},
+        switchTab: () => {}
+      }
+    });
+    editModal.bindEditEvents();
+
+    // Backfill dirty without photo
+    editModal.openEditModal({ defaultCategory: 'diaper' });
+    Array.from(editDynamicFields.querySelectorAll('.diaper-type-btn')).find((b) => b.textContent.includes('大便')).click();
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    const bfDirtyToast = mToasts[mToasts.length - 1];
+    assert(Boolean(bfDirtyToast.action) && bfDirtyToast.action.label === '📷 補相', '補錄大便無附相應出「📷 補相」Toast');
+    bfDirtyToast.action.onClick();
+    assert(Boolean(document.getElementById('edit-diaper-photo-box')?.classList.contains('is-photo-focus')), '點擊「📷 補相」應高亮相片區');
+
+    // Backfill wet diaper does not trigger action
+    editModal.openEditModal({ defaultCategory: 'diaper' });
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    assertEqual(Boolean(mToasts[mToasts.length - 1].action), false, '補錄純濕片唔應出「📷 補相」Toast');
+
+    // Edit dirty diaper that had photo, remove photo manually, save -> must NOT prompt 📷 補相
+    const withPhoto = {
+      id: 'dp_with_photo_p2',
+      category: 'diaper',
+      diaperType: 'dirty',
+      poopColor: 'yellow',
+      photoId: 'photo_existing_p2',
+      note: '',
+      timestamp: Date.now(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      deletedAt: null
+    };
+    mState.records.push(withPhoto);
+    editModal.openEditModal({ record: withPhoto });
+    const removeBtn = Array.from(editDynamicFields.querySelectorAll('button')).find((b) => b.textContent.includes('移除相片'));
+    assert(Boolean(removeBtn), '有相片記錄應顯示「移除相片」掣');
+    removeBtn.click();
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    assertEqual(Boolean(mToasts[mToasts.length - 1].action), false, '手動移除相片後儲存唔應再彈「📷 補相」Toast');
+  } finally {
+    host.remove();
   }
 });
 

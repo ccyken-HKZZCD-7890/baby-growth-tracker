@@ -167,6 +167,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .note-toggle-btn { width: 100%; min-height: var(--tap-size-sm); padding: 4px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border); background: var(--surface-alt); color: var(--text-muted); font-size: 0.78rem; font-weight: 800; text-align: left; display: flex; align-items: center; justify-content: space-between }
 .note-collapse-head { display: flex; align-items: center; justify-content: space-between; gap: 6px }
 .note-collapse-btn { border: 0; background: transparent; color: var(--text-muted); font-size: 0.74rem; font-weight: 800; padding: 2px 6px }
+.btn-backfill-link { align-self: center; width: auto; min-height: 28px; padding: 2px 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-muted); font-size: 0.76rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border); display: inline-flex; align-items: center; justify-content: center; gap: 3px }
+.btn-backfill-link:active { background: var(--surface-alt); color: var(--text) }
 .note-counter { position: absolute; right: 9px; font-size: 0.68rem; font-weight: 700; color: var(--text-muted); pointer-events: none }
 .sleep-hero-card { background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-lg); padding: 12px 11px; text-align: center; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 7px }
 .sleep-hero-card[data-state="running"] { background: var(--sleep-soft); border-color: var(--sleep) }
@@ -190,6 +192,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .swatch-pale { background: linear-gradient(135deg,#f2efe9 50%,#cc3d3d 50%) }
 .alert-banner { padding: 7px 9px; border-radius: var(--radius-sm); background: var(--danger-soft); border: 1.5px solid var(--danger); color: var(--danger); font-size: 0.78rem; font-weight: 800; line-height: 1.38 }
 .photo-attach-box { display: flex; flex-direction: column; gap: clamp(5px,1.6vw,7px); padding: clamp(7px,2.3vw,10px); border-radius: var(--radius-md); border: 1.5px dashed var(--border); background: var(--surface-alt) }
+.photo-attach-box.is-photo-focus { border-style: solid; border-color: var(--diaper); background: var(--diaper-soft); box-shadow: 0 0 0 3px var(--diaper-soft) }
 .photo-pick-label { min-height: clamp(36px,11vw,48px); font-size: clamp(0.84rem,0.6rem + 0.7vw,0.98rem); cursor: pointer; margin: 0 }
 .photo-thumb-wrap img { width: 100%; max-height: 170px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); display: block }
 .photo-action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
