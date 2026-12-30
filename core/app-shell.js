@@ -33,7 +33,8 @@ const MODULE_MAP = {
   bag: '../modules/mod-bag.js',
   diaper: '../modules/mod-diaper.js',
   doctor: '../modules/mod-doctor.js',
-  'newborn-todo': '../modules/mod-newborn-todo.js'
+  'newborn-todo': '../modules/mod-newborn-todo.js',
+  'quick-settings': '../modules/mod-quick-settings.js'
 };
 
 const { el, clearEl } = Utils;
@@ -638,7 +639,7 @@ function initAppShell() {
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
-    const navTabId = (tabId === 'whitenoise' || tabId === 'bag' || tabId === 'diaper' || tabId === 'doctor' || tabId === 'newborn-todo')
+    const navTabId = (tabId === 'whitenoise' || tabId === 'bag' || tabId === 'diaper' || tabId === 'doctor' || tabId === 'newborn-todo' || tabId === 'quick-settings')
       ? 'more'
       : (tabId === 'growth-chart' && opts && opts.from === 'charts' ? 'charts' : tabId);
 

@@ -228,6 +228,23 @@ function render() {
             ])
           ]),
           el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'hub-card',
+          'aria-label': '開啟快捷備註與常用設定',
+          onClick: () => ctx.switchTab('quick-settings')
+        }, [
+          el('div', { class: 'hub-card-left' }, [
+            el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🏷️' }),
+            el('div', { class: 'hub-card-text' }, [
+              el('strong', { text: '快捷備註與常用設定' }),
+              el('small', {
+                text: '常用奶量 (' + ctx.utils.getQuickMlPresets().length + '/6) · 泵奶每格 ' + ctx.utils.getPumpSliderStep() + ' ml · 各類備註 (最多 20 粒)'
+              })
+            ])
+          ]),
+          el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
         ])
       ])
     ]),

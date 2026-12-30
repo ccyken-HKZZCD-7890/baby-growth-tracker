@@ -572,7 +572,6 @@ function renderFeedPanel(dashInput) {
           ]),
           ctx.utils.createQuickNoteTagsWidget({
             category: 'feed',
-            compact: true,
             getValue: () => local.feedNoteText,
             setValue: (v) => {
               local.feedNoteText = v;
