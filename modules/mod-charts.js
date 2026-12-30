@@ -575,6 +575,137 @@ function render(preserveScroll = false) {
   const stack = el('div', { class: 'charts-stack' });
 
   if (local.subTab === 'milk_diaper') {
+    const milkProg = ctx.utils.computeTodayMilkProgress(records, nowMs);
+    const openMilkGoalModal = () => {
+      let goalDraft = milkProg.goalSource === 'manual'
+        ? String(milkProg.goalMl)
+        : (milkProg.goalMl ? String(milkProg.goalMl) : '');
+      const inp = el('input', {
+        id: 'chart-milk-goal-input',
+        type: 'text',
+        inputmode: 'numeric',
+        maxlength: '4',
+        placeholder: '100–2500 ml（留空則按體重估算）',
+        value: goalDraft,
+        onInput: (e) => { goalDraft = e.target.value; }
+      });
+      const footerBtns = [
+        el('button', {
+          type: 'button',
+          class: 'btn-secondary',
+          text: '取消',
+          onClick: () => ctx.closeDynamicModal()
+        })
+      ];
+      if (milkProg.goalSource === 'manual') {
+        footerBtns.push(el('button', {
+          type: 'button',
+          class: 'btn-secondary',
+          text: '改回按體重估算',
+          onClick: () => {
+            ctx.utils.saveDailyMilkGoalOverride('');
+            ctx.closeDynamicModal();
+            ctx.toast('已改回按最新體重 150 ml/kg 估算目標');
+            render(true);
+          }
+        }));
+      }
+      footerBtns.push(el('button', {
+        type: 'submit',
+        class: 'btn-primary',
+        text: '儲存目標'
+      }));
+      const form = el('form', {
+        class: 'more-form',
+        novalidate: 'novalidate',
+        onSubmit: (e) => {
+          e.preventDefault();
+          const saved = ctx.utils.saveDailyMilkGoalOverride(goalDraft);
+          if (saved === false) {
+            ctx.toast('請輸入 100 至 2500 之間嘅整數 ml（或留空）');
+            return;
+          }
+          ctx.closeDynamicModal();
+          ctx.toast(saved ? ('🎯 已設定每日奶量目標為 ' + saved + ' ml') : '已改回按最新體重 150 ml/kg 估算目標');
+          render(true);
+        }
+      }, [
+        el('div', { class: 'form-field' }, [
+          el('label', { for: 'chart-milk-goal-input', text: '每日奶量目標 (ml)' }),
+          inp,
+          el('p', {
+            class: 'helper-text',
+            text: milkProg.weightKg
+              ? ('最新體重 ' + milkProg.weightKg + ' kg，預設參考為約 ' + Math.min(1200, Math.max(200, Math.round((milkProg.weightKg * 150) / 10) * 10)) + ' ml（150 ml/kg）')
+              : '暫未有體重記錄，可直接輸入自訂每日目標（100–2500 ml）。'
+          })
+        ]),
+        el('div', { class: 'modal-footer' }, footerBtns)
+      ]);
+      ctx.openDynamicModal({
+        title: '🎯 設定每日奶量目標',
+        content: form,
+        focusEl: inp
+      });
+    };
+
+    const goalCardBody = [
+      el('div', { class: 'chart-head' }, [
+        el('h2', { text: '🎯 今日奶量進度' }),
+        el('button', {
+          type: 'button',
+          class: 'btn-mini',
+          text: '⚙️ 設定目標',
+          onClick: openMilkGoalModal
+        })
+      ])
+    ];
+    if (milkProg.goalMl) {
+      const directNote = milkProg.directCount > 0 ? (' · 另親餵 ' + milkProg.directCount + ' 次') : '';
+      const statusText = (milkProg.reached ? '🎉 已達今日目標！' : ('仲差 ' + milkProg.remainingMl + ' ml')) + directNote;
+      const sourceText = milkProg.goalSource === 'manual'
+        ? '自訂目標'
+        : ('按最新體重 ' + milkProg.weightKg + ' kg × 150 ml/kg 參考');
+      goalCardBody.push(
+        el('div', { class: 'milk-goal-summary' }, [
+          el('strong', { class: 'milk-goal-value', text: milkProg.todayMl + ' / ' + milkProg.goalMl + ' ml' }),
+          el('span', {
+            class: 'chart-badge ' + (milkProg.reached ? 'badge-diaper' : 'badge-milk'),
+            text: milkProg.pct + '%'
+          })
+        ]),
+        el('div', {
+          class: 'milk-goal-track',
+          role: 'progressbar',
+          'aria-valuemin': '0',
+          'aria-valuemax': String(milkProg.goalMl),
+          'aria-valuenow': String(milkProg.todayMl),
+          'aria-label': '今日奶量進度'
+        }, [
+          el('div', {
+            class: 'milk-goal-fill' + (milkProg.reached ? ' is-reached' : ''),
+            style: 'width:' + milkProg.barPct.toFixed(1) + '%'
+          })
+        ]),
+        el('div', { class: 'milk-goal-meta' }, [
+          el('span', { text: statusText }),
+          el('span', { text: sourceText })
+        ])
+      );
+    } else {
+      goalCardBody.push(
+        el('div', { class: 'milk-goal-summary' }, [
+          el('strong', { class: 'milk-goal-value', text: milkProg.todayMl + ' ml' }),
+          el('span', { class: 'chart-badge badge-milk', text: milkProg.feedCount + ' 餐' })
+        ]),
+        el('p', {
+          class: 'helper-text',
+          text: '按右上角「⚙️ 設定目標」，或記低 BB 體重後自動按 150 ml/kg 推算參考目標。'
+        })
+      );
+    }
+    stack.appendChild(el('div', { class: 'chart-card milk-goal-card' }, goalCardBody));
+
     // 1. Daily Milk (Stacked: Formula / Breast / Mixed + Cumulative Toggle)
     const isCumMilk = local.milkView === 'cumulative';
     const cumCount = series.milkCumulative.length;

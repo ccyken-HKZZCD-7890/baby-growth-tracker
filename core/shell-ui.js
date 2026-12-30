@@ -106,6 +106,7 @@ export function createUiRefs(doc = document) {
     editNoteTagsHost: byId('edit-note-tags-host'),
     editError: byId('edit-error'),
     btnCancelEdit: byId('btn-cancel-edit'),
+    btnDeleteEdit: byId('btn-delete-edit'),
 
     // Modals: Sync
     modalSync: byId('modal-sync'),

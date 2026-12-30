@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.7n';
-export const CORE_BUILD = 'v1.5.7n';
+export const APP_VERSION = 'v1.5.7o';
+export const CORE_BUILD = 'v1.5.7o';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;

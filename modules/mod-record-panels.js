@@ -150,6 +150,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           local.pendingPhotoCompressed = null;
           local.pendingPhotoThumbUrl = '';
           local.diaperNoteText = '';
+          if (local.noteExpanded) local.noteExpanded.diaper = false;
         } catch (err) {
           const msg = err && err.message ? err.message : '儲存換片失敗';
           errEl.textContent = msg;
@@ -248,28 +249,60 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           el('img', { src: local.pendingPhotoThumbUrl, alt: '已揀取嘅換片相片預覽' })
         ]) : null,
 
-        el('div', { class: 'form-field' }, [
-          el('label', { for: 'input-diaper-note', text: '備註（選填，最多 120 字）' }),
-          el('input', {
-            id: 'input-diaper-note',
-            type: 'text',
-            maxlength: '120',
-            autocomplete: 'off',
-            placeholder: '例：份量多、有少少稀、搽咗護臀膏…',
-            value: local.diaperNoteText,
-            onInput: (e) => { local.diaperNoteText = e.target.value; }
-          }),
-          ctx.utils.createQuickNoteTagsWidget({
-            category: 'diaper',
-            getValue: () => local.diaperNoteText,
-            setValue: (v) => {
-              local.diaperNoteText = v;
-              const inp = document.getElementById('input-diaper-note');
-              if (inp) inp.value = v;
-            },
-            toast: ctx.toast
-          })
-        ]),
+        (() => {
+          const hasDiaperNote = Boolean(String(local.diaperNoteText || '').trim());
+          const diaperNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.diaper) || hasDiaperNote);
+          if (!diaperNoteOpen) {
+            return el('button', {
+              type: 'button',
+              class: 'note-toggle-btn',
+              'aria-expanded': 'false',
+              text: '📝 ＋備註',
+              onClick: () => {
+                if (!local.noteExpanded) local.noteExpanded = {};
+                local.noteExpanded.diaper = true;
+                render();
+                const inp = document.getElementById('input-diaper-note');
+                if (inp) inp.focus();
+              }
+            });
+          }
+          return el('div', { class: 'form-field' }, [
+            el('div', { class: 'note-collapse-head' }, [
+              el('label', { for: 'input-diaper-note', text: '備註（選填，最多 120 字）' }),
+              !hasDiaperNote
+                ? el('button', {
+                    type: 'button',
+                    class: 'note-collapse-btn',
+                    text: '收起',
+                    onClick: () => {
+                      local.noteExpanded.diaper = false;
+                      render();
+                    }
+                  })
+                : null
+            ]),
+            el('input', {
+              id: 'input-diaper-note',
+              type: 'text',
+              maxlength: '120',
+              autocomplete: 'off',
+              placeholder: '例：份量多、有少少稀、搽咗護臀膏…',
+              value: local.diaperNoteText,
+              onInput: (e) => { local.diaperNoteText = e.target.value; }
+            }),
+            ctx.utils.createQuickNoteTagsWidget({
+              category: 'diaper',
+              getValue: () => local.diaperNoteText,
+              setValue: (v) => {
+                local.diaperNoteText = v;
+                const inp = document.getElementById('input-diaper-note');
+                if (inp) inp.value = v;
+              },
+              toast: ctx.toast
+            })
+          ]);
+        })(),
         errEl
       ]),
 
@@ -352,6 +385,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           }, '✅ 已儲存體溫／生長記錄');
 
           local.healthInputs = { temp: '', weight: '', height: '', head: '', note: '' };
+          if (local.noteExpanded) local.noteExpanded.health = false;
           render();
         } finally {
           local.submitGuard.releaseInFlight();
@@ -423,28 +457,60 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
             el('span', { class: 'health-sub', text: '母嬰健康院覆診用' })
           ])
         ]),
-        el('div', { class: 'form-field' }, [
-          el('label', { for: 'input-health-note', text: '備註（選填）' }),
-          el('input', {
-            id: 'input-health-note',
-            type: 'text',
-            maxlength: '120',
-            autocomplete: 'off',
-            placeholder: '例：健康院 1 個月檢查、耳探、精神好…',
-            value: local.healthInputs.note,
-            onInput: (e) => { local.healthInputs.note = e.target.value; }
-          }),
-          ctx.utils.createQuickNoteTagsWidget({
-            category: 'health',
-            getValue: () => local.healthInputs.note,
-            setValue: (v) => {
-              local.healthInputs.note = v;
-              const inp = document.getElementById('input-health-note');
-              if (inp) inp.value = v;
-            },
-            toast: ctx.toast
-          })
-        ]),
+        (() => {
+          const hasHealthNote = Boolean(String(local.healthInputs.note || '').trim());
+          const healthNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.health) || hasHealthNote);
+          if (!healthNoteOpen) {
+            return el('button', {
+              type: 'button',
+              class: 'note-toggle-btn',
+              'aria-expanded': 'false',
+              text: '📝 ＋備註',
+              onClick: () => {
+                if (!local.noteExpanded) local.noteExpanded = {};
+                local.noteExpanded.health = true;
+                render();
+                const inp = document.getElementById('input-health-note');
+                if (inp) inp.focus();
+              }
+            });
+          }
+          return el('div', { class: 'form-field' }, [
+            el('div', { class: 'note-collapse-head' }, [
+              el('label', { for: 'input-health-note', text: '備註（選填）' }),
+              !hasHealthNote
+                ? el('button', {
+                    type: 'button',
+                    class: 'note-collapse-btn',
+                    text: '收起',
+                    onClick: () => {
+                      local.noteExpanded.health = false;
+                      render();
+                    }
+                  })
+                : null
+            ]),
+            el('input', {
+              id: 'input-health-note',
+              type: 'text',
+              maxlength: '120',
+              autocomplete: 'off',
+              placeholder: '例：健康院 1 個月檢查、耳探、精神好…',
+              value: local.healthInputs.note,
+              onInput: (e) => { local.healthInputs.note = e.target.value; }
+            }),
+            ctx.utils.createQuickNoteTagsWidget({
+              category: 'health',
+              getValue: () => local.healthInputs.note,
+              setValue: (v) => {
+                local.healthInputs.note = v;
+                const inp = document.getElementById('input-health-note');
+                if (inp) inp.value = v;
+              },
+              toast: ctx.toast
+            })
+          ]);
+        })(),
         errEl
       ]),
       el('div', { class: 'submit-area' }, [
@@ -468,6 +534,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       'aria-pressed': String(local.activeMoreId === item.id),
       onClick: () => {
         local.activeMoreId = local.activeMoreId === item.id ? '' : item.id;
+        if (local.noteExpanded) local.noteExpanded.more = false;
         render();
       }
     }, [
@@ -761,6 +828,23 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       const noteField = selectedItem.id === 'note_entry'
         ? null
         : (() => {
+            const hasMoreNote = Boolean(String(noteVal || '').trim());
+            const moreNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.more) || hasMoreNote);
+            if (!moreNoteOpen) {
+              return el('button', {
+                type: 'button',
+                class: 'note-toggle-btn',
+                'aria-expanded': 'false',
+                text: '📝 ＋備註',
+                onClick: () => {
+                  if (!local.noteExpanded) local.noteExpanded = {};
+                  local.noteExpanded.more = true;
+                  render();
+                  const inp = document.getElementById('input-more-note');
+                  if (inp) inp.focus();
+                }
+              });
+            }
             noteTagsWidget = ctx.utils.createQuickNoteTagsWidget({
               category: 'more:' + selectedItem.id,
               getValue: () => noteVal,
@@ -773,7 +857,20 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
               toast: ctx.toast
             });
             return el('div', { class: 'form-field' }, [
-              el('label', { for: 'input-more-note', text: '備註（選填，最多 120 字）' }),
+              el('div', { class: 'note-collapse-head' }, [
+                el('label', { for: 'input-more-note', text: '備註（選填，最多 120 字）' }),
+                !hasMoreNote
+                  ? el('button', {
+                      type: 'button',
+                      class: 'note-collapse-btn',
+                      text: '收起',
+                      onClick: () => {
+                        local.noteExpanded.more = false;
+                        render();
+                      }
+                    })
+                  : null
+              ]),
               el('input', {
                 id: 'input-more-note',
                 type: 'text',
@@ -904,6 +1001,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
 
               await ctx.saveRecord(rec, successMsg);
               clearMoreDraft(selectedItem.id);
+              if (local.noteExpanded) local.noteExpanded.more = false;
               if (isDoctorItem) {
                 local.doctorApptDate = '';
                 local.doctorApptTime = '';

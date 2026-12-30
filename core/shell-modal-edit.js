@@ -1049,41 +1049,62 @@ export function createEditRecordModal({
     }
   }
 
-  function openEditModal({ record = null, defaultCategory = 'feed', defaultSubType = '', defaultDateKey = '' } = {}) {
+  function openEditModal({ record = null, cloneFrom = null, defaultCategory = 'feed', defaultSubType = '', defaultDateKey = '' } = {}) {
     if (!ui.modalEdit) return;
     const isEdit = Boolean(record && record.id);
-    const cat = isEdit ? record.category : defaultCategory;
+    const src = isEdit ? record : (cloneFrom && typeof cloneFrom === 'object' ? cloneFrom : null);
+    const isClone = Boolean(!isEdit && src);
+    const cat = isEdit ? record.category : (isClone && src.category ? src.category : defaultCategory);
     const refTs = isEdit ? record.timestamp : Date.now();
-    const useDate = isEdit
+    const useDate = (isEdit || isClone)
       ? Utils.toLocalDateKey(refTs)
       : (Utils.parseLocalDateKey(defaultDateKey) ? defaultDateKey : Utils.toLocalDateKey(refTs));
 
+    let templateRec = null;
+    if (isEdit) {
+      templateRec = record;
+    } else if (isClone) {
+      const cloneDurSec = Number.isFinite(Number(src.durationSec)) && Number(src.durationSec) > 0
+        ? Math.round(Number(src.durationSec))
+        : null;
+      templateRec = {
+        ...src,
+        id: '',
+        photoId: null,
+        growthId: null,
+        timestamp: refTs,
+        startTime: cloneDurSec ? (refTs - cloneDurSec * 1000) : null,
+        endTime: refTs,
+        durationSec: cloneDurSec
+      };
+    }
+
     editState.id = isEdit ? record.id : '';
     diaperPhotoActions.reset(isEdit && record.photoId ? record.photoId : null);
-    editState.feedMode = isEdit ? (record.feedMode || (record.milkType === 'direct' ? 'breast' : 'bottle')) : 'bottle';
-    editState.feedAmountMl = (isEdit && record.amountMl > 0)
-      ? String(record.amountMl)
+    editState.feedMode = templateRec ? (templateRec.feedMode || (templateRec.milkType === 'direct' ? 'breast' : 'bottle')) : 'bottle';
+    editState.feedAmountMl = (templateRec && templateRec.amountMl > 0)
+      ? String(templateRec.amountMl)
       : String(Utils.getDefaultMilkMl());
-    editState.breastSide = isEdit && record.breastSide ? record.breastSide : 'left';
-    editState.milkType = isEdit && record.milkType && record.milkType !== 'direct' ? record.milkType : 'formula';
-    editState.diaperType = isEdit && record.diaperType ? record.diaperType : 'wet';
-    editState.urineColor = isEdit && record.urineColor ? record.urineColor : 'pale_yellow';
-    editState.poopColor = isEdit && record.poopColor ? record.poopColor : 'yellow';
-    editState.moreSubType = isEdit && record.subType ? record.subType : (defaultSubType || 'care');
-    const pumpDraft = Utils.extractPumpDraftFromRecord(isEdit ? record : null);
+    editState.breastSide = (templateRec && templateRec.breastSide) ? templateRec.breastSide : 'left';
+    editState.milkType = (templateRec && templateRec.milkType && templateRec.milkType !== 'direct') ? templateRec.milkType : 'formula';
+    editState.diaperType = (templateRec && templateRec.diaperType) ? templateRec.diaperType : 'wet';
+    editState.urineColor = (templateRec && templateRec.urineColor) ? templateRec.urineColor : 'pale_yellow';
+    editState.poopColor = (templateRec && templateRec.poopColor) ? templateRec.poopColor : 'yellow';
+    editState.moreSubType = (templateRec && templateRec.subType) ? templateRec.subType : (defaultSubType || 'care');
+    const pumpDraft = Utils.extractPumpDraftFromRecord(templateRec);
     editState.pumpSide = pumpDraft.pumpSide;
     editState.pumpLeftMl = pumpDraft.leftMl;
     editState.pumpRightMl = pumpDraft.rightMl;
     editState.pumpMin = pumpDraft.pumpMin;
     editState.timeAnchor = 'end';
-    editState.feedEndTouched = Boolean(isEdit);
-    editState.feedStartDateKey = (isEdit && record.startTime) ? Utils.toLocalDateKey(record.startTime) : useDate;
+    editState.feedEndTouched = Boolean(isEdit || isClone);
+    editState.feedStartDateKey = (templateRec && templateRec.startTime) ? Utils.toLocalDateKey(templateRec.startTime) : useDate;
     editState.feedEndDateKey = useDate;
-    editState.feedStartTimeVal = (isEdit && record.startTime) ? Utils.formatTimeHM(record.startTime) : '';
+    editState.feedStartTimeVal = (templateRec && templateRec.startTime) ? Utils.formatTimeHM(templateRec.startTime) : '';
     editState.feedEndTimeVal = Utils.formatTimeHM(refTs);
-    editState.feedDurVal = (isEdit && record.durationSec) ? String(Math.max(1, Math.round(record.durationSec / 60))) : '';
+    editState.feedDurVal = (templateRec && templateRec.durationSec) ? String(Math.max(1, Math.round(templateRec.durationSec / 60))) : '';
 
-    if (ui.modalEditTitle) ui.modalEditTitle.textContent = isEdit ? '✏️ 編輯記錄' : '＋ 補錄記錄';
+    if (ui.modalEditTitle) ui.modalEditTitle.textContent = isEdit ? '✏️ 編輯記錄' : (isClone ? '🔁 再記一筆' : '＋ 補錄記錄');
     if (ui.editId) ui.editId.value = editState.id;
     if (ui.editCategory) {
       ui.editCategory.value = cat;
@@ -1091,10 +1112,11 @@ export function createEditRecordModal({
     }
     if (ui.editTime) ui.editTime.value = Utils.formatTimeHM(refTs);
     syncStaticDateDisplay(ui.editDate, ui.editDateDisplay, useDate);
-    if (ui.editNote) ui.editNote.value = isEdit ? (record.note || '') : '';
+    if (ui.editNote) ui.editNote.value = templateRec ? (templateRec.note || '') : '';
     if (ui.editError) ui.editError.hidden = true;
+    if (ui.btnDeleteEdit) ui.btnDeleteEdit.hidden = !isEdit;
 
-    renderEditDynamicFields(cat, record);
+    renderEditDynamicFields(cat, templateRec);
     const focusTarget = cat === 'feed' ? (document.getElementById('edit-feed-start-time') || ui.editDate) : ui.editTime;
     modals.push(ui.modalEdit, { focusEl: focusTarget });
   }
@@ -1266,6 +1288,22 @@ export function createEditRecordModal({
     ui.editForm?.addEventListener('submit', handleEditSubmit);
     ui.btnCloseEdit?.addEventListener('click', () => modals.close(ui.modalEdit));
     ui.btnCancelEdit?.addEventListener('click', () => modals.close(ui.modalEdit));
+    ui.btnDeleteEdit?.addEventListener('click', async () => {
+      if (!editState.id || typeof actions.deleteRecordWithUndo !== 'function') return;
+      const { records } = getState();
+      const rec = records.find((r) => r.id === editState.id);
+      if (!rec) return;
+      const timeStr = Utils.formatTimeHM(rec.timestamp);
+      const yes = await modals.openConfirm({
+        title: '確定刪除此筆記錄？',
+        desc: timeStr + ' · ' + Utils.formatRecordShortSummary(rec) + '（刪除後 8 秒內可按復原）',
+        okText: '刪除',
+        cancelText: '保留'
+      });
+      if (!yes) return;
+      await modals.close(ui.modalEdit);
+      await actions.deleteRecordWithUndo(rec.id);
+    });
     ui.editTime?.addEventListener('input', () => syncEditTimeFields('end'));
     ui.editTime?.addEventListener('change', () => syncEditTimeFields('end'));
     ui.editDate?.addEventListener('change', (e) => {

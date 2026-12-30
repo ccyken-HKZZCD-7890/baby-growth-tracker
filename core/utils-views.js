@@ -2047,3 +2047,96 @@ export function createQuickNoteTagsWidget({
   renderAll();
   return wrap;
 }
+
+/* ==========================================================================
+   Daily Milk Goal & Today's Progress Helpers (v1.5.7o)
+   ========================================================================== */
+
+const DAILY_MILK_GOAL_KEY = 'bb_daily_milk_goal_v1';
+
+export function getDailyMilkGoalOverride() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(DAILY_MILK_GOAL_KEY);
+    if (!raw) return null;
+    const n = Number.parseInt(String(raw).trim(), 10);
+    if (Number.isInteger(n) && n >= 100 && n <= 2500) return n;
+  } catch (_) {}
+  return null;
+}
+
+export function saveDailyMilkGoalOverride(val) {
+  if (val === null || val === undefined || String(val).trim() === '' || Number(val) === 0) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(DAILY_MILK_GOAL_KEY);
+    } catch (_) {}
+    return null;
+  }
+  const str = String(val).trim();
+  if (!/^\d+$/.test(str)) return false;
+  const n = Number.parseInt(str, 10);
+  if (!Number.isInteger(n) || n < 100 || n > 2500) return false;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(DAILY_MILK_GOAL_KEY, String(n));
+  } catch (_) {}
+  return n;
+}
+
+export function computeTodayMilkProgress(records, nowMs = Date.now(), manualGoalMl = undefined) {
+  const todayKey = toLocalDateKey(nowMs);
+  const active = getActiveRecords(records);
+
+  let todayMl = 0;
+  let feedCount = 0;
+  let directCount = 0;
+  let latestWeight = null;
+
+  for (let i = 0; i < active.length; i += 1) {
+    const r = active[i];
+    if (!r) continue;
+    if (r.category === 'health' && Number.isFinite(Number(r.weightKg)) && Number(r.weightKg) > 0) {
+      if (!latestWeight || (Number(r.timestamp) || 0) > (Number(latestWeight.timestamp) || 0)) {
+        latestWeight = r;
+      }
+    }
+    if (r.category === 'feed' && toLocalDateKey(r.timestamp) === todayKey) {
+      feedCount += 1;
+      const ml = Number(r.amountMl) || 0;
+      if (r.milkType === 'direct' || ml <= 0) {
+        directCount += 1;
+      } else {
+        todayMl += ml;
+      }
+    }
+  }
+
+  const resolvedOverride = manualGoalMl !== undefined ? manualGoalMl : getDailyMilkGoalOverride();
+  let goalMl = null;
+  let goalSource = 'none';
+  if (Number.isFinite(Number(resolvedOverride)) && Number(resolvedOverride) >= 100 && Number(resolvedOverride) <= 2500) {
+    goalMl = Math.round(Number(resolvedOverride));
+    goalSource = 'manual';
+  } else if (latestWeight) {
+    goalMl = Math.min(1200, Math.max(200, Math.round((Number(latestWeight.weightKg) * 150) / 10) * 10));
+    goalSource = 'weight';
+  }
+
+  const pct = goalMl ? Math.round((todayMl / goalMl) * 100) : null;
+  const barPct = goalMl ? Math.min(100, Math.max(0, (todayMl / goalMl) * 100)) : 0;
+  const remainingMl = goalMl ? Math.max(0, goalMl - todayMl) : null;
+  const reached = Boolean(goalMl && todayMl >= goalMl);
+
+  return {
+    todayKey,
+    todayMl,
+    feedCount,
+    directCount,
+    goalMl,
+    goalSource,
+    weightKg: latestWeight ? Number(latestWeight.weightKg) : null,
+    pct,
+    barPct,
+    remainingMl,
+    reached
+  };
+}

@@ -41,9 +41,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7n 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7n');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7n');
+test('01. 版本號必須正確為 v1.5.7o 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7o');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7o');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2312,6 +2312,238 @@ test('v1.5.7n-1. 補充品／食藥：補充內容與備註雙欄獨立快捷掣
     host.remove();
     if (prevRaw === null) localStorage.removeItem(storageKey);
     else localStorage.setItem(storageKey, prevRaw);
+  }
+});
+
+test('v1.5.7o-1. 今日奶量進度：按體重 150 ml/kg 估算、自訂目標覆蓋、驗證與還原', () => {
+  const goalKey = 'bb_daily_milk_goal_v1';
+  const prevGoal = localStorage.getItem(goalKey);
+  const nowMs = new Date(2026, 11, 30, 15, 0, 0, 0).getTime();
+  const yestMs = new Date(2026, 11, 29, 15, 0, 0, 0).getTime();
+
+  try {
+    localStorage.removeItem(goalKey);
+    const feedRecs = [
+      { id: 'f1', category: 'feed', milkType: 'formula', amountMl: 120, timestamp: nowMs - 7200000, deletedAt: null },
+      { id: 'f2', category: 'feed', milkType: 'breast_bottle', amountMl: 150, timestamp: nowMs - 3600000, deletedAt: null },
+      { id: 'f3', category: 'feed', milkType: 'direct', amountMl: 0, timestamp: nowMs - 1800000, deletedAt: null },
+      { id: 'f_y', category: 'feed', milkType: 'formula', amountMl: 200, timestamp: yestMs, deletedAt: null }
+    ];
+
+    const noGoal = Utils.computeTodayMilkProgress(feedRecs, nowMs);
+    assertEqual(noGoal.todayMl, 270);
+    assertEqual(noGoal.feedCount, 3);
+    assertEqual(noGoal.directCount, 1);
+    assertEqual(noGoal.goalMl, null);
+    assertEqual(noGoal.goalSource, 'none');
+
+    const withWeight = Utils.computeTodayMilkProgress(
+      feedRecs.concat([{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }]),
+      nowMs
+    );
+    assertEqual(withWeight.goalMl, 720, '4.8 kg × 150 ml/kg 應為 720 ml');
+    assertEqual(withWeight.goalSource, 'weight');
+    assertEqual(withWeight.remainingMl, 450);
+    assertEqual(withWeight.reached, false);
+
+    assertEqual(Utils.saveDailyMilkGoalOverride('99'), false, '少於 100 ml 應被拒絕');
+    assertEqual(Utils.saveDailyMilkGoalOverride('3000'), false, '多於 2500 ml 應被拒絕');
+    assertEqual(Utils.saveDailyMilkGoalOverride('abc'), false, '非數字應被拒絕');
+
+    assertEqual(Utils.saveDailyMilkGoalOverride('260'), 260);
+    assertEqual(Utils.getDailyMilkGoalOverride(), 260);
+    const manualProg = Utils.computeTodayMilkProgress(
+      feedRecs.concat([{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }]),
+      nowMs
+    );
+    assertEqual(manualProg.goalSource, 'manual');
+    assertEqual(manualProg.goalMl, 260);
+    assertEqual(manualProg.reached, true);
+    assertEqual(manualProg.barPct, 100);
+
+    assertEqual(Utils.saveDailyMilkGoalOverride(''), null);
+    assertEqual(Utils.getDailyMilkGoalOverride(), null);
+  } finally {
+    if (prevGoal === null) localStorage.removeItem(goalKey);
+    else localStorage.setItem(goalKey, prevGoal);
+  }
+});
+
+test('v1.5.7o-2. 編輯彈窗刪除＋再記一筆（cloneFrom）清除舊相／重置時間，以及主頁備註預設摺疊', async () => {
+  const host = document.createElement('div');
+  host.hidden = true;
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalEdit = make('div', 'modal-edit');
+  const modalEditTitle = make('h2', 'modal-edit-title');
+  const editForm = make('form', 'edit-form');
+  const editId = make('input', 'edit-id');
+  const editCategory = make('select', 'edit-category');
+  ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    editCategory.appendChild(opt);
+  });
+  const editTimeField = make('div', 'edit-time-field');
+  const editTimeLabel = make('label', 'edit-time-label');
+  const editTime = make('input', 'edit-time');
+  editTime.type = 'time';
+  const editDateLabel = make('label', 'edit-date-label');
+  const editDateDisplay = make('span', 'edit-date-display');
+  const editDate = make('input', 'edit-date');
+  editDate.type = 'date';
+  const editDynamicFields = make('div', 'edit-dynamic-fields');
+  const editNoteLabel = make('label', 'edit-note-label');
+  const editNote = make('textarea', 'edit-note');
+  const editNoteTagsHost = make('div', 'edit-note-tags-host');
+  const editError = make('p', 'edit-error');
+  const btnCloseEdit = make('button', 'btn-close-edit');
+  const btnCancelEdit = make('button', 'btn-cancel-edit');
+  const btnDeleteEdit = make('button', 'btn-delete-edit');
+
+  const yestMs = Date.now() - 86400000;
+  const todayKey = Utils.toLocalDateKey(Date.now());
+  const oldFeed = {
+    id: 'bt_old_feed',
+    category: 'feed',
+    feedMode: 'bottle',
+    milkType: 'breast_bottle',
+    amountMl: 130,
+    note: '掃風好',
+    timestamp: yestMs,
+    startTime: yestMs - 15 * 60000,
+    endTime: yestMs,
+    durationSec: 900,
+    createdAt: yestMs,
+    updatedAt: yestMs,
+    deletedAt: null
+  };
+  const oldDiaper = {
+    id: 'bt_old_dp',
+    category: 'diaper',
+    diaperType: 'dirty',
+    poopColor: 'yellow',
+    photoId: 'dp_old_photo',
+    note: '份量多',
+    timestamp: yestMs,
+    createdAt: yestMs,
+    updatedAt: yestMs,
+    deletedAt: null
+  };
+
+  let deletedId = '';
+  let savedRec = null;
+  let confirmCalls = 0;
+
+  document.body.appendChild(host);
+
+  try {
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit,
+        modalEditTitle,
+        editForm,
+        editId,
+        editCategory,
+        editTimeField,
+        editTimeLabel,
+        editTime,
+        editDateLabel,
+        editDateDisplay,
+        editDate,
+        editDynamicFields,
+        editNoteLabel,
+        editNote,
+        editNoteTagsHost,
+        editError,
+        btnCloseEdit,
+        btnCancelEdit,
+        btnDeleteEdit
+      },
+      modals: {
+        push: () => {},
+        close: async () => {},
+        openConfirm: async () => { confirmCalls += 1; return true; }
+      },
+      getPhoto: () => null,
+      getState: () => ({ records: [oldFeed, oldDiaper], customTypes: [] }),
+      actions: {
+        toast: () => {},
+        saveRecord: async (payload) => { savedRec = payload; },
+        deleteRecordWithUndo: async (id) => { deletedId = id; },
+        switchTab: () => {}
+      }
+    });
+    editModal.bindEditEvents();
+
+    // 1. Edit mode shows delete button and triggers deleteRecordWithUndo after confirm
+    editModal.openEditModal({ record: oldFeed });
+    assertEqual(btnDeleteEdit.hidden, false, '編輯模式應顯示「刪除記錄」掣');
+    btnDeleteEdit.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assertEqual(confirmCalls, 1);
+    assertEqual(deletedId, 'bt_old_feed');
+
+    // 2. Clone mode hides delete button, sets title, prefills content with today's date, creates new id
+    editModal.openEditModal({ cloneFrom: oldFeed });
+    assertEqual(btnDeleteEdit.hidden, true, '再記模式唔應顯示「刪除記錄」掣');
+    assertEqual(modalEditTitle.textContent, '🔁 再記一筆');
+    assertEqual(editDate.value, todayKey, '再記一筆應自動用今日日期');
+    assertEqual(document.getElementById('edit-feed-ml').value, '130');
+    assertEqual(editNote.value, '掃風好');
+
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    assert(Boolean(savedRec) && savedRec.id !== 'bt_old_feed', '再記一筆必須建立新記錄 ID');
+    assertEqual(savedRec.amountMl, 130);
+    assertEqual(savedRec.milkType, 'breast_bottle');
+    assertEqual(savedRec.note, '掃風好');
+
+    // 3. Cloning diaper strips old photoId
+    savedRec = null;
+    editModal.openEditModal({ cloneFrom: oldDiaper });
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    assert(Boolean(savedRec) && !savedRec.photoId, '再記換片唔應複製舊 photoId');
+    assertEqual(savedRec.diaperType, 'dirty');
+    assertEqual(savedRec.note, '份量多');
+  } finally {
+    host.remove();
+  }
+
+  // 4. Quick Log feed note defaults to collapsed ＋備註 and expands on click
+  const recHost = document.createElement('div');
+  document.body.appendChild(recHost);
+  try {
+    modRecord.init({
+      utils: Utils,
+      getState: () => ({ records: [], timers: Utils.createDefaultTimers(), customTypes: [] }),
+      toast: () => {},
+      switchTab: () => {},
+      saveRecord: async () => ({}),
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test',
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'feed' });
+    assertEqual(Boolean(recHost.querySelector('#input-feed-note')), false, '食奶備註欄預設應摺疊');
+    const toggleBtn = recHost.querySelector('.note-toggle-btn');
+    assert(Boolean(toggleBtn) && toggleBtn.textContent.includes('＋備註'), '預設應顯示「＋備註」細掣');
+    toggleBtn.click();
+    assert(Boolean(recHost.querySelector('#input-feed-note')), '撳「＋備註」後應即時展開輸入框');
+  } finally {
+    modRecord.unmount();
+    recHost.remove();
   }
 });
 

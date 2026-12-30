@@ -46,6 +46,7 @@ const local = {
   sleepNoteText: '',
   diaperNoteText: '',
   healthInputs: { temp: '', weight: '', height: '', head: '', note: '' },
+  noteExpanded: { feed: false, sleep: false, diaper: false, health: false, more: false },
   moreDrafts: {},
   isCheckingSave: false,
   isCompressingPhoto: false,
@@ -264,6 +265,7 @@ function renderFeedPanel(dashInput) {
             }
             local.feedAmountText = '';
             local.feedNoteText = '';
+            local.noteExpanded.feed = false;
             ctx.toast('⚠️ 另一位家人剛才已完成呢餐（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
             return;
           }
@@ -324,6 +326,7 @@ function renderFeedPanel(dashInput) {
 
         local.feedAmountText = '';
         local.feedNoteText = '';
+        local.noteExpanded.feed = false;
       } finally {
         local.isCheckingSave = false;
         local.submitGuard.releaseInFlight();
@@ -488,22 +491,56 @@ function renderFeedPanel(dashInput) {
             onClick: () => { local.milkType = k; render(); }
           })))
         : null,
-      el('div', { class: 'note-row' }, [
-        el('label', { for: 'input-feed-note', class: 'sr-only', text: '食奶備註（最多 120 字）' }),
-        noteInput,
-        noteCounter
-      ]),
-      ctx.utils.createQuickNoteTagsWidget({
-        category: 'feed',
-        compact: true,
-        getValue: () => local.feedNoteText,
-        setValue: (v) => {
-          local.feedNoteText = v;
-          noteInput.value = v;
-          noteCounter.textContent = v.length + '/120';
-        },
-        toast: ctx.toast
-      })
+      (() => {
+        const hasFeedNote = Boolean(String(local.feedNoteText || '').trim());
+        const feedNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.feed) || hasFeedNote);
+        if (!feedNoteOpen) {
+          return el('button', {
+            type: 'button',
+            class: 'note-toggle-btn',
+            'aria-expanded': 'false',
+            text: '📝 ＋備註',
+            onClick: () => {
+              local.noteExpanded.feed = true;
+              render();
+              const inp = document.getElementById('input-feed-note');
+              if (inp) inp.focus();
+            }
+          });
+        }
+        return el('div', { class: 'sub-block-stack' }, [
+          el('div', { class: 'note-collapse-head' }, [
+            el('span', { class: 'field-hint', text: '食奶備註（選填）' }),
+            !hasFeedNote
+              ? el('button', {
+                  type: 'button',
+                  class: 'note-collapse-btn',
+                  text: '收起',
+                  onClick: () => {
+                    local.noteExpanded.feed = false;
+                    render();
+                  }
+                })
+              : null
+          ]),
+          el('div', { class: 'note-row' }, [
+            el('label', { for: 'input-feed-note', class: 'sr-only', text: '食奶備註（最多 120 字）' }),
+            noteInput,
+            noteCounter
+          ]),
+          ctx.utils.createQuickNoteTagsWidget({
+            category: 'feed',
+            compact: true,
+            getValue: () => local.feedNoteText,
+            setValue: (v) => {
+              local.feedNoteText = v;
+              noteInput.value = v;
+              noteCounter.textContent = v.length + '/120';
+            },
+            toast: ctx.toast
+          })
+        ]);
+      })()
     ]),
 
     el('div', { class: 'submit-area' }, [
@@ -556,6 +593,7 @@ function renderSleepPanel() {
             await ctx.updateTimers({ ...latestState.timers, sleep: ctx.utils.resetTimer(now) });
           }
           local.sleepNoteText = '';
+          local.noteExpanded.sleep = false;
           ctx.toast('⚠️ 另一位家人剛才已按起身（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
           return;
         }
@@ -581,6 +619,7 @@ function renderSleepPanel() {
           await ctx.updateTimers({ ...ctx.getState().timers, sleep: ctx.utils.resetTimer(Date.now()) });
         }
         local.sleepNoteText = '';
+        local.noteExpanded.sleep = false;
       } finally {
         local.isCheckingSave = false;
         local.submitGuard.releaseInFlight();
@@ -647,17 +686,50 @@ function renderSleepPanel() {
     ]),
 
     el('div', { class: 'card-block' }, [
-      el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
-      ctx.utils.createQuickNoteTagsWidget({
-        category: 'sleep',
-        getValue: () => local.sleepNoteText,
-        setValue: (v) => {
-          local.sleepNoteText = v;
-          noteInput.value = v;
-        },
-        toast: ctx.toast
-      }),
-      noteInput,
+      (() => {
+        const hasSleepNote = Boolean(String(local.sleepNoteText || '').trim());
+        const sleepNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.sleep) || hasSleepNote);
+        if (!sleepNoteOpen) {
+          return el('button', {
+            type: 'button',
+            class: 'note-toggle-btn',
+            'aria-expanded': 'false',
+            text: '📝 ＋備註（選填，撳起身時一併寫入）',
+            onClick: () => {
+              local.noteExpanded.sleep = true;
+              render();
+              const inp = document.getElementById('input-sleep-note');
+              if (inp) inp.focus();
+            }
+          });
+        }
+        return el('div', { class: 'sub-block-stack' }, [
+          el('div', { class: 'note-collapse-head' }, [
+            el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
+            !hasSleepNote
+              ? el('button', {
+                  type: 'button',
+                  class: 'note-collapse-btn',
+                  text: '收起',
+                  onClick: () => {
+                    local.noteExpanded.sleep = false;
+                    render();
+                  }
+                })
+              : null
+          ]),
+          ctx.utils.createQuickNoteTagsWidget({
+            category: 'sleep',
+            getValue: () => local.sleepNoteText,
+            setValue: (v) => {
+              local.sleepNoteText = v;
+              noteInput.value = v;
+            },
+            toast: ctx.toast
+          }),
+          noteInput
+        ]);
+      })(),
       el('button', {
         type: 'button',
         class: 'btn-secondary btn-full',
