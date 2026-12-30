@@ -21,6 +21,7 @@ import {
   createToastManager
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
+import modCharts from '../modules/mod-charts.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
 
@@ -42,9 +43,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7p 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7p');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7p');
+test('01. 版本號必須正確為 v1.5.7q 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7q');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7q');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2316,7 +2317,7 @@ test('v1.5.7n-1. 補充品／食藥：補充內容與備註雙欄獨立快捷掣
   }
 });
 
-test('v1.5.7o-1. 今日奶量進度：按體重 150 ml/kg 估算、自訂目標覆蓋、驗證與還原', () => {
+test('v1.5.7o-1. 今日奶量進度：按體重 120 ml/kg 估算、自訂目標覆蓋、驗證與還原', () => {
   const goalKey = 'bb_daily_milk_goal_v1';
   const prevGoal = localStorage.getItem(goalKey);
   const nowMs = new Date(2026, 11, 30, 15, 0, 0, 0).getTime();
@@ -2342,9 +2343,9 @@ test('v1.5.7o-1. 今日奶量進度：按體重 150 ml/kg 估算、自訂目標�
       feedRecs.concat([{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }]),
       nowMs
     );
-    assertEqual(withWeight.goalMl, 720, '4.8 kg × 150 ml/kg 應為 720 ml');
+    assertEqual(withWeight.goalMl, 580, '4.8 kg × 120 ml/kg 四捨五入至 10 ml 應為 580 ml');
     assertEqual(withWeight.goalSource, 'weight');
-    assertEqual(withWeight.remainingMl, 450);
+    assertEqual(withWeight.remainingMl, 310);
     assertEqual(withWeight.reached, false);
 
     assertEqual(Utils.saveDailyMilkGoalOverride('99'), false, '少於 100 ml 應被拒絕');
@@ -2860,6 +2861,103 @@ test('v1.5.7p-2. Toast 動態按鈕與快記／補錄大便換片無附相「�
     assertEqual(Boolean(mToasts[mToasts.length - 1].action), false, '手動移除相片後儲存唔應再彈「📷 補相」Toast');
   } finally {
     host.remove();
+  }
+});
+
+test('v1.5.7q-1. 補相直開 picker、新覆診預約「睇覆診日程」Toast 及圖表移除設定目標並用 120 ml/kg', async () => {
+  // 1. Quick Log: 📷 補相 calls pickAndAttachDiaperPhoto synchronously; future doctor appt emits 睇覆診日程
+  const recHost = document.createElement('div');
+  document.body.appendChild(recHost);
+  const pickedIds = [];
+  const toasts = [];
+  const toastActions = [];
+  const switched = [];
+  const state = { records: [], timers: Utils.createDefaultTimers(), customTypes: [] };
+
+  try {
+    const mockCtxQ1 = {
+      utils: Utils,
+      getState: () => state,
+      toast: (msg, action) => toasts.push({ msg, action }),
+      switchTab: (tab) => switched.push(tab),
+      pickAndAttachDiaperPhoto: (rec) => pickedIds.push(rec.id),
+      saveRecord: async (rec, msg, opts = {}) => {
+        state.records.unshift(rec);
+        if (msg || opts.toastAction) toastActions.push({ msg, action: opts.toastAction || null });
+        return rec;
+      },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_q1',
+      openEditModal: () => { throw new Error('有 pickAndAttachDiaperPhoto 時應直接開 picker 而非先開編輯窗'); },
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    };
+    modRecord.init(mockCtxQ1);
+    modRecord.mount(recHost, { mode: 'diaper' });
+    await new Promise((r) => setTimeout(r, 40));
+
+    Array.from(recHost.querySelectorAll('.diaper-type-btn')).find((b) => b.textContent.includes('大便')).click();
+    recHost.querySelector('form.record-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 30));
+
+    const poopToast = toasts[toasts.length - 1];
+    assert(Boolean(poopToast && poopToast.action && poopToast.action.label === '📷 補相'), '快記大便應發出「📷 補相」Toast');
+    poopToast.action.onClick();
+    assertEqual(pickedIds.length, 1, '點擊「📷 補相」應直接呼叫 pickAndAttachDiaperPhoto');
+
+    // Quick Log: future doctor appointment emits 睇覆診日程 (re-init to reset submitGuard)
+    modRecord.init(mockCtxQ1);
+    modRecord.mount(recHost, { mode: 'more' });
+    const docBtn = Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('睇醫生'));
+    assert(Boolean(docBtn), '更多頁應有「睇醫生」項目');
+    docBtn.click();
+    const tomorrowKey = Utils.shiftDateKey(Utils.toLocalDateKey(Date.now()), 1);
+    const dateInp = recHost.querySelector('#more-doctor-date');
+    const timeInp = recHost.querySelector('#more-doctor-time');
+    assert(Boolean(dateInp && timeInp), '睇醫生表單應有日期及時間欄');
+    dateInp.value = tomorrowKey;
+    timeInp.value = '10:30';
+    recHost.querySelector('form.more-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    const docToast = toastActions[toastActions.length - 1];
+    assert(Boolean(docToast && docToast.action && docToast.action.label === '睇覆診日程'), '新未來覆診預約應發出「睇覆診日程」Toast');
+    docToast.action.onClick();
+    assertEqual(switched[switched.length - 1], 'doctor', '點擊「睇覆診日程」應切換至 doctor 分頁');
+  } finally {
+    modRecord.unmount();
+    recHost.remove();
+  }
+
+  // 2. Charts: no ⚙️ 設定目標 button, always displays 120 ml/kg reference
+  const chartHost = document.createElement('div');
+  document.body.appendChild(chartHost);
+  const nowMs = Date.now();
+  try {
+    modCharts.init({
+      utils: Utils,
+      getState: () => ({
+        records: [
+          { id: 'w1', category: 'health', weightKg: 5.0, timestamp: nowMs - 86400000, deletedAt: null },
+          { id: 'f1', category: 'feed', milkType: 'formula', amountMl: 300, timestamp: nowMs - 3600000, deletedAt: null }
+        ],
+        timers: Utils.createDefaultTimers()
+      }),
+      toast: () => {},
+      switchTab: () => {},
+      openDynamicModal: () => {},
+      closeDynamicModal: () => {}
+    });
+    modCharts.mount(chartHost);
+    assertEqual(chartHost.textContent.includes('設定目標'), false, '圖表不應再顯示「設定目標」按鈕');
+    assert(chartHost.textContent.includes('120 ml/kg'), '圖表應顯示 120 ml/kg 參考文案');
+    assert(chartHost.textContent.includes('300 / 600 ml'), '5.0 kg × 120 ml/kg 應顯示 600 ml 參考量');
+  } finally {
+    modCharts.unmount();
+    chartHost.remove();
   }
 });
 

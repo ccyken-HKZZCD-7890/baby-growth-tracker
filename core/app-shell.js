@@ -81,6 +81,7 @@ function initAppShell() {
   let currentModule = null;
   let tabSwitchSeq = 0;
   let lastBlackoutTapMs = 0;
+  let pendingToastPhotoRecord = null;
 
   let lastSummaryKey = '';
   let lastSummaryCalcAt = 0;
@@ -312,6 +313,17 @@ function initAppShell() {
     const immediatePush = opts.immediate !== undefined ? Boolean(opts.immediate) : (clean.category === 'feed' || clean.category === 'sleep');
     scheduleSync({ immediate: immediatePush });
     return clean;
+  }
+
+  function pickAndAttachDiaperPhoto(targetRecord) {
+    if (!targetRecord || !targetRecord.id) return;
+    if (!ui.toastPhotoPicker || typeof ui.toastPhotoPicker.click !== 'function') {
+      modalHub?.openEditModal({ record: targetRecord, focusPhoto: true });
+      return;
+    }
+    pendingToastPhotoRecord = targetRecord;
+    ui.toastPhotoPicker.value = '';
+    ui.toastPhotoPicker.click();
   }
 
   async function deleteRecordWithUndo(recordId) {
@@ -616,6 +628,7 @@ function initAppShell() {
     openCloudModal: () => modalHub?.openSyncModal(),
     openWhiteNoiseBlackout,
     closeWhiteNoiseBlackout,
+    pickAndAttachDiaperPhoto,
     toast,
     announce
   };
@@ -790,6 +803,26 @@ function initAppShell() {
     });
 
     ui.toastUndo?.addEventListener('click', () => triggerUndo());
+    ui.toastPhotoPicker?.addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      const target = pendingToastPhotoRecord;
+      pendingToastPhotoRecord = null;
+      if (!f || !target || !target.id || !photo) return;
+      toast('⏳ 正在處理並補附換片相片…');
+      try {
+        const comp = await photo.compressImageFile(f);
+        const savedPh = await photo.saveLocalDiaperPhoto(comp, target.timestamp || Date.now());
+        const latest = state.records.find((r) => r.id === target.id && !r.deletedAt) || target;
+        await saveRecord({
+          ...latest,
+          photoId: savedPh.photoId,
+          updatedAt: Date.now()
+        }, '📷 已補附換片相片（有網即上 Drive）');
+      } catch (err) {
+        toast('⚠️ ' + (err && err.message ? err.message : '處理相片失敗'));
+      }
+    });
 
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
@@ -873,6 +906,7 @@ function initAppShell() {
       actions: {
         saveRecord,
         deleteRecordWithUndo,
+        pickAndAttachDiaperPhoto,
         updateCustomTypes,
         updateHandover,
         clearAllGrowth,

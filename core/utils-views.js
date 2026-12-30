@@ -2121,7 +2121,7 @@ export function computeTodayMilkProgress(records, nowMs = Date.now(), manualGoal
     goalMl = Math.round(Number(resolvedOverride));
     goalSource = 'manual';
   } else if (latestWeight) {
-    goalMl = Math.min(1200, Math.max(200, Math.round((Number(latestWeight.weightKg) * 150) / 10) * 10));
+    goalMl = Math.min(1200, Math.max(200, Math.round((Number(latestWeight.weightKg) * 120) / 10) * 10));
     goalSource = 'weight';
   }
 
