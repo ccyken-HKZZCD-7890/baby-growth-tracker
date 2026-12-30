@@ -42,17 +42,40 @@ const local = {
   pendingPhotoThumbUrl: '',
   activeMoreId: '',
   feedAmountText: '',
+  feedAmountDirty: false,
   feedNoteText: '',
   sleepNoteText: '',
   diaperNoteText: '',
   healthInputs: { temp: '', weight: '', height: '', head: '', note: '' },
-  noteExpanded: { feed: false, sleep: false, diaper: false, health: false, more: false },
+  noteExpanded: { feed: false },
   moreDrafts: {},
   isCheckingSave: false,
   isCompressingPhoto: false,
   isSavingDiaper: false,
   submitGuard: null
 };
+
+function getDefaultFeedAmountText() {
+  return ctx && ctx.utils && typeof ctx.utils.getDefaultMilkMl === 'function'
+    ? String(ctx.utils.getDefaultMilkMl())
+    : '60';
+}
+
+function resetFeedAmountToDefault() {
+  local.feedAmountText = getDefaultFeedAmountText();
+  local.feedAmountDirty = false;
+}
+
+function handleDefaultMilkChanged(e) {
+  if (!rootEl || !ctx) return;
+  const nextMl = e && e.detail && Number.isFinite(e.detail.ml)
+    ? e.detail.ml
+    : ctx.utils.getDefaultMilkMl();
+  if (!local.feedAmountDirty) {
+    local.feedAmountText = String(nextMl);
+  }
+  if (local.mode === 'feed') render();
+}
 
 function clear(node) {
   ctx.utils.clearEl(node);
@@ -176,6 +199,7 @@ function renderFeedPanel(dashInput) {
     value: local.feedAmountText,
     onInput: (e) => {
       local.feedAmountText = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+      local.feedAmountDirty = true;
       e.target.value = local.feedAmountText;
       errEl.hidden = true;
       syncQuickMlPressed();
@@ -191,6 +215,7 @@ function renderFeedPanel(dashInput) {
     getValue: () => local.feedAmountText,
     setValue: (v) => {
       local.feedAmountText = v;
+      local.feedAmountDirty = true;
       mlInput.value = v;
       errEl.hidden = true;
     },
@@ -263,7 +288,7 @@ function renderFeedPanel(dashInput) {
             if (latestState.timers.feed.status !== 'idle') {
               await ctx.updateTimers({ ...latestState.timers, feed: ctx.utils.resetTimer(now) });
             }
-            local.feedAmountText = '';
+            resetFeedAmountToDefault();
             local.feedNoteText = '';
             local.noteExpanded.feed = false;
             ctx.toast('⚠️ 另一位家人剛才已完成呢餐（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
@@ -324,7 +349,7 @@ function renderFeedPanel(dashInput) {
           await ctx.updateTimers({ ...ctx.getState().timers, feed: ctx.utils.resetTimer(Date.now()) });
         }
 
-        local.feedAmountText = '';
+        resetFeedAmountToDefault();
         local.feedNoteText = '';
         local.noteExpanded.feed = false;
       } finally {
@@ -418,7 +443,22 @@ function renderFeedPanel(dashInput) {
         ? el('div', { class: 'sub-block-stack' }, [
             el('div', { class: 'amount-header' }, [
               el('label', { for: 'input-ml', class: 'field-label', text: '食咗幾多奶 (ml)' }),
-              el('span', { class: 'field-hint', text: '1–500 ml' })
+              el('button', {
+                id: 'btn-feed-set-default',
+                type: 'button',
+                class: 'btn-mini',
+                text: '★ 設為預設（現 ' + ctx.utils.getDefaultMilkMl() + '）',
+                onClick: () => {
+                  const saved = ctx.utils.saveDefaultMilkMl(local.feedAmountText);
+                  if (!saved) {
+                    ctx.toast('請先輸入有效奶量（1–500 ml）');
+                    return;
+                  }
+                  local.feedAmountText = String(saved);
+                  local.feedAmountDirty = false;
+                  ctx.toast('★ 已將預設食奶量設為 ' + saved + ' ml（快記及補錄共用）');
+                }
+              })
             ]),
             el('div', { class: 'stepper-row' }, [
               el('button', {
@@ -430,6 +470,7 @@ function renderFeedPanel(dashInput) {
                   const cur = Number.parseInt(local.feedAmountText || '0', 10) || 0;
                   const next = ctx.utils.clampMl(cur - 10);
                   local.feedAmountText = next > 0 ? String(next) : '';
+                  local.feedAmountDirty = true;
                   mlInput.value = local.feedAmountText;
                   syncQuickMlPressed();
                 }
@@ -447,6 +488,7 @@ function renderFeedPanel(dashInput) {
                   const cur = Number.parseInt(local.feedAmountText || '0', 10) || 0;
                   const next = ctx.utils.clampMl(cur + 10);
                   local.feedAmountText = String(next);
+                  local.feedAmountDirty = true;
                   mlInput.value = local.feedAmountText;
                   syncQuickMlPressed();
                 }
@@ -544,7 +586,14 @@ function renderFeedPanel(dashInput) {
     ]),
 
     el('div', { class: 'submit-area' }, [
-      saveBtn
+      saveBtn,
+      el('button', {
+        type: 'button',
+        class: 'btn-backfill-link',
+        'data-backfill': 'feed',
+        text: '忘記即記？補錄之前食奶時間 ›',
+        onClick: () => ctx.openEditModal({ defaultCategory: 'feed' })
+      })
     ])
   ]);
 }
@@ -593,7 +642,6 @@ function renderSleepPanel() {
             await ctx.updateTimers({ ...latestState.timers, sleep: ctx.utils.resetTimer(now) });
           }
           local.sleepNoteText = '';
-          local.noteExpanded.sleep = false;
           ctx.toast('⚠️ 另一位家人剛才已按起身（' + ctx.utils.formatRecordShortSummary(dupSession) + '），已自動阻止重複記錄！');
           return;
         }
@@ -619,7 +667,6 @@ function renderSleepPanel() {
           await ctx.updateTimers({ ...ctx.getState().timers, sleep: ctx.utils.resetTimer(Date.now()) });
         }
         local.sleepNoteText = '';
-        local.noteExpanded.sleep = false;
       } finally {
         local.isCheckingSave = false;
         local.submitGuard.releaseInFlight();
@@ -686,57 +733,25 @@ function renderSleepPanel() {
     ]),
 
     el('div', { class: 'card-block' }, [
-      (() => {
-        const hasSleepNote = Boolean(String(local.sleepNoteText || '').trim());
-        const sleepNoteOpen = Boolean((local.noteExpanded && local.noteExpanded.sleep) || hasSleepNote);
-        if (!sleepNoteOpen) {
-          return el('button', {
-            type: 'button',
-            class: 'note-toggle-btn',
-            'aria-expanded': 'false',
-            text: '📝 ＋備註（選填，撳起身時一併寫入）',
-            onClick: () => {
-              local.noteExpanded.sleep = true;
-              render();
-              const inp = document.getElementById('input-sleep-note');
-              if (inp) inp.focus();
-            }
-          });
-        }
-        return el('div', { class: 'sub-block-stack' }, [
-          el('div', { class: 'note-collapse-head' }, [
-            el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
-            !hasSleepNote
-              ? el('button', {
-                  type: 'button',
-                  class: 'note-collapse-btn',
-                  text: '收起',
-                  onClick: () => {
-                    local.noteExpanded.sleep = false;
-                    render();
-                  }
-                })
-              : null
-          ]),
-          ctx.utils.createQuickNoteTagsWidget({
-            category: 'sleep',
-            getValue: () => local.sleepNoteText,
-            setValue: (v) => {
-              local.sleepNoteText = v;
-              noteInput.value = v;
-            },
-            toast: ctx.toast
-          }),
-          noteInput
-        ]);
-      })(),
-      el('button', {
-        type: 'button',
-        class: 'btn-secondary btn-full',
-        text: '+ 忘記開計時？手動補錄剛才瞓覺時間',
-        onClick: () => ctx.openEditModal({ defaultCategory: 'sleep' })
-      })
-    ])
+      el('label', { for: 'input-sleep-note', class: 'field-label', text: '瞓覺備註（選填，撳起身時一併寫入）' }),
+      ctx.utils.createQuickNoteTagsWidget({
+        category: 'sleep',
+        getValue: () => local.sleepNoteText,
+        setValue: (v) => {
+          local.sleepNoteText = v;
+          noteInput.value = v;
+        },
+        toast: ctx.toast
+      }),
+      noteInput
+    ]),
+    el('button', {
+      type: 'button',
+      class: 'btn-backfill-link',
+      'data-backfill': 'sleep',
+      text: '忘記開計時？補錄之前瞓覺時間 ›',
+      onClick: () => ctx.openEditModal({ defaultCategory: 'sleep' })
+    })
   ]);
 }
 
@@ -972,20 +987,31 @@ export default {
   init(sharedCtx) {
     ctx = sharedCtx;
     local.submitGuard = ctx.utils.createSubmitGuard();
+    resetFeedAmountToDefault();
   },
   mount(container, opts = {}) {
     rootEl = container;
+    if (!local.feedAmountDirty) {
+      resetFeedAmountToDefault();
+    }
     if (opts && opts.mode && ['feed', 'sleep', 'diaper', 'health', 'more'].includes(opts.mode)) {
       local.mode = opts.mode;
     }
     document.removeEventListener('visibilitychange', handleVisibilityChange);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (ctx && ctx.utils && ctx.utils.DEFAULT_MILK_EVENT) {
+      window.removeEventListener(ctx.utils.DEFAULT_MILK_EVENT, handleDefaultMilkChanged);
+      window.addEventListener(ctx.utils.DEFAULT_MILK_EVENT, handleDefaultMilkChanged);
+    }
     render();
     maybeShowApptReminder();
     setTimeout(() => { loadSecondaryPanels().catch(() => {}); }, 600);
   },
   unmount() {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    if (ctx && ctx.utils && ctx.utils.DEFAULT_MILK_EVENT) {
+      window.removeEventListener(ctx.utils.DEFAULT_MILK_EVENT, handleDefaultMilkChanged);
+    }
     rootEl = null;
   },
   onDataChange(source) {

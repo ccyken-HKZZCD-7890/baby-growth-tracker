@@ -3,8 +3,22 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7o`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7p`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7p（2026-12-30）— 快記只收食奶備註、一行細字補錄連結、預設奶量雙向相連及大便換片「📷 補相」Toast
+- **快記備註預設收起僅保留「食奶」（`modules/mod-record.js`、`modules/mod-record-panels.js`）**：
+  - 「食奶」頁保留 `📝 ＋備註` 預設摺疊；「瞓覺」、「換片」、「體溫生長」及「更多」項目（`note_entry` 除外）全部回復常駐展開備註與快捷標籤掣。
+- **統一一行細字補錄連結（`modules/mod-record.js`、`modules/mod-record-panels.js`、`base.css`）**：
+  - 「瞓覺」與「換片」移除原本全闊灰色補錄掣，改為低調置中單行細字連結（`.btn-backfill-link`）；「食奶」快記底部同步補齊 `忘記即記？補錄之前食奶時間 ›`。
+- **快記與補錄共用預設奶量並雙向連動（`core/utils-views.js`、`modules/mod-record.js`、`core/shell-modal-edit.js`）**：
+  - 新增 `DEFAULT_MILK_EVENT`（`bb:default-milk-changed`），`saveDefaultMilkMl()` 更新時即時廣播；快記食奶掛載及儲存／重複攔截後自動預填共用預設 `ml`（唔再清空），並於食奶量標題右側提供 `★ 設為預設` 按鈕，與補錄窗雙向同步。
+- **大便換片無附相 Toast 新增「📷 補相」捷徑（`core/shell-ui.js`、`core/app-shell.js`、`core/shell-modal-edit.js`、`modules/mod-record-panels.js`、`base.css`）**：
+  - `createToastManager` 升級支援動態按鈕文字及 `{ label, onClick }` 物件形式，保留刪除「復原」預設行為並於觸發按鈕時清除舊計時器。
+  - 快記及補錄／編輯儲存「大便」或「尿＋大便」且無附相時（手動按「移除相片」後儲存除外），Toast 附帶 **`📷 補相`** 掣，一撳即開返該筆記錄並捲動高亮相片區（`focusPhoto: true`，**無需重新部署 `server/Code.gs`**）。
+- **版本、快取與測試對齊 `v1.5.7p`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7p`，新增 `v1.5.7p-1`、`v1.5.7p-2` 測試（共 79 組）。
 
 ---
 

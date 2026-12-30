@@ -308,7 +308,7 @@ function initAppShell() {
     }
 
     notifyActiveModule('record_saved');
-    if (toastMsg) toast(toastMsg);
+    if (toastMsg) toast(toastMsg, opts.toastAction || null);
     const immediatePush = opts.immediate !== undefined ? Boolean(opts.immediate) : (clean.category === 'feed' || clean.category === 'sleep');
     scheduleSync({ immediate: immediatePush });
     return clean;

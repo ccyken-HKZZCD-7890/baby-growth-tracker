@@ -51,7 +51,8 @@ export function createEditRecordModal({
     feedEndTimeVal: '',
     feedDurVal: '',
     feedEndTouched: false,
-    isSyncingTime: false
+    isSyncingTime: false,
+    focusPhoto: false
   };
 
   function combineDateTimeMs(dateKey, timeHM) {
@@ -665,7 +666,7 @@ export function createEditRecordModal({
               return;
             }
             defaultBtn.textContent = '★ 已設預設（' + saved + ' ml）';
-            actions.toast('★ 已將預設補錄奶量設為 ' + saved + ' ml');
+            actions.toast('★ 已將預設食奶量設為 ' + saved + ' ml（快記及補錄共用）');
           }
         });
 
@@ -830,6 +831,7 @@ export function createEditRecordModal({
         class: 'sr-only',
         onChange: async (e) => {
           const f = e.target.files && e.target.files[0];
+          editState.focusPhoto = false;
           if (f) await diaperPhotoActions.attachFile(f, () => renderEditDynamicFields('diaper', record));
         }
       });
@@ -839,7 +841,13 @@ export function createEditRecordModal({
         : (hasPhoto ? '已連結 Google Drive 相片（預設隱藏縮圖，按「👁 睇相」開啟）' : '未附相片（可選）');
 
       const actionBar = el('div', { class: 'photo-action-bar' }, [
-        el('label', { for: 'edit-diaper-photo-input', class: 'btn-secondary photo-pick-label', text: hasPhoto ? '📷 更換相片' : '📷 影相／揀相' }),
+        el('label', {
+          id: 'edit-diaper-photo-pick',
+          for: 'edit-diaper-photo-input',
+          tabindex: '0',
+          class: 'btn-secondary photo-pick-label',
+          text: hasPhoto ? '📷 更換相片' : '📷 影相／揀相'
+        }),
         hasPhoto ? el('button', {
           type: 'button',
           class: 'btn-mini btn-view-photo',
@@ -850,11 +858,17 @@ export function createEditRecordModal({
           type: 'button',
           class: 'btn-mini',
           text: '移除相片',
-          onClick: () => diaperPhotoActions.remove(() => renderEditDynamicFields('diaper', record))
+          onClick: () => {
+            editState.focusPhoto = false;
+            diaperPhotoActions.remove(() => renderEditDynamicFields('diaper', record));
+          }
         }) : null
       ]);
 
-      box.appendChild(el('div', { class: 'photo-attach-box' }, [
+      box.appendChild(el('div', {
+        id: 'edit-diaper-photo-box',
+        class: 'photo-attach-box' + (editState.focusPhoto ? ' is-photo-focus' : '')
+      }, [
         fileInput,
         actionBar,
         el('span', { class: 'helper-text', text: statusText })
@@ -1049,7 +1063,7 @@ export function createEditRecordModal({
     }
   }
 
-  function openEditModal({ record = null, cloneFrom = null, defaultCategory = 'feed', defaultSubType = '', defaultDateKey = '' } = {}) {
+  function openEditModal({ record = null, cloneFrom = null, defaultCategory = 'feed', defaultSubType = '', defaultDateKey = '', focusPhoto = false } = {}) {
     if (!ui.modalEdit) return;
     const isEdit = Boolean(record && record.id);
     const src = isEdit ? record : (cloneFrom && typeof cloneFrom === 'object' ? cloneFrom : null);
@@ -1080,6 +1094,7 @@ export function createEditRecordModal({
     }
 
     editState.id = isEdit ? record.id : '';
+    editState.focusPhoto = Boolean(focusPhoto && cat === 'diaper');
     diaperPhotoActions.reset(isEdit && record.photoId ? record.photoId : null);
     editState.feedMode = templateRec ? (templateRec.feedMode || (templateRec.milkType === 'direct' ? 'breast' : 'bottle')) : 'bottle';
     editState.feedAmountMl = (templateRec && templateRec.amountMl > 0)
@@ -1117,8 +1132,15 @@ export function createEditRecordModal({
     if (ui.btnDeleteEdit) ui.btnDeleteEdit.hidden = !isEdit;
 
     renderEditDynamicFields(cat, templateRec);
-    const focusTarget = cat === 'feed' ? (document.getElementById('edit-feed-start-time') || ui.editDate) : ui.editTime;
+    const photoPickEl = editState.focusPhoto ? document.getElementById('edit-diaper-photo-pick') : null;
+    const focusTarget = photoPickEl || (cat === 'feed' ? (document.getElementById('edit-feed-start-time') || ui.editDate) : ui.editTime);
     modals.push(ui.modalEdit, { focusEl: focusTarget });
+    if (editState.focusPhoto) {
+      const photoBox = document.getElementById('edit-diaper-photo-box');
+      if (photoBox && typeof photoBox.scrollIntoView === 'function') {
+        photoBox.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
   }
 
   async function handleEditSubmit(e) {
@@ -1261,8 +1283,27 @@ export function createEditRecordModal({
         }
       }
 
-      await actions.saveRecord(payload, existingRec ? '✅ 已儲存修改' : '✅ 已補錄記錄');
+      const photoWasRemoved = Boolean(editState.photoRemoved);
+      const saveRes = await actions.saveRecord(payload, '');
+      if (saveRes === null) return;
+      const savedRec = saveRes || payload;
       await modals.close(ui.modalEdit);
+      const baseMsg = existingRec ? '✅ 已儲存修改' : '✅ 已補錄記錄';
+      const isPoopWithoutPhoto = savedRec.category === 'diaper' &&
+        (savedRec.diaperType === 'dirty' || savedRec.diaperType === 'both') &&
+        !savedRec.photoId &&
+        !photoWasRemoved;
+      if (isPoopWithoutPhoto) {
+        actions.toast(baseMsg, {
+          label: '📷 補相',
+          onClick: () => {
+            const latest = getState().records.find((r) => r.id === savedRec.id && !r.deletedAt) || savedRec;
+            openEditModal({ record: latest, focusPhoto: true });
+          }
+        });
+      } else {
+        actions.toast(baseMsg);
+      }
     }, {
       silentError: true,
       onError: (_, msg) => showErr(msg)
@@ -1275,6 +1316,7 @@ export function createEditRecordModal({
 
     ui.editCategory?.addEventListener('change', (e) => {
       const nextCat = e.target.value;
+      editState.focusPhoto = false;
       editState.timeAnchor = 'end';
       editState.feedAmountMl = String(Utils.getDefaultMilkMl());
       editState.feedStartDateKey = ui.editDate?.value || '';
