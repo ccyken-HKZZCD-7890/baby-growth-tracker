@@ -33,6 +33,7 @@ export function createEditRecordModal({
     pendingNewPhotoDataUrl: '',
     photoRemoved: false,
     feedMode: 'bottle',
+    feedAmountMl: '',
     breastSide: 'left',
     milkType: 'formula',
     diaperType: 'wet',
@@ -609,14 +610,24 @@ export function createEditRecordModal({
           class: 'feed-mode-btn',
           'aria-pressed': String(editState.feedMode === 'bottle'),
           text: '🍼 飲奶量 (ml)',
-          onClick: () => { editState.feedMode = 'bottle'; renderEditDynamicFields('feed', record); }
+          onClick: () => {
+            if (editState.feedMode === 'bottle') return;
+            editState.feedMode = 'bottle';
+            renderEditDynamicFields('feed', record);
+          }
         }),
         el('button', {
           type: 'button',
           class: 'feed-mode-btn',
           'aria-pressed': String(editState.feedMode === 'breast'),
           text: '🤱 親餵',
-          onClick: () => { editState.feedMode = 'breast'; renderEditDynamicFields('feed', record); }
+          onClick: () => {
+            if (editState.feedMode === 'breast') return;
+            const curMlEl = document.getElementById('edit-feed-ml');
+            if (curMlEl) editState.feedAmountMl = curMlEl.value;
+            editState.feedMode = 'breast';
+            renderEditDynamicFields('feed', record);
+          }
         })
       ]));
 
@@ -626,16 +637,22 @@ export function createEditRecordModal({
           id: 'edit-feed-ml',
           type: 'text',
           inputmode: 'numeric',
-          value: record && record.amountMl > 0 ? String(record.amountMl) : String(defaultMl)
+          value: editState.feedAmountMl
         });
         const quickMlWidget = Utils.createQuickMlPresetsWidget({
           getValue: () => mlInput.value,
-          setValue: (v) => { mlInput.value = v; },
+          setValue: (v) => {
+            mlInput.value = v;
+            editState.feedAmountMl = v;
+          },
           toast: actions.toast
         });
-        mlInput.addEventListener('input', () => {
+        const syncMlDraft = () => {
+          editState.feedAmountMl = mlInput.value;
           if (typeof quickMlWidget.syncPressed === 'function') quickMlWidget.syncPressed();
-        });
+        };
+        mlInput.addEventListener('input', syncMlDraft);
+        mlInput.addEventListener('change', syncMlDraft);
 
         const defaultBtn = el('button', {
           type: 'button',
@@ -682,17 +699,26 @@ export function createEditRecordModal({
         milkChipBtns.forEach(([, cb]) => milkChipsWrap.appendChild(cb));
         box.appendChild(milkChipsWrap);
       } else {
-        box.appendChild(el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '親餵邊' }, [
+        const breastSideWrap = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '親餵邊' });
+        const breastSideBtns = [
           ['left', '左邊'],
           ['right', '右邊'],
           ['both', '兩邊']
-        ].map(([k, lbl]) => el('button', {
-          type: 'button',
-          class: 'breast-side-btn',
-          'aria-pressed': String(editState.breastSide === k),
-          text: lbl,
-          onClick: () => { editState.breastSide = k; renderEditDynamicFields('feed', record); }
-        }))));
+        ].map(([k, lbl]) => {
+          const btn = el('button', {
+            type: 'button',
+            class: 'breast-side-btn',
+            'aria-pressed': String(editState.breastSide === k),
+            text: lbl,
+            onClick: () => {
+              editState.breastSide = k;
+              breastSideBtns.forEach(([ck, cb]) => cb.setAttribute('aria-pressed', String(ck === k)));
+            }
+          });
+          return [k, btn];
+        });
+        breastSideBtns.forEach(([, cb]) => breastSideWrap.appendChild(cb));
+        box.appendChild(breastSideWrap);
       }
       updateTimePreview('feed');
       return;
@@ -1008,6 +1034,9 @@ export function createEditRecordModal({
     editState.id = isEdit ? record.id : '';
     diaperPhotoActions.reset(isEdit && record.photoId ? record.photoId : null);
     editState.feedMode = isEdit ? (record.feedMode || (record.milkType === 'direct' ? 'breast' : 'bottle')) : 'bottle';
+    editState.feedAmountMl = (isEdit && record.amountMl > 0)
+      ? String(record.amountMl)
+      : String(Utils.getDefaultMilkMl());
     editState.breastSide = isEdit && record.breastSide ? record.breastSide : 'left';
     editState.milkType = isEdit && record.milkType && record.milkType !== 'direct' ? record.milkType : 'formula';
     editState.diaperType = isEdit && record.diaperType ? record.diaperType : 'wet';
@@ -1198,6 +1227,7 @@ export function createEditRecordModal({
     ui.editCategory?.addEventListener('change', (e) => {
       const nextCat = e.target.value;
       editState.timeAnchor = 'end';
+      editState.feedAmountMl = String(Utils.getDefaultMilkMl());
       editState.feedStartDateKey = ui.editDate?.value || '';
       editState.feedEndDateKey = ui.editDate?.value || '';
       editState.feedStartTimeVal = '';

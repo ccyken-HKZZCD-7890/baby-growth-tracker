@@ -1,7 +1,7 @@
 # BB成長記錄表 — 問題排查與修復紀錄 (BUGFIX)
 
 > **用途**：記錄專案由 `v0.5` 到 `v1.4` 實測與代碼審查期間發現嘅問題、真正成因同已驗證嘅解決方案，方便日後自己同協助維護嘅 AI 快速翻查，避免重覆踩坑。  
-> **最新更新日期**：2026-12-28（對應版本 **`v1.5.7l`**／快取 **`baby-tracker-shell-v1.5.7l`**）
+> **最新更新日期**：2026-12-30（對應版本 **`v1.5.7m`**／快取 **`baby-tracker-shell-v1.5.7m`**）
 
 ---
 
@@ -217,3 +217,8 @@
 
 * **真正成因**：① `modules/mod-newborn-todo.js` 嘅 `saveNewbornTodos()` 儲存完本機 IndexedDB 後漏咗呼叫 `render(true)`，而 `core/app-shell.js` 嘅 `updateBagChecklist()` 亦無通知重繪，令畫面要等到雲端同步覆返嚟觸發 `sync_merged` 時先出現剔號（離線直頭唔郁）；② `core/sync.js` 預設只等 `600ms` 就同步一次，且延遲分支漏傳 `skipPhotos: true`，連續打剔易密密觸發同步；③ `localMutatedDuringFlight` 未涵蓋 `bagChecklist` 等單例狀態 `updatedAt`。
 * **修復方法（`modules/mod-newborn-todo.js`、`core/app-shell.js`、`core/sync.js`、`core/utils-views.js`）**：`saveNewbornTodos()` 儲存後即刻 `render(true)`，`onDataChange()` 只於外部 `sync_merged` / `backup_restored` 重畫；`updateBagChecklist()` 改用單調遞增 `updatedAt` 並以 `delayMs: 2500` + `skipPhotos: true` 合併連續打剔；`core/sync.js` 新增 `pendingUploadPhotos` 保護及單例狀態 flight 偵測補同步；同時新增每項待辦獨立「備註」編輯彈窗與底部選填備註，上限放寬至 `120` 字。
+
+## 38. iOS 補錄食奶輸入 ml 後再改時間／誤觸切換掣時，奶量偶爾彈返預設值（v1.5.7m 已修復，2026-12-30）
+
+* **真正成因**：① `core/shell-modal-edit.js` 嘅 `editState` 未暫存當次彈窗輸入嘅 `ml` 數，每次重畫 `renderEditDynamicFields('feed', record)` 都會用 `record.amountMl` 或 `Utils.getDefaultMilkMl()` 重建 `#edit-feed-ml`；② 「🍼 飲奶量 (ml)」／「🤱 親餵」掣緊貼時間捲輪下方且無同模式早退保護，iOS 17 收起原生時間捲輪時誤觸一下即觸發整組重畫並抹走已輸入奶量；③ 親餵邊（左邊／右邊／兩邊）掣亦會觸發整組重畫。
+* **修復方法（`core/shell-modal-edit.js`）**：`editState` 新增僅限當次彈窗有效嘅 `feedAmountMl`（開彈窗或切換類別時重設為預設值，關閉取消唔寫入儲存或殘留）；`input` / `change` / 快捷 ml 掣及切換至親餵前同步寫入 `feedAmountMl`；「飲奶量／親餵」加同模式早退保護；「親餵邊」改為原地更新 `aria-pressed` 唔再重建時間欄位。
