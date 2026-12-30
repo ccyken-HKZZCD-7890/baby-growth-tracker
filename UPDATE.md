@@ -3,8 +3,15 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7m`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7n`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7n（2026-12-30）— 「補充品／食藥」補充內容與備註兩欄各自提供獨立快捷掣
+- **分拆預設快捷標籤（`core/utils-constants.js`）**：新增 `DEFAULT_QUICK_NOTE_TAGS['more:med:detail']`（預設 `['D3', '益生菌', 'DHA', '退燒藥']`）專供「補充內容／項目詳情」（上限 80 字）；`more:med` 備註預設改為 `['跟奶飲', '食晒', '飯後食', '有少少吐']`（原有已自訂嘅 `more:med` 標籤不受影響）。
+- **快記＋補錄／編輯兩邊睇齊（`core/utils-views.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`）**：`createQuickNoteTagsWidget()` 新增選填 `ariaLabel`、`placeholder` 參數，並於「補充品／食藥」嘅**補充內容**欄同**備註**欄分別顯示獨立快捷掣與 `⚙️ 自訂`（共用自訂清單，**無需重新部署 `server/Code.gs`**）。
+- **版本、快取與測試對齊 `v1.5.7n`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7n`，新增 `v1.5.7n-1` 測試驗證兩欄獨立儲存與提交欄位（共 75 組）。
 
 ---
 

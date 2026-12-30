@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.7m';
-export const CORE_BUILD = 'v1.5.7m';
+export const APP_VERSION = 'v1.5.7n';
+export const CORE_BUILD = 'v1.5.7n';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -226,7 +226,8 @@ export const DEFAULT_QUICK_NOTE_TAGS = Object.freeze({
   more: Object.freeze(['D3', '益生菌', '剪指甲', '沖涼']),
   'more:care': Object.freeze(['臍帶乾爽', '搽護臀膏', '剪指甲', '抹面/口腔']),
   'more:pump': Object.freeze(['雙邊', '左邊', '右邊', '冰袋儲存']),
-  'more:med': Object.freeze(['D3', '益生菌', 'DHA', '退燒藥']),
+  'more:med': Object.freeze(['跟奶飲', '食晒', '飯後食', '有少少吐']),
+  'more:med:detail': Object.freeze(['D3', '益生菌', 'DHA', '退燒藥']),
   'more:bath': Object.freeze(['洗頭', '搽潤膚霜', '剪指甲', '水溫OK']),
   'more:vaccine': Object.freeze(['左大脾', '右大脾', '精神好', '留意發燒']),
   'more:solid': Object.freeze(['食晒', '食咗一半', '冇過敏', '下次再試']),
