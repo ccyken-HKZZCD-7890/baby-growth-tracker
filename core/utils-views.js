@@ -1886,12 +1886,14 @@ export function createQuickNoteTagsWidget({
   setValue,
   maxLen = LIMITS.maxNoteLen,
   compact = false,
+  ariaLabel = '常用備註標籤',
+  placeholder = '新增常用備註（例：好乖、瞓唔冧…）',
   toast = null
 }) {
   let manageMode = false;
   let draftText = '';
   const wrap = el('div', { class: 'qnote-wrap' + (compact ? ' is-compact' : '') });
-  const strip = el('div', { class: 'qnote-strip', role: 'group', 'aria-label': '常用備註標籤' });
+  const strip = el('div', { class: 'qnote-strip', role: 'group', 'aria-label': ariaLabel });
   const manageBar = el('div', { class: 'qnote-manage-bar', hidden: 'hidden' });
 
   function notify(msg) {
@@ -1958,7 +1960,7 @@ export function createQuickNoteTagsWidget({
       type: 'text',
       maxlength: '24',
       autocomplete: 'off',
-      placeholder: '新增常用備註（例：好乖、瞓唔冧…）',
+      placeholder,
       value: draftText,
       onInput: (e) => { draftText = e.target.value; }
     });

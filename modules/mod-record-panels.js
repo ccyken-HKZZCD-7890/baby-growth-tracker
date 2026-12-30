@@ -713,45 +713,55 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           text: '💡 揀未來日期／時間會自動當作預約覆診，前 3 日起一開「快記」就會自動提醒你（並同步到家人手機）。'
         }));
       } else {
+        const isMed = selectedItem.id === 'med';
         const placeholders = {
           med: '例：維他命 D3 1 滴、退燒藥 2.5ml…',
           bath: '例：暖水沖涼＋搽潤膚膏',
           tooth: '例：下排左門牙冒白點'
         };
-        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'more-detail-input', text: '項目詳情（選填）' }),
-          el('input', {
-            id: 'more-detail-input',
-            type: 'text',
-            maxlength: '80',
-            autocomplete: 'off',
-            placeholder: placeholders[selectedItem.id] || '輸入補充資料（選填）',
-            value: detailVal,
-            onInput: (e) => {
-              detailVal = e.target.value;
-              saveMoreDraft(selectedItem.id, { detail: detailVal });
+        let detailTagsWidget = null;
+        const detailInput = el('input', {
+          id: 'more-detail-input',
+          type: 'text',
+          maxlength: '80',
+          autocomplete: 'off',
+          placeholder: placeholders[selectedItem.id] || '輸入補充資料（選填）',
+          value: detailVal,
+          onInput: (e) => {
+            detailVal = e.target.value;
+            saveMoreDraft(selectedItem.id, { detail: detailVal });
+            if (detailTagsWidget && typeof detailTagsWidget.syncActive === 'function') {
+              detailTagsWidget.syncActive();
             }
-          })
+          }
+        });
+        if (isMed) {
+          detailTagsWidget = ctx.utils.createQuickNoteTagsWidget({
+            category: 'more:med:detail',
+            getValue: () => detailVal,
+            setValue: (v) => {
+              detailVal = v;
+              saveMoreDraft(selectedItem.id, { detail: detailVal });
+              detailInput.value = v;
+            },
+            maxLen: 80,
+            ariaLabel: '常用補充品／藥名',
+            placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
+            toast: ctx.toast
+          });
+        }
+        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
+          el('label', { for: 'more-detail-input', text: isMed ? '項目詳情（藥名／補充品，選填）' : '項目詳情（選填）' }),
+          detailInput,
+          detailTagsWidget
         ]));
       }
 
+      let noteTagsWidget = null;
       const noteField = selectedItem.id === 'note_entry'
         ? null
-        : el('div', { class: 'form-field' }, [
-            el('label', { for: 'input-more-note', text: '備註（選填，最多 120 字）' }),
-            el('input', {
-              id: 'input-more-note',
-              type: 'text',
-              maxlength: '120',
-              autocomplete: 'off',
-              placeholder: '輸入補充備註（選填）',
-              value: noteVal,
-              onInput: (e) => {
-                noteVal = e.target.value;
-                saveMoreDraft(selectedItem.id, { note: noteVal });
-              }
-            }),
-            ctx.utils.createQuickNoteTagsWidget({
+        : (() => {
+            noteTagsWidget = ctx.utils.createQuickNoteTagsWidget({
               category: 'more:' + selectedItem.id,
               getValue: () => noteVal,
               setValue: (v) => {
@@ -761,8 +771,27 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 if (inp) inp.value = v;
               },
               toast: ctx.toast
-            })
-          ]);
+            });
+            return el('div', { class: 'form-field' }, [
+              el('label', { for: 'input-more-note', text: '備註（選填，最多 120 字）' }),
+              el('input', {
+                id: 'input-more-note',
+                type: 'text',
+                maxlength: '120',
+                autocomplete: 'off',
+                placeholder: '輸入補充備註（選填）',
+                value: noteVal,
+                onInput: (e) => {
+                  noteVal = e.target.value;
+                  saveMoreDraft(selectedItem.id, { note: noteVal });
+                  if (noteTagsWidget && typeof noteTagsWidget.syncActive === 'function') {
+                    noteTagsWidget.syncActive();
+                  }
+                }
+              }),
+              noteTagsWidget
+            ]);
+          })();
 
       let doctorUpcomingBox = null;
       const isDoctorItem = selectedItem.id === 'doctor';

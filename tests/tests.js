@@ -41,9 +41,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7m 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7m');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7m');
+test('01. 版本號必須正確為 v1.5.7n 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7n');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7n');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2199,6 +2199,119 @@ test('v1.5.7m-1. 補錄／編輯食奶彈窗：誤觸切換掣與來回切換飲
     assertEqual(document.getElementById('edit-feed-ml').value, expectedDefault, '關閉重開補錄彈窗後應重設為預設奶量');
   } finally {
     host.remove();
+  }
+});
+
+test('v1.5.7n-1. 補充品／食藥：補充內容與備註雙欄獨立快捷掣、自訂不互擾及彈窗提交', async () => {
+  const storageKey = 'bb_quick_note_tags_v1';
+  const prevRaw = localStorage.getItem(storageKey);
+  const host = document.createElement('div');
+  host.hidden = true;
+
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalEdit = make('div', 'modal-edit');
+  const modalEditTitle = make('h2', 'modal-edit-title');
+  const editForm = make('form', 'edit-form');
+  const editId = make('input', 'edit-id');
+  const editCategory = make('select', 'edit-category');
+  ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    editCategory.appendChild(opt);
+  });
+  const editTimeField = make('div', 'edit-time-field');
+  const editTimeLabel = make('label', 'edit-time-label');
+  const editTime = make('input', 'edit-time');
+  editTime.type = 'time';
+  const editDateLabel = make('label', 'edit-date-label');
+  const editDateDisplay = make('span', 'edit-date-display');
+  const editDate = make('input', 'edit-date');
+  editDate.type = 'date';
+  const editDynamicFields = make('div', 'edit-dynamic-fields');
+  const editNoteLabel = make('label', 'edit-note-label');
+  const editNote = make('textarea', 'edit-note');
+  const editNoteTagsHost = make('div', 'edit-note-tags-host');
+  const editError = make('p', 'edit-error');
+  const btnCloseEdit = make('button', 'btn-close-edit');
+  const btnCancelEdit = make('button', 'btn-cancel-edit');
+
+  document.body.appendChild(host);
+
+  try {
+    localStorage.removeItem(storageKey);
+    assertEqual(Utils.getQuickNoteTags('more:med:detail').join(','), 'D3,益生菌,DHA,退燒藥');
+    assertEqual(Utils.getQuickNoteTags('more:med').join(','), '跟奶飲,食晒,飯後食,有少少吐');
+
+    Utils.saveQuickNoteTags('more:med:detail', ['D3', '鐵劑']);
+    assertEqual(Utils.getQuickNoteTags('more:med').join(','), '跟奶飲,食晒,飯後食,有少少吐', '自訂補充內容標籤唔應影響備註標籤');
+    Utils.resetQuickNoteTags('more:med:detail');
+
+    let savedPayload = null;
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit,
+        modalEditTitle,
+        editForm,
+        editId,
+        editCategory,
+        editTimeField,
+        editTimeLabel,
+        editTime,
+        editDateLabel,
+        editDateDisplay,
+        editDate,
+        editDynamicFields,
+        editNoteLabel,
+        editNote,
+        editNoteTagsHost,
+        editError,
+        btnCloseEdit,
+        btnCancelEdit
+      },
+      modals: { push: () => {}, close: async () => {} },
+      getPhoto: () => null,
+      getState: () => ({ records: [], customTypes: [] }),
+      actions: {
+        toast: () => {},
+        saveRecord: async (payload) => { savedPayload = payload; },
+        switchTab: () => {}
+      }
+    });
+    editModal.bindEditEvents();
+    editModal.openEditModal({ defaultCategory: 'more', defaultSubType: 'med' });
+
+    const d3Btn = Array.from(editDynamicFields.querySelectorAll('.quick-tag-btn'))
+      .find((b) => b.textContent === 'D3');
+    const milkNoteBtn = Array.from(editNoteTagsHost.querySelectorAll('.quick-tag-btn'))
+      .find((b) => b.textContent === '跟奶飲');
+    assert(Boolean(d3Btn), '補充內容欄應顯示「D3」快捷掣');
+    assert(Boolean(milkNoteBtn), '備註欄應顯示「跟奶飲」快捷掣');
+
+    d3Btn.click();
+    assertEqual(document.getElementById('edit-more-detail').value, 'D3');
+    assertEqual(editNote.value, '', '撳補充內容快捷掣唔應改動備註欄');
+
+    milkNoteBtn.click();
+    assertEqual(editNote.value, '跟奶飲');
+    assertEqual(document.getElementById('edit-more-detail').value, 'D3', '撳備註快捷掣唔應改動補充內容欄');
+
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert(Boolean(savedPayload), '提交表單應呼叫 saveRecord');
+    assertEqual(savedPayload.subType, 'med');
+    assertEqual(savedPayload.detailText, 'D3');
+    assertEqual(savedPayload.note, '跟奶飲');
+  } finally {
+    host.remove();
+    if (prevRaw === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, prevRaw);
   }
 });
 

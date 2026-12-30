@@ -1002,9 +1002,36 @@ export function createEditRecordModal({
           minInput
         ]));
       } else {
+        const isMed = editState.moreSubType === 'med';
+        const detailInput = el('input', {
+          id: 'edit-more-detail',
+          type: 'text',
+          maxlength: '80',
+          value: record && record.detailText ? record.detailText : ''
+        });
+        const detailTagsWidget = isMed
+          ? Utils.createQuickNoteTagsWidget({
+              category: 'more:med:detail',
+              getValue: () => detailInput.value,
+              setValue: (v) => { detailInput.value = v; },
+              maxLen: 80,
+              ariaLabel: '常用補充品／藥名',
+              placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
+              toast: actions.toast
+            })
+          : null;
+        if (detailTagsWidget) {
+          detailInput.addEventListener('input', () => {
+            if (typeof detailTagsWidget.syncActive === 'function') detailTagsWidget.syncActive();
+          });
+        }
         box.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-more-detail', text: '補充內容（例：藥名／食物／奶量 ml）' }),
-          el('input', { id: 'edit-more-detail', type: 'text', maxlength: '80', value: record && record.detailText ? record.detailText : '' })
+          el('label', {
+            for: 'edit-more-detail',
+            text: isMed ? '補充內容（藥名／補充品，最多 80 字）' : '補充內容（例：藥名／食物／奶量 ml）'
+          }),
+          detailInput,
+          detailTagsWidget
         ]));
       }
       if (record && record.growthId) {
