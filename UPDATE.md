@@ -3,8 +3,19 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7q`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7r`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.7r（2026-12-30）— 放大全闊單行 Toast、精簡預約提示「📅 已預約」及全站統一改稱「尿＋屎」（適配 iPhone 15）
+- **放大全闊單行 Toast（`base.css`）**：
+  - 修正原本 `left: 50%; transform: translateX(-50%)` 於 iOS Safari 壓窄成半芒寬／折成 2–4 行之問題；改為 `left: 12px; right: 12px`（桌面版上限 `520px` 置中）、`border-radius: 14px`、`#toast-msg` 強制單行省略，並放大字體（`0.92rem`）與右邊行動按鈕（`min-height: 36px`），同時兼顧 iPhone 15（`393px`）與 Pro Max 單手操作。
+- **精簡未來覆診預約提示（`modules/mod-record-panels.js`、`core/shell-modal-edit.js`）**：快記及補錄新增未來覆診預約時，Toast 文字由長句改為 **`📅 已預約`**，配 **`睇覆診日程`** 按鈕一行顯示。
+- **全站「尿＋大便」改為「尿＋屎」並防折行（`core/utils-constants.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`base.css`）**：
+  - `DIAPER_TYPES.both` 與快記／編輯彈窗按鈕統一改為 **`尿＋屎`**（底層仍儲存 `both`，舊記錄及各清單／時間線／CSV 自動同步顯示，**無需重新部署 `server/Code.gs`**）。
+  - `.diaper-type-btn` 改用 `clamp(13.5px, 3.6vw, 17px)` 及 `white-space: nowrap`，確保 iPhone 15 上面 3 粒換片按鈕全部單行顯示唔折字。
+- **版本、快取與測試對齊 `v1.5.7r`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.7r`，更新 `v1.5.7p-2` 並新增 `v1.5.7r-1` 測試（共 81 組）。
 
 ---
 

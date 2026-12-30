@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.7q';
-export const CORE_BUILD = 'v1.5.7q';
+export const APP_VERSION = 'v1.5.7r';
+export const CORE_BUILD = 'v1.5.7r';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -202,7 +202,7 @@ export const MILK_TYPES = Object.freeze({
 export const DIAPER_TYPES = Object.freeze({
   wet: '尿 (濕片)',
   dirty: '大便',
-  both: '尿＋大便'
+  both: '尿＋屎'
 });
 
 export const URINE_COLORS = Object.freeze({

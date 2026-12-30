@@ -771,7 +771,7 @@ export function createEditRecordModal({
       box.appendChild(el('div', { class: 'diaper-type-grid', role: 'group', 'aria-label': '尿片類型' }, [
         ['wet', '💧 尿 (濕片)'],
         ['dirty', '💩 大便'],
-        ['both', '💧💩 尿＋大便']
+        ['both', '💧💩 尿＋屎']
       ].map(([k, lbl]) => el('button', {
         type: 'button',
         class: 'diaper-type-btn',
@@ -1306,7 +1306,7 @@ export function createEditRecordModal({
           }
         });
       } else if (!existingRec && savedRec.category === 'more' && savedRec.subType === 'doctor' && Number(savedRec.timestamp) > Date.now() + 60000) {
-        actions.toast(baseMsg, {
+        actions.toast('📅 已預約', {
           label: '睇覆診日程',
           onClick: () => actions.switchTab('doctor')
         });
