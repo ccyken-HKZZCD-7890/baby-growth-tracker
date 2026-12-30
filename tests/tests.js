@@ -43,9 +43,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7q 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7q');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7q');
+test('01. 版本號必須正確為 v1.5.7r 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.7r');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.7r');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2749,8 +2749,8 @@ test('v1.5.7p-2. Toast 動態按鈕與快記／補錄大便換片無附相「�
     assertEqual(qOpened[qOpened.length - 1].focusPhoto, true);
     assertEqual(qOpened[qOpened.length - 1].record.diaperType, 'dirty');
 
-    const bothToast = await submitDiaperType('尿＋大便');
-    assert(Boolean(bothToast.action) && bothToast.action.label === '📷 補相', '快記尿＋大便無附相應出「📷 補相」Toast');
+    const bothToast = await submitDiaperType('尿＋屎');
+    assert(Boolean(bothToast.action) && bothToast.action.label === '📷 補相', '快記尿＋屎無附相應出「📷 補相」Toast');
 
     const wetToast = await submitDiaperType('尿 (濕片)');
     assertEqual(Boolean(wetToast.action), false, '快記純濕片唔應出「📷 補相」Toast');
@@ -2958,6 +2958,146 @@ test('v1.5.7q-1. 補相直開 picker、新覆診預約「睇覆診日程」Toast
   } finally {
     modCharts.unmount();
     chartHost.remove();
+  }
+});
+
+test('v1.5.7r-1. 全站統一改用「尿＋屎」及快記／補錄未來覆診精簡提示「📅 已預約」', async () => {
+  // 1. Constants & summary formatting
+  assertEqual(Utils.DIAPER_TYPES.both, '尿＋屎', 'DIAPER_TYPES.both 應為「尿＋屎」');
+  const summary = Utils.formatRecordShortSummary({
+    category: 'diaper',
+    diaperType: 'both',
+    urineColor: 'pale_yellow',
+    poopColor: 'yellow'
+  });
+  assert(summary.includes('尿＋屎'), '記錄摘要應顯示「尿＋屎」');
+  assertEqual(summary.includes('尿＋大便'), false, '記錄摘要不應再顯示「尿＋大便」');
+
+  // 2. Quick Log diaper label & future doctor toast text
+  const recHost = document.createElement('div');
+  document.body.appendChild(recHost);
+  const toastActions = [];
+  const state = { records: [], timers: Utils.createDefaultTimers(), customTypes: [] };
+  try {
+    modRecord.init({
+      utils: Utils,
+      getState: () => state,
+      toast: () => {},
+      switchTab: () => {},
+      saveRecord: async (rec, msg, opts = {}) => {
+        state.records.unshift(rec);
+        toastActions.push({ msg, action: opts.toastAction || null });
+        return rec;
+      },
+      updateTimers: async () => {},
+      fastSyncBeforeSave: async () => {},
+      findCompletedSessionRecord: () => null,
+      buildSessionRecordId: () => 'sess_test_r1',
+      openEditModal: () => {},
+      openConfirmModal: async () => false,
+      openDynamicModal: () => false,
+      closeDynamicModal: () => {},
+      hasOpenModals: () => true
+    });
+    modRecord.mount(recHost, { mode: 'diaper' });
+    await new Promise((r) => setTimeout(r, 40));
+    const bothBtn = Array.from(recHost.querySelectorAll('.diaper-type-btn')).find((b) => b.textContent.includes('尿＋屎'));
+    assert(Boolean(bothBtn) && bothBtn.textContent === '💧💩 尿＋屎', '快記換片掣應顯示「💧💩 尿＋屎」');
+
+    recHost.querySelector('[data-mode="more"]').click();
+    if (!recHost.querySelector('#more-doctor-date')) {
+      Array.from(recHost.querySelectorAll('.more-item-btn')).find((b) => b.textContent.includes('睇醫生')).click();
+    }
+    const tomorrowKey = Utils.shiftDateKey(Utils.toLocalDateKey(Date.now()), 1);
+    recHost.querySelector('#more-doctor-date').value = tomorrowKey;
+    recHost.querySelector('#more-doctor-time').value = '09:45';
+    recHost.querySelector('form.more-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    const lastQuick = toastActions[toastActions.length - 1];
+    assertEqual(lastQuick.msg, '📅 已預約', '快記新覆診預約 Toast 文字應精簡為「📅 已預約」');
+    assert(Boolean(lastQuick.action) && lastQuick.action.label === '睇覆診日程', '快記新覆診預約應保留「睇覆診日程」按鈕');
+  } finally {
+    modRecord.unmount();
+    recHost.remove();
+  }
+
+  // 3. Edit/Backfill modal diaper label & future doctor toast text
+  const host = document.createElement('div');
+  host.hidden = true;
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalEdit = make('div', 'modal-edit');
+  const modalEditTitle = make('h2', 'modal-edit-title');
+  const editForm = make('form', 'edit-form');
+  const editId = make('input', 'edit-id');
+  const editCategory = make('select', 'edit-category');
+  ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    editCategory.appendChild(opt);
+  });
+  const editTimeField = make('div', 'edit-time-field');
+  const editTimeLabel = make('label', 'edit-time-label');
+  const editTime = make('input', 'edit-time');
+  editTime.type = 'time';
+  const editDateLabel = make('label', 'edit-date-label');
+  const editDateDisplay = make('span', 'edit-date-display');
+  const editDate = make('input', 'edit-date');
+  editDate.type = 'date';
+  const editDynamicFields = make('div', 'edit-dynamic-fields');
+  const editNoteLabel = make('label', 'edit-note-label');
+  const editNote = make('textarea', 'edit-note');
+  const editNoteTagsHost = make('div', 'edit-note-tags-host');
+  const editError = make('p', 'edit-error');
+  const btnCloseEdit = make('button', 'btn-close-edit');
+  const btnCancelEdit = make('button', 'btn-cancel-edit');
+  const btnDeleteEdit = make('button', 'btn-delete-edit');
+
+  const mToasts = [];
+  const mState = { records: [], customTypes: [] };
+  document.body.appendChild(host);
+  try {
+    const editModal = createEditRecordModal({
+      ui: {
+        modalEdit, modalEditTitle, editForm, editId, editCategory,
+        editTimeField, editTimeLabel, editTime, editDateLabel, editDateDisplay,
+        editDate, editDynamicFields, editNoteLabel, editNote, editNoteTagsHost,
+        editError, btnCloseEdit, btnCancelEdit, btnDeleteEdit
+      },
+      modals: { push: () => {}, close: async () => {}, openConfirm: async () => true },
+      getPhoto: () => null,
+      getState: () => mState,
+      actions: {
+        toast: (msg, action) => mToasts.push({ msg, action }),
+        saveRecord: async (payload) => {
+          mState.records.unshift(payload);
+          return payload;
+        },
+        deleteRecordWithUndo: async () => {},
+        switchTab: () => {}
+      }
+    });
+    editModal.bindEditEvents();
+
+    editModal.openEditModal({ defaultCategory: 'diaper' });
+    const editBothBtn = Array.from(editDynamicFields.querySelectorAll('.diaper-type-btn')).find((b) => b.textContent.includes('尿＋屎'));
+    assert(Boolean(editBothBtn) && editBothBtn.textContent === '💧💩 尿＋屎', '補錄／編輯換片掣應顯示「💧💩 尿＋屎」');
+
+    editModal.openEditModal({ defaultCategory: 'more', defaultSubType: 'doctor' });
+    editDate.value = Utils.shiftDateKey(Utils.toLocalDateKey(Date.now()), 2);
+    editTime.value = '11:00';
+    editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    const lastModal = mToasts[mToasts.length - 1];
+    assertEqual(lastModal.msg, '📅 已預約', '補錄新覆診預約 Toast 文字應精簡為「📅 已預約」');
+    assert(Boolean(lastModal.action) && lastModal.action.label === '睇覆診日程', '補錄新覆診預約應保留「睇覆診日程」按鈕');
+  } finally {
+    host.remove();
   }
 });
 

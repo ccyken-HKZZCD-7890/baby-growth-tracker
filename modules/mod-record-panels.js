@@ -183,7 +183,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         el('div', { class: 'diaper-type-grid', role: 'group', 'aria-label': '尿片類型' }, [
           ['wet', '💧 尿 (濕片)'],
           ['dirty', '💩 大便'],
-          ['both', '💧💩 尿＋大便']
+          ['both', '💧💩 尿＋屎']
         ].map(([k, lbl]) => el('button', {
           type: 'button',
           class: 'diaper-type-btn',
@@ -881,7 +881,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
                 targetTs = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate(), hh, mm, 0, 0).getTime();
                 isFutureAppt = targetTs > now + 60000;
                 if (isFutureAppt) {
-                  successMsg = '📅 已預約覆診：' + (parsedDate.getMonth() + 1) + '月' + parsedDate.getDate() + '日 ' + ctx.utils.pad2(hh) + ':' + ctx.utils.pad2(mm) + '（前 3 日自動提醒）';
+                  successMsg = '📅 已預約';
                 }
               }
 
