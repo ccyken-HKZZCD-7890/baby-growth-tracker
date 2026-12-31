@@ -11,7 +11,12 @@ import {
   mergeHandover,
   mergeBabyProfile,
   mergeBagChecklist,
+  normalizeBagChecklist,
   mergeDiaperTracker,
+  normalizeRoleConfig,
+  mergeRoleConfig,
+  normalizeQuickSettings,
+  mergeQuickSettings,
   advanceDiaperStockCheckpoint,
   parseAndMergeBackupSnapshot,
   applyRemotePurgeMeta,
@@ -110,7 +115,11 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     lastPurgedAt: 0,
     lastBackupAt: 0,
     dirty: false,
-    growthDirty: false
+    growthDirty: false,
+    adminToken: '',
+    isAdmin: false,
+    serverSupportsRoles: false,
+    adminConfigured: false
   };
 
   function isConfigured(cfg) {
@@ -211,10 +220,17 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     }
 
     try {
+      const bodyPayload = {
+        ...payload,
+        secret: cfg.secret
+      };
+      if (bodyPayload.adminToken === undefined && cfg.adminToken) {
+        bodyPayload.adminToken = cfg.adminToken;
+      }
       const resp = await fetch(cfg.url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ ...payload, secret: cfg.secret }),
+        body: JSON.stringify(bodyPayload),
         redirect: 'follow',
         signal: controller ? controller.signal : undefined
       });
@@ -368,6 +384,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const startDiaperUpd = Number(snapshot.diaperTracker && snapshot.diaperTracker.updatedAt) || 0;
         const startHandoverUpd = Number(snapshot.handover && snapshot.handover.updatedAt) || 0;
         const startProfileUpd = Number(snapshot.babyProfile && snapshot.babyProfile.updatedAt) || 0;
+        const startRoleUpd = Number(snapshot.roleConfig && snapshot.roleConfig.updatedAt) || 0;
+        const startQsUpd = Number(snapshot.quickSettings && snapshot.quickSettings.updatedAt) || 0;
         const wasDirty = Boolean(cachedConfig.dirty);
         const canUseIncremental = !wasDirty &&
           lastSuccessfulPullAt > 0 &&
@@ -383,7 +401,9 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           handover: snapshot.handover || createEmptyHandover(0),
           babyProfile: snapshot.babyProfile || null,
           bagChecklist: snapshot.bagChecklist || null,
-          diaperTracker: snapshot.diaperTracker || null
+          diaperTracker: snapshot.diaperTracker || null,
+          roleConfig: snapshot.roleConfig || null,
+          quickSettings: snapshot.quickSettings || null
         };
         if (canUseIncremental) {
           reqPayload.knownRecordCount = knownServerRecordCount;
@@ -400,7 +420,30 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           (Number(latestLocal.bagChecklist && latestLocal.bagChecklist.updatedAt) || 0) !== startBagUpd ||
           (Number(latestLocal.diaperTracker && latestLocal.diaperTracker.updatedAt) || 0) !== startDiaperUpd ||
           (Number(latestLocal.handover && latestLocal.handover.updatedAt) || 0) !== startHandoverUpd ||
-          (Number(latestLocal.babyProfile && latestLocal.babyProfile.updatedAt) || 0) !== startProfileUpd;
+          (Number(latestLocal.babyProfile && latestLocal.babyProfile.updatedAt) || 0) !== startProfileUpd ||
+          (Number(latestLocal.roleConfig && latestLocal.roleConfig.updatedAt) || 0) !== startRoleUpd ||
+          (Number(latestLocal.quickSettings && latestLocal.quickSettings.updatedAt) || 0) !== startQsUpd;
+
+        const prevServerSupportsRoles = Boolean(cachedConfig.serverSupportsRoles);
+        const prevAdminConfigured = Boolean(cachedConfig.adminConfigured);
+        const prevIsAdmin = Boolean(cachedConfig.isAdmin);
+        const incomingAuth = data && data.serverAuth && typeof data.serverAuth === 'object' ? data.serverAuth : null;
+        if (incomingAuth && incomingAuth.supportsRoles === true) {
+          cachedConfig.serverSupportsRoles = true;
+          cachedConfig.adminConfigured = Boolean(incomingAuth.adminConfigured);
+          cachedConfig.isAdmin = Boolean(incomingAuth.isAdmin);
+          if (!cachedConfig.isAdmin && cachedConfig.adminToken) {
+            cachedConfig.adminToken = '';
+          }
+        } else {
+          cachedConfig.serverSupportsRoles = false;
+          cachedConfig.adminConfigured = false;
+          cachedConfig.isAdmin = false;
+        }
+        const authChanged =
+          prevServerSupportsRoles !== cachedConfig.serverSupportsRoles ||
+          prevAdminConfigured !== cachedConfig.adminConfigured ||
+          prevIsAdmin !== cachedConfig.isAdmin;
 
         let baseLocalRecords = latestLocal.records;
         const remotePurge = data && data.purgeMeta ? data.purgeMeta : null;
@@ -435,8 +478,33 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         const mergedCustom = mergeCustomTypes(latestLocal.customTypes, data.customTypes || []);
         const mergedHandover = mergeHandover(latestLocal.handover, data.handover || {});
         const mergedBabyProfile = mergeBabyProfile(latestLocal.babyProfile, data.babyProfile || null);
-        const mergedBagChecklist = mergeBagChecklist(latestLocal.bagChecklist, data.bagChecklist || null);
+        let mergedBagChecklist = mergeBagChecklist(latestLocal.bagChecklist, data.bagChecklist || null);
         const mergedDiaperTracker = mergeDiaperTracker(latestLocal.diaperTracker, data.diaperTracker || null);
+        const localRoleCfg = normalizeRoleConfig(latestLocal.roleConfig);
+        const mergedRoleConfig = (cachedConfig.serverSupportsRoles && data.roleConfig)
+          ? (!cachedConfig.isAdmin
+              ? normalizeRoleConfig(data.roleConfig)
+              : mergeRoleConfig(localRoleCfg, data.roleConfig))
+          : localRoleCfg;
+        const isFamilyRestricted = Boolean(
+          cachedConfig.serverSupportsRoles &&
+          cachedConfig.adminConfigured &&
+          mergedRoleConfig.enabled &&
+          !cachedConfig.isAdmin
+        );
+        if (isFamilyRestricted && mergedRoleConfig.hideNewbornTodo) {
+          mergedBagChecklist = {
+            ...mergedBagChecklist,
+            newbornTodos: [],
+            newbornTodosInitialized: true
+          };
+        }
+        const localQs = normalizeQuickSettings(latestLocal.quickSettings);
+        const mergedQuickSettings = (cachedConfig.serverSupportsRoles && data.quickSettings)
+          ? (isFamilyRestricted && mergedRoleConfig.hideQuickSettings
+              ? normalizeQuickSettings(data.quickSettings)
+              : mergeQuickSettings(localQs, data.quickSettings))
+          : localQs;
 
         let mergedGrowth = latestLocal.growth || [];
         let growthSynced = false;
@@ -456,12 +524,15 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         }
 
         const stateChanged =
+          authChanged ||
           JSON.stringify(finalTimers) !== JSON.stringify(latestLocal.timers) ||
           JSON.stringify(mergedCustom) !== JSON.stringify(latestLocal.customTypes) ||
           JSON.stringify(mergedHandover) !== JSON.stringify(latestLocal.handover) ||
           JSON.stringify(mergedBabyProfile) !== JSON.stringify(latestLocal.babyProfile) ||
           JSON.stringify(mergedBagChecklist) !== JSON.stringify(latestLocal.bagChecklist) ||
-          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(latestLocal.diaperTracker);
+          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(latestLocal.diaperTracker) ||
+          JSON.stringify(mergedRoleConfig) !== JSON.stringify(localRoleCfg) ||
+          JSON.stringify(mergedQuickSettings) !== JSON.stringify(localQs);
 
         const recordsChanged = !serverUnchanged || purgedChangedLocal || mergedRecs.added > 0 || mergedRecs.updated > 0;
         const anythingChanged = recordsChanged || growthSynced || stateChanged || reconciled.clearedKinds.length > 0;
@@ -479,6 +550,8 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           await db.saveBabyProfile(mergedBabyProfile);
           await db.saveBagChecklist(mergedBagChecklist);
           await db.saveDiaperTracker(mergedDiaperTracker);
+          if (typeof db.saveRoleConfig === 'function') await db.saveRoleConfig(mergedRoleConfig);
+          if (typeof db.saveQuickSettings === 'function') await db.saveQuickSettings(mergedQuickSettings);
         }
 
         cachedConfig.lastSyncAt = Date.now();
@@ -499,6 +572,13 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
             babyProfile: mergedBabyProfile,
             bagChecklist: mergedBagChecklist,
             diaperTracker: mergedDiaperTracker,
+            roleConfig: mergedRoleConfig,
+            quickSettings: mergedQuickSettings,
+            serverAuth: {
+              supportsRoles: cachedConfig.serverSupportsRoles,
+              adminConfigured: cachedConfig.adminConfigured,
+              isAdmin: cachedConfig.isAdmin
+            },
             added: mergedRecs.added,
             updated: mergedRecs.updated,
             conflictWarning,
@@ -793,6 +873,9 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       await db.saveBabyProfile(merged.babyProfile);
       await db.saveBagChecklist(merged.bagChecklist);
       await db.saveDiaperTracker(merged.diaperTracker);
+      if (typeof db.saveQuickSettings === 'function' && merged.quickSettings) {
+        await db.saveQuickSettings(merged.quickSettings);
+      }
 
       cachedConfig.dirty = true;
       cachedConfig.growthDirty = true;
@@ -810,6 +893,7 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           babyProfile: merged.babyProfile,
           bagChecklist: merged.bagChecklist,
           diaperTracker: merged.diaperTracker,
+          quickSettings: merged.quickSettings,
           added: merged.restoredRecords,
           updated: 0,
           conflictWarning: '',
@@ -827,6 +911,98 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
       };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : '從 Google Drive 還原備份失敗' };
+    }
+  }
+
+  /* ---- 2-Tier Admin Unlock / Lock / Role Config ---- */
+  async function verifyAdminPassword(password) {
+    await loadConfigFromDb();
+    if (!isConfigured(cachedConfig)) {
+      return { ok: false, code: 'NOT_CONFIGURED', error: '尚未設定 Google 雙雲端同步' };
+    }
+    const pwd = String(password || '').trim();
+    if (!pwd) {
+      return { ok: false, code: 'EMPTY_PASSWORD', error: '請先輸入管理員密碼' };
+    }
+    try {
+      const res = await postGas({ action: 'verifyAdmin', adminPassword: pwd, adminToken: '' }, 15000);
+      if (!res.serverAuth || res.serverAuth.supportsRoles !== true || !res.adminToken) {
+        return {
+          ok: false,
+          code: 'BACKEND_OUTDATED',
+          error: '雲端 Code.gs 尚未升級至 v1.5.8，請先於電腦部署新版 Code.gs 並設定 ADMIN_PASSWORD'
+        };
+      }
+      cachedConfig.adminToken = String(res.adminToken).trim();
+      cachedConfig.isAdmin = true;
+      cachedConfig.serverSupportsRoles = true;
+      cachedConfig.adminConfigured = true;
+      await enqueueSaveSyncConfig();
+
+      const nextRoleCfg = res.roleConfig ? normalizeRoleConfig(res.roleConfig) : undefined;
+      const nextQs = res.quickSettings ? normalizeQuickSettings(res.quickSettings) : undefined;
+      let restoredBag;
+      if (res.bagChecklist) {
+        const remoteBag = normalizeBagChecklist(res.bagChecklist);
+        const curSnap = getState();
+        const localBag = normalizeBagChecklist(curSnap && curSnap.bagChecklist);
+        if (localBag.updatedAt > remoteBag.updatedAt) {
+          restoredBag = {
+            ...localBag,
+            newbornTodos: remoteBag.newbornTodos,
+            newbornTodosInitialized: remoteBag.newbornTodosInitialized
+          };
+        } else {
+          restoredBag = remoteBag;
+        }
+        if (typeof db.saveBagChecklist === 'function') await db.saveBagChecklist(restoredBag);
+      }
+      if (nextRoleCfg && typeof db.saveRoleConfig === 'function') await db.saveRoleConfig(nextRoleCfg);
+      if (nextQs && typeof db.saveQuickSettings === 'function') await db.saveQuickSettings(nextQs);
+
+      return {
+        ok: true,
+        roleConfig: nextRoleCfg,
+        quickSettings: nextQs,
+        bagChecklist: restoredBag,
+        serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: true }
+      };
+    } catch (err) {
+      return { ok: false, code: 'VERIFY_FAILED', error: err && err.message ? err.message : '驗證管理員密碼失敗' };
+    }
+  }
+
+  async function lockAdminSession() {
+    await loadConfigFromDb();
+    cachedConfig.adminToken = '';
+    cachedConfig.isAdmin = false;
+    await enqueueSaveSyncConfig();
+    if (isConfigured(cachedConfig) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
+    }
+    return { ok: true };
+  }
+
+  async function saveRoleConfigToCloud(nextRoleConfig) {
+    await loadConfigFromDb();
+    const clean = normalizeRoleConfig({
+      ...nextRoleConfig,
+      updatedAt: Math.max(Date.now(), (Number(nextRoleConfig && nextRoleConfig.updatedAt) || 0) + 1)
+    });
+    if (!isConfigured(cachedConfig) || !cachedConfig.serverSupportsRoles) {
+      if (typeof db.saveRoleConfig === 'function') await db.saveRoleConfig(clean);
+      return { ok: true, localOnly: true, roleConfig: clean };
+    }
+    try {
+      const res = await postGas({ action: 'updateRoleConfig', roleConfig: clean }, 15000);
+      if (!res.serverAuth || res.serverAuth.supportsRoles !== true || !res.roleConfig) {
+        return { ok: false, error: '請先於電腦部署新版 Code.gs v1.5.8' };
+      }
+      const saved = normalizeRoleConfig(res.roleConfig);
+      if (typeof db.saveRoleConfig === 'function') await db.saveRoleConfig(saved);
+      return { ok: true, roleConfig: saved };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '儲存權限設定失敗' };
     }
   }
 
@@ -919,7 +1095,11 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
         lastPurgedAt: 0,
         lastBackupAt: 0,
         dirty: false,
-        growthDirty: false
+        growthDirty: false,
+        adminToken: '',
+        isAdmin: false,
+        serverSupportsRoles: false,
+        adminConfigured: false
       });
       lastError = '';
       consecutiveErrors = 0;
@@ -937,6 +1117,9 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
     markDirtyAndSchedule,
     syncNow,
     syncFastCheck,
+    verifyAdminPassword,
+    lockAdminSession,
+    saveRoleConfigToCloud,
     fetchPhoto,
     listDriveAudio,
     uploadDriveAudio,

@@ -1,27 +1,29 @@
 /**
- * BB成長記錄表 v1.4 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
+ * BB成長記錄表 v1.5.8 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
  *
  * 核心能力：
  * 1. 日常熱資料同步（Records 分頁）＋雙計時互斥＋交更便條（State 分頁）
  * 2. 成長檔案同步（Growth 分頁：香港疫苗・0–3 歲發展里程碑・加固試食）
  * 3. 換片相片自動存取 Google Drive（沿用 BB成長記錄_換片相片 資料夾）
  * 4. 零本機備份：Google Drive「BB成長記錄_雲端資料庫」月度冷封存與全庫快照
- * 5. [v1.2 新增] Google Drive「BB成長記錄_安撫音檔」私人安撫音檔庫：
- *    - listAudio：列出資料夾內所有音檔（支援 App 錄音及你自行喺電腦掟入去嘅 MP3/M4A）
- *    - uploadAudio：將爸媽 15 秒錄音或自選音檔上傳至私人 Drive 同步給家人手機
- *    - getAudio：按需讀取音檔供離線快取播放
- *    - deleteAudio：將唔需要嘅音檔移至垃圾桶
+ * 5. Google Drive「BB成長記錄_安撫音檔」私人安撫音檔庫
+ * 6. [v1.5.8 新增・免重新授權] 2 層權限（管理員：你＋老婆 ｜ 一般家人：父母）＋雲端快捷設定同步：
+ *    - roleConfig：總開關預設關閉（enabled: false），未設定 ADMIN_PASSWORD 前全屋維持全開
+ *    - quickSettings：同步常用奶量（最多 6 粒）、泵奶拉桿每格 ml 及全部快捷項目／備註標籤
+ *    - verifyAdmin / updateRoleConfig：管理員密碼只放 Apps Script「指令碼屬性」，切勿放上 GitHub！
  *
  * 無痛升級方法（沿用原試算表與 Drive 權限，免重新授權、免改網址、家人手機免重連）：
- * 1. 嚴格只使用原有服務：SpreadsheetApp / DriveApp / LockService / ContentService / Utilities / Session
- * 2. 貼上本檔覆蓋程式碼.gs，務必將下方 FAMILY_SECRET 改回你原本設定好嘅家庭密碼
- * 3. 儲存 →「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「新版本」→ 按「部署」
- * ⚠️ 安全提醒：切勿將已填入真實 FAMILY_SECRET 密碼嘅本檔上傳至公開 GitHub 專案！
+ * 1. 嚴格只使用原有服務：SpreadsheetApp / DriveApp / LockService / ContentService / Utilities / Session（另用 PropertiesService 讀寫指令碼屬性）
+ * 2. 貼上本檔覆蓋程式碼.gs，務必將下方 FAMILY_SECRET 改回你原本設定好嘅家庭密碼（ADMIN_PASSWORD 請留空並改填於指令碼屬性）
+ * 3. 儲存 →「專案設定 → 指令碼屬性」新增 ADMIN_PASSWORD（你同老婆共用嘅管理員密碼）
+ * 4. 「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「新版本」→ 按「部署」
+ * ⚠️ 安全提醒：切勿將已填入真實 FAMILY_SECRET 或 ADMIN_PASSWORD 嘅本檔上傳至公開 GitHub 專案！
  */
 
 const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿放上公開 GitHub）
+const ADMIN_PASSWORD = ''; // ← 留空！建議填於 Apps Script「專案設定 → 指令碼屬性 → ADMIN_PASSWORD」
 
-const APP_BACKEND_VERSION = 'v1.4';
+const APP_BACKEND_VERSION = 'v1.5.8';
 const SHEET_RECORDS = 'Records';
 const SHEET_STATE = 'State';
 const SHEET_GROWTH = 'Growth';
@@ -35,7 +37,7 @@ function doGet(e) {
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,
-    message: 'BB成長記錄表 v1.4 雙雲端同步服務運作中 (請透過 App POST 同步)'
+    message: 'BB成長記錄表 v1.5.8 雙雲端同步服務運作中 (請透過 App POST 同步)'
   });
 }
 
@@ -49,17 +51,19 @@ function doPost(e) {
     const rawBody = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
     const body = JSON.parse(rawBody);
 
-    if (!body || String(body.secret || '') !== String(FAMILY_SECRET)) {
+    if (!body || !constantTimeEqual_(String(body.secret || ''), String(FAMILY_SECRET))) {
       return jsonOut({ ok: false, error: '家庭同步密碼錯誤' });
     }
 
-    // Route actions (100% backward compatible with v0.9–v1.3 + v1.3.1 Cloud Restore & Incremental Sync)
+    // Route actions (100% backward compatible with v0.9–v1.5.7t + v1.5.8 2-tier roles & quickSettings)
+    if (body.action === 'verifyAdmin') return handleVerifyAdmin_(body);
+    if (body.action === 'updateRoleConfig') return handleUpdateRoleConfig_(body);
     if (body.action === 'uploadPhoto') return handleUploadPhoto_(body);
     if (body.action === 'getPhoto') return handleGetPhoto_(body);
     if (body.action === 'archivePurge') return handleArchivePurge_(body);
     if (body.action === 'syncGrowth') return handleSyncGrowth_(body);
     if (body.action === 'cloudBackup') return handleCloudBackup_(body);
-    if (body.action === 'getCloudBackup') return handleGetCloudBackup_();
+    if (body.action === 'getCloudBackup') return handleGetCloudBackup_(body);
     if (body.action === 'listArchives') return handleListArchives_();
     if (body.action === 'getArchive') return handleGetArchive_(body);
     if (body.action === 'listAudio') return handleListAudio_();
@@ -76,6 +80,14 @@ function doPost(e) {
     const serverMap = readRecordsMap_(recSheet);
     const serverState = readState_(stateSheet);
     const purgeMeta = serverState.purgeMeta || { purgedAt: 0, cutoffMs: 0 };
+    const roleConfig = normalizeRoleConfig_(serverState.roleConfig);
+    const adminConfigured = Boolean(getAdminPassword_());
+    const isAdmin = isAdminRequest_(body);
+    const restrictionsActive = Boolean(adminConfigured && roleConfig.enabled && !isAdmin);
+    const allowQuickSettingsWrite = !restrictionsActive || !roleConfig.hideQuickSettings;
+    const allowDiaperWrite = !restrictionsActive || !roleConfig.diaperReadOnly;
+    const allowTodoWrite = !restrictionsActive || !roleConfig.hideNewbornTodo;
+    const hideTodoRead = Boolean(restrictionsActive && roleConfig.hideNewbornTodo);
 
     // 2. Merge incoming records (Last-Write-Wins by updatedAt; skip items already purged by archivePurge)
     const incoming = Array.isArray(body.records) ? body.records : [];
@@ -104,14 +116,22 @@ function doPost(e) {
       writeRecordsMap_(recSheet, serverMap);
     }
 
-    // 3. Merge timers, custom types, handover note, babyProfile, bagChecklist & diaperTracker (only write State sheet if changed!)
+    // 3. Merge timers, custom types, handover note, babyProfile, bagChecklist, diaperTracker, roleConfig & quickSettings
     const timerMergeRes = mergeTimers_(serverState.timers, body.timers);
     const mergedTimers = timerMergeRes.timers;
-    const mergedCustom = mergeCustomTypes_(serverState.customTypes, body.customTypes);
+    const mergedCustom = allowQuickSettingsWrite
+      ? mergeCustomTypes_(serverState.customTypes, body.customTypes)
+      : serverState.customTypes;
     const mergedHandover = mergeHandover_(serverState.handover, body.handover);
     const mergedBabyProfile = mergeTimestampedObj_(serverState.babyProfile, body.babyProfile);
-    const mergedBagChecklist = mergeTimestampedObj_(serverState.bagChecklist, body.bagChecklist);
-    const mergedDiaperTracker = mergeDiaperTracker_(serverState.diaperTracker, body.diaperTracker);
+    const mergedBagChecklist = mergeBagChecklist_(serverState.bagChecklist, body.bagChecklist, allowTodoWrite);
+    const mergedDiaperTracker = allowDiaperWrite
+      ? mergeDiaperTracker_(serverState.diaperTracker, body.diaperTracker)
+      : serverState.diaperTracker;
+    const mergedRoleConfig = roleConfig; // roleConfig updates go strictly through updateRoleConfig (admin-only)
+    const mergedQuickSettings = allowQuickSettingsWrite
+      ? mergeTimestampedObj_(serverState.quickSettings, body.quickSettings)
+      : serverState.quickSettings;
 
     const nextState = {
       timers: mergedTimers,
@@ -120,12 +140,21 @@ function doPost(e) {
       purgeMeta: purgeMeta,
       babyProfile: mergedBabyProfile,
       bagChecklist: mergedBagChecklist,
-      diaperTracker: mergedDiaperTracker
+      diaperTracker: mergedDiaperTracker,
+      roleConfig: mergedRoleConfig,
+      quickSettings: mergedQuickSettings
     };
 
     if (!isStateEqual_(serverState, nextState)) {
       writeState_(stateSheet, nextState);
     }
+
+    const clientBagChecklist = filterBagChecklistForClient_(mergedBagChecklist, hideTodoRead);
+    const serverAuth = {
+      supportsRoles: true,
+      adminConfigured: adminConfigured,
+      isAdmin: isAdmin
+    };
 
     // 4. Compute authoritative record digest & return lightweight unchanged response when client is up-to-date
     const allKeys = Object.keys(serverMap);
@@ -154,8 +183,11 @@ function doPost(e) {
         customTypes: mergedCustom,
         handover: mergedHandover,
         babyProfile: mergedBabyProfile,
-        bagChecklist: mergedBagChecklist,
+        bagChecklist: clientBagChecklist,
         diaperTracker: mergedDiaperTracker,
+        roleConfig: mergedRoleConfig,
+        quickSettings: mergedQuickSettings,
+        serverAuth: serverAuth,
         purgeMeta: purgeMeta,
         conflictWarning: timerMergeRes.conflictWarning || ''
       });
@@ -174,8 +206,11 @@ function doPost(e) {
       customTypes: mergedCustom,
       handover: mergedHandover,
       babyProfile: mergedBabyProfile,
-      bagChecklist: mergedBagChecklist,
+      bagChecklist: clientBagChecklist,
       diaperTracker: mergedDiaperTracker,
+      roleConfig: mergedRoleConfig,
+      quickSettings: mergedQuickSettings,
+      serverAuth: serverAuth,
       purgeMeta: purgeMeta,
       conflictWarning: timerMergeRes.conflictWarning || ''
     });
@@ -494,6 +529,9 @@ function handleArchivePurge_(body) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var recSheet = ensureRecordsSheet_(ss);
   var stateSheet = ensureStateSheet_(ss);
+  var preState = readState_(stateSheet);
+  var denied = requireAdminIfLocked_(body, preState);
+  if (denied) return denied;
 
   var serverMap = readRecordsMap_(recSheet);
   if (Array.isArray(body.records)) {
@@ -559,7 +597,9 @@ function handleArchivePurge_(body) {
     purgeMeta: newPurgeMeta,
     babyProfile: serverState.babyProfile || { birthDate: '', sex: 'boy', updatedAt: 0 },
     bagChecklist: serverState.bagChecklist || null,
-    diaperTracker: mergedDiaperOnPurge
+    diaperTracker: mergedDiaperOnPurge,
+    roleConfig: normalizeRoleConfig_(serverState.roleConfig),
+    quickSettings: serverState.quickSettings || null
   });
 
   var keptList = Object.keys(keptMap).map(function (k) { return keptMap[k]; });
@@ -579,6 +619,9 @@ function handleArchivePurge_(body) {
 
 function handleCloudBackup_(body) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var stateSheet = ensureStateSheet_(ss);
+  var denied = requireAdminIfLocked_(body, readState_(stateSheet));
+  if (denied) return denied;
   var backupInfo = saveCloudSnapshotInternal_(ss, body.deviceName);
   return jsonOut({
     ok: true,
@@ -591,7 +634,11 @@ function handleCloudBackup_(body) {
   });
 }
 
-function handleGetCloudBackup_() {
+function handleGetCloudBackup_(body) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var stateSheet = ensureStateSheet_(ss);
+  var denied = requireAdminIfLocked_(body, readState_(stateSheet));
+  if (denied) return denied;
   var folder = getOrCreateFolderByName_(CLOUD_DB_FOLDER_NAME);
   var parsed = readJsonFileInFolder_(folder, BACKUP_FILE_NAME);
   if (!parsed || !Array.isArray(parsed.records)) {
@@ -840,7 +887,9 @@ function readState_(sheet) {
     purgeMeta: { purgedAt: 0, cutoffMs: 0 },
     babyProfile: { birthDate: '', sex: 'boy', updatedAt: 0 },
     bagChecklist: null,
-    diaperTracker: null
+    diaperTracker: null,
+    roleConfig: normalizeRoleConfig_(null),
+    quickSettings: null
   };
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return result;
@@ -854,6 +903,8 @@ function readState_(sheet) {
       if (vals[i][0] === 'babyProfile' && vals[i][1]) result.babyProfile = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'bagChecklist' && vals[i][1]) result.bagChecklist = JSON.parse(vals[i][1]);
       if (vals[i][0] === 'diaperTracker' && vals[i][1]) result.diaperTracker = JSON.parse(vals[i][1]);
+      if (vals[i][0] === 'roleConfig' && vals[i][1]) result.roleConfig = normalizeRoleConfig_(JSON.parse(vals[i][1]));
+      if (vals[i][0] === 'quickSettings' && vals[i][1]) result.quickSettings = JSON.parse(vals[i][1]);
     } catch (_) {}
   }
   return result;
@@ -867,7 +918,9 @@ function serializeStateRows_(state) {
     ['purgeMeta', JSON.stringify((state && state.purgeMeta) || { purgedAt: 0, cutoffMs: 0 })],
     ['babyProfile', JSON.stringify((state && state.babyProfile) || { birthDate: '', sex: 'boy', updatedAt: 0 })],
     ['bagChecklist', JSON.stringify((state && state.bagChecklist) || null)],
-    ['diaperTracker', JSON.stringify((state && state.diaperTracker) || null)]
+    ['diaperTracker', JSON.stringify((state && state.diaperTracker) || null)],
+    ['roleConfig', JSON.stringify(normalizeRoleConfig_(state && state.roleConfig))],
+    ['quickSettings', JSON.stringify((state && state.quickSettings) || null)]
   ];
 }
 
@@ -885,6 +938,172 @@ function writeState_(sheet, state) {
   sheet.clearContents();
   sheet.appendRow(['key', 'json']);
   sheet.getRange(2, 1, rows.length, 2).setValues(rows);
+}
+
+/* ==========================================================================
+   v1.5.8 2-Tier Admin/Family Auth Helpers (Password stored in Script Properties)
+   ========================================================================== */
+
+function getAdminPassword_() {
+  try {
+    var prop = PropertiesService.getScriptProperties().getProperty('ADMIN_PASSWORD');
+    if (prop && String(prop).trim()) return String(prop).trim();
+  } catch (_) {}
+  return String(ADMIN_PASSWORD || '').trim();
+}
+
+function constantTimeEqual_(a, b) {
+  var sa = String(a || '');
+  var sb = String(b || '');
+  var len = Math.max(sa.length, sb.length);
+  var diff = sa.length ^ sb.length;
+  for (var i = 0; i < len; i++) {
+    var ca = i < sa.length ? sa.charCodeAt(i) : 0;
+    var cb = i < sb.length ? sb.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+function computeAdminToken_(adminPwd) {
+  var raw = String(adminPwd || '') + '::' + String(FAMILY_SECRET || '') + '::bb_admin_v1';
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw, Utilities.Charset.UTF_8);
+  var hex = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var v = (bytes[i] + 256) % 256;
+    hex += (v < 16 ? '0' : '') + v.toString(16);
+  }
+  return hex;
+}
+
+function isAdminRequest_(body) {
+  var adminPwd = getAdminPassword_();
+  if (!adminPwd || !body) return false;
+  var expectedToken = computeAdminToken_(adminPwd);
+  if (body.adminToken && constantTimeEqual_(String(body.adminToken).trim(), expectedToken)) return true;
+  if (body.adminPassword && constantTimeEqual_(String(body.adminPassword).trim(), adminPwd)) return true;
+  return false;
+}
+
+function normalizeRoleConfig_(raw) {
+  var p = raw && typeof raw === 'object' ? raw : {};
+  var upd = Number(p.updatedAt);
+  return {
+    enabled: p.enabled === true,
+    lockSync: p.lockSync !== false,
+    hideQuickSettings: p.hideQuickSettings !== false,
+    diaperReadOnly: p.diaperReadOnly !== false,
+    hideNewbornTodo: p.hideNewbornTodo !== false,
+    updatedAt: isFinite(upd) && upd > 0 ? Math.floor(upd) : 0
+  };
+}
+
+function requireAdminIfLocked_(body, serverState) {
+  var adminPwd = getAdminPassword_();
+  if (!adminPwd) return null;
+  var cfg = normalizeRoleConfig_(serverState && serverState.roleConfig);
+  if (cfg.enabled && cfg.lockSync && !isAdminRequest_(body)) {
+    return jsonOut({ ok: false, code: 'ADMIN_REQUIRED', error: '此操作僅限管理員執行' });
+  }
+  return null;
+}
+
+function mergeBagChecklist_(serverBag, clientBag, allowTodoWrite) {
+  var merged = mergeTimestampedObj_(serverBag, clientBag);
+  if (!allowTodoWrite && merged && typeof merged === 'object') {
+    var sOk = serverBag && typeof serverBag === 'object';
+    return {
+      activeScenario: merged.activeScenario,
+      lists: merged.lists,
+      newbornTodos: (sOk && Array.isArray(serverBag.newbornTodos)) ? serverBag.newbornTodos : [],
+      newbornTodosInitialized: sOk ? Boolean(serverBag.newbornTodosInitialized) : false,
+      updatedAt: Number(merged.updatedAt) || (sOk ? Number(serverBag.updatedAt) : 0) || 0
+    };
+  }
+  return merged;
+}
+
+function filterBagChecklistForClient_(bag, hideTodos) {
+  if (!hideTodos || !bag || typeof bag !== 'object') return bag;
+  return {
+    activeScenario: bag.activeScenario,
+    lists: bag.lists,
+    newbornTodos: [],
+    newbornTodosInitialized: true,
+    updatedAt: Number(bag.updatedAt) || 0
+  };
+}
+
+function handleVerifyAdmin_(body) {
+  var adminPwd = getAdminPassword_();
+  if (!adminPwd) {
+    return jsonOut({
+      ok: false,
+      code: 'ADMIN_NOT_CONFIGURED',
+      error: 'Apps Script 尚未設定 ADMIN_PASSWORD（請到「專案設定 → 指令碼屬性」新增）',
+      serverAuth: { supportsRoles: true, adminConfigured: false, isAdmin: false }
+    });
+  }
+  if (!isAdminRequest_(body)) {
+    return jsonOut({
+      ok: false,
+      code: 'ADMIN_PASSWORD_INVALID',
+      error: '管理員密碼錯誤',
+      serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: false }
+    });
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var serverState = readState_(ensureStateSheet_(ss));
+  return jsonOut({
+    ok: true,
+    version: APP_BACKEND_VERSION,
+    adminToken: computeAdminToken_(adminPwd),
+    roleConfig: normalizeRoleConfig_(serverState.roleConfig),
+    quickSettings: serverState.quickSettings || null,
+    bagChecklist: serverState.bagChecklist || null,
+    serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: true }
+  });
+}
+
+function handleUpdateRoleConfig_(body) {
+  var adminPwd = getAdminPassword_();
+  if (!adminPwd) {
+    return jsonOut({
+      ok: false,
+      code: 'ADMIN_NOT_CONFIGURED',
+      error: 'Apps Script 尚未設定 ADMIN_PASSWORD',
+      serverAuth: { supportsRoles: true, adminConfigured: false, isAdmin: false }
+    });
+  }
+  if (!isAdminRequest_(body)) {
+    return jsonOut({
+      ok: false,
+      code: 'ADMIN_REQUIRED',
+      error: '需要管理員身分先可修改權限設定',
+      serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: false }
+    });
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var stateSheet = ensureStateSheet_(ss);
+  var serverState = readState_(stateSheet);
+  var prevCfg = normalizeRoleConfig_(serverState.roleConfig);
+  var incoming = normalizeRoleConfig_(body.roleConfig);
+  var nextCfg = {
+    enabled: incoming.enabled,
+    lockSync: incoming.lockSync,
+    hideQuickSettings: incoming.hideQuickSettings,
+    diaperReadOnly: incoming.diaperReadOnly,
+    hideNewbornTodo: incoming.hideNewbornTodo,
+    updatedAt: Math.max(Date.now(), prevCfg.updatedAt + 1)
+  };
+  serverState.roleConfig = nextCfg;
+  writeState_(stateSheet, serverState);
+  return jsonOut({
+    ok: true,
+    version: APP_BACKEND_VERSION,
+    roleConfig: nextCfg,
+    serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: true }
+  });
 }
 
 function mergeTimestampedObj_(serverObj, clientObj) {

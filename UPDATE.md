@@ -3,8 +3,34 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.7t`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.8（2026-12-31）— 2 層家庭權限預留（預設關閉）、快捷設定雲端同步及 `Code.gs v1.5.8`（⚠️ 待電腦部署）
+
+> **⚠️ 新版 `server/Code.gs v1.5.8` 待電腦部署提示**：
+> 本版本**預設完全休眠（`roleConfig.enabled = false`）**，即使暫時唔更新 `Code.gs` 或唔設定 `ADMIN_PASSWORD`，現有所有手機依然 100% 正常運作、權限全開、零報錯。日後用電腦想正式啟用 2 層權限時，只需 3 步：
+> 1. 開啟 Google Sheets →「擴充功能 → Apps Script」，貼上新版 `server/Code.gs`（保留原本 `FAMILY_SECRET`）。
+> 2. 左側「專案設定（齒輪）→ 指令碼屬性」新增 **`ADMIN_PASSWORD`**（管理員密碼，你同另一半共用一組，**切勿寫入 GitHub**）。
+> 3. 按「部署 → 管理部署作業 → 編輯 → 版本揀『新版本』→ 部署」（**免重新授權、免改 `/exec` 網址**）。
+
+- **2 層家庭權限核心與向下兼容（`core/utils-constants.js`、`core/utils-views.js`、`core/db.js`、`core/sync.js`、`core/app-shell.js`）**：
+  - 區分 **`管理員`**（你＋另一半共用 `ADMIN_PASSWORD`）與 **`一般家人`**（長輩／父母）。
+  - 新增 `DEFAULT_ROLE_CONFIG`、`normalizeRoleConfig()`、`mergeRoleConfig()`、`computeEffectivePermissions()`：只有當「已連雙雲端 × 後端為 `v1.5.8` × 已設 `ADMIN_PASSWORD` × 總開關開啟 × 本機未解鎖管理員」五項同時成立，先會啟動家人限制；否則一律維持全開（`role: 'open'`）。
+  - `core/sync.js` 新增 `verifyAdminPassword()`、`lockAdminSession()`、`saveRoleConfigToCloud()`；舊版 `Code.gs` 唔識新 action 時會明確提示尚未升級而唔會崩潰。
+- **4 項可獨立開關嘅家人限制（`index.html`、`base.css`、`core/shell-ui.js`、`core/shell-modals.js`、`modules/mod-more.js`、`modules/mod-diaper.js`、`modules/mod-diaper-stock.js`、`modules/mod-newborn-todo.js`、`modules/mod-record-panels.js`）**：
+  1. **鎖住雙雲端同步／備份／封存**：家人貼完邀請碼即自動套用限制；頂部同步掣改開精簡「🔒 已鎖定」彈窗（保留「立即同步」與管理員解鎖框），並於「分享」彈窗隱藏「☁️ 雙雲端設定」及「全庫 JSON 備份／還原」（保留複製文字／分享／CSV）。
+  2. **隱藏快捷設定並同步管理員設定**：隱藏「更多 → 快捷設定」及「管理自定義」掣，改為自動套用管理員雲端同步嘅 `quickSettings`。
+  3. **尿片格價與存貨倉唯讀**：顯示唯讀提示橫幅，隱藏 OCR Cap 圖／新增／編輯／刪除／買入加倉／手動清點／`+1/-1` 調整／自動扣數切換掣，只保留查睇格價、排行榜、開網店連結及存貨狀態。
+  4. **完全隱藏新生兒待辦清單**：隱藏「更多」入口及直接切換攔截，後端同時過濾回傳內容避免待辦資料傳至家人手機。
+- **快捷設定雲端同步與離線備份（`core/utils-views.js`、`core/db.js`、`core/sync.js`、`core/app-shell.js`、`core/shell-modals.js`）**：
+  - 新增 `quickSettings`（常用奶量、泵奶拉桿每格、各類快捷備註標籤）雲端同步及 JSON 備份還原；透過 `isApplyingRemoteQuickSettings` 防止套用遠端設定時反向觸發無限同步迴圈。
+- **Google Apps Script 後端範本升級 `v1.5.8`（`server/Code.gs`）**：
+  - 新增 `ADMIN_PASSWORD = ''` 留空佔位符（優先讀取指令碼屬性）、`verifyAdmin` / `updateRoleConfig` 路由、HMAC/SHA-256 `adminToken` 驗證、`constantTimeEqual_()`、後端 `requireAdminIfLocked_()` 保護備份／還原／冷封存。
+  - `State` 工作表由 7 列擴展至 9 列（新增 `roleConfig`、`quickSettings`），並透過 `mergeBagChecklist_()` 確保家人裝置傳上嚟嘅已遮蔽 `newbornTodos: []` 絕對唔會蓋走管理員待辦資料。
+- **版本、快取與測試對齊 `v1.5.8`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`、`BUGFIX.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.8`，新增 `v1.5.8-1` 至 `v1.5.8-4` 共 4 組測試（總數 90 組）。
 
 ---
 

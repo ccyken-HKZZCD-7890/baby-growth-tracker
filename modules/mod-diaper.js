@@ -152,7 +152,15 @@ function applyOcrItemToForm(item) {
    2. 儲存、編輯、刪除格價項目
    ========================================================================== */
 
+function isDiaperReadOnly() {
+  return Boolean(ctx && typeof ctx.getPermissions === 'function' && ctx.getPermissions().diaperReadOnly);
+}
+
 async function savePriceEntry({ alsoBuyToStock = false } = {}) {
+  if (isDiaperReadOnly()) {
+    ctx.toast('👁 目前為唯讀模式，只有管理員可修改尿片格價與存貨');
+    return;
+  }
   local.priceFormError = '';
   const check = ctx.utils.validateDiaperPriceInput({
     id: local.editingPriceId || undefined,
@@ -198,6 +206,7 @@ async function savePriceEntry({ alsoBuyToStock = false } = {}) {
 }
 
 async function saveBatchCandidates() {
+  if (isDiaperReadOnly()) return;
   const picked = local.batchCandidates.filter((c) => c.checked);
   if (picked.length === 0) {
     ctx.toast('請最少剔選 1 款可完整計算單價嘅貨品');
@@ -234,6 +243,7 @@ async function saveBatchCandidates() {
 }
 
 async function deletePriceWithUndo(priceItem) {
+  if (isDiaperReadOnly()) return;
   const st = ctx.getState();
   const prevSnapshot = ctx.utils.normalizeDiaperTracker(st.diaperTracker);
   const now = Date.now();
@@ -791,52 +801,60 @@ function buildPriceRankingSection(tracker) {
             el('span', { class: 'dp-unit-per', text: '每片' })
           ])
         ]),
-        el('div', { class: 'dp-card-actions' }, [
-          item.sourceUrl
-            ? el('a', {
-                class: 'btn-mini dp-link-btn',
-                href: item.sourceUrl,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                text: '🔗 開網頁'
+        (() => {
+          const readOnly = isDiaperReadOnly();
+          const btns = [
+            item.sourceUrl
+              ? el('a', {
+                  class: 'btn-mini dp-link-btn',
+                  href: item.sourceUrl,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  text: '🔗 開網頁'
+                })
+              : null
+          ];
+          if (!readOnly) {
+            btns.push(
+              el('button', {
+                type: 'button',
+                class: 'btn-mini btn-accent',
+                text: '🛒 按此價加存貨',
+                onClick: () => stockCtrl.openBuyFromPriceModal(item)
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-row-action',
+                text: '編輯',
+                onClick: () => {
+                  local.editingPriceId = item.id;
+                  local.ocrFilledBanner = '';
+                  local.priceForm = {
+                    brand: item.brand,
+                    series: item.series || '',
+                    size: item.size,
+                    diaperKind: item.diaperKind,
+                    totalPrice: String(item.totalPrice),
+                    piecesPerPack: String(item.piecesPerPack),
+                    packCount: String(item.packCount),
+                    sourceName: item.sourceName || '',
+                    sourceUrl: item.sourceUrl || '',
+                    promoNote: item.promoNote || ''
+                  };
+                  local.savedScrollTop = 0;
+                  render(false);
+                }
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-row-action btn-row-delete',
+                text: '刪除',
+                onClick: () => deletePriceWithUndo(item)
               })
-            : null,
-          el('button', {
-            type: 'button',
-            class: 'btn-mini btn-accent',
-            text: '🛒 按此價加存貨',
-            onClick: () => stockCtrl.openBuyFromPriceModal(item)
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action',
-            text: '編輯',
-            onClick: () => {
-              local.editingPriceId = item.id;
-              local.ocrFilledBanner = '';
-              local.priceForm = {
-                brand: item.brand,
-                series: item.series || '',
-                size: item.size,
-                diaperKind: item.diaperKind,
-                totalPrice: String(item.totalPrice),
-                piecesPerPack: String(item.piecesPerPack),
-                packCount: String(item.packCount),
-                sourceName: item.sourceName || '',
-                sourceUrl: item.sourceUrl || '',
-                promoNote: item.promoNote || ''
-              };
-              local.savedScrollTop = 0;
-              render(false);
-            }
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action btn-row-delete',
-            text: '刪除',
-            onClick: () => deletePriceWithUndo(item)
-          })
-        ])
+            );
+          }
+          return btns.some(Boolean) ? el('div', { class: 'dp-card-actions' }, btns) : null;
+        })()
       ]));
     });
   };
@@ -914,14 +932,25 @@ function render(preserveScroll = true) {
   ]));
 
   // 3. Scrollable Content
+  const readOnly = isDiaperReadOnly();
+  const contentChildren = [];
+  if (readOnly) {
+    contentChildren.push(el('div', {
+      class: 'storage-banner dp-readonly-banner',
+      role: 'status',
+      text: '👁 家人唯讀模式：可查睇格價及存貨，新增或調整數量請由管理員處理。'
+    }));
+  }
   if (local.subTab === 'price') {
-    scrollBody.appendChild(el('div', { class: 'dp-section-stack' }, [
-      ocrUi.buildOcrIntakeCard(),
-      buildPriceEntryFormCard(tracker),
-      buildPriceRankingSection(tracker)
-    ]));
+    if (!readOnly) {
+      contentChildren.push(ocrUi.buildOcrIntakeCard());
+      contentChildren.push(buildPriceEntryFormCard(tracker));
+    }
+    contentChildren.push(buildPriceRankingSection(tracker));
+    scrollBody.appendChild(el('div', { class: 'dp-section-stack' }, contentChildren));
   } else {
-    scrollBody.appendChild(stockCtrl.buildStockWarehouseSection(tracker, st.records, stockSnap));
+    contentChildren.push(stockCtrl.buildStockWarehouseSection(tracker, st.records, stockSnap));
+    scrollBody.appendChild(el('div', { class: 'dp-section-stack' }, contentChildren));
   }
 
   panel.appendChild(fixedTop);
@@ -951,7 +980,7 @@ export default {
       document.removeEventListener('paste', boundPasteHandler);
     }
     boundPasteHandler = (e) => {
-      if (!rootEl) return;
+      if (!rootEl || isDiaperReadOnly()) return;
       const imgFile = ocrUi.extractImageFromClipboardEvent(e);
       if (!imgFile) return;
       e.preventDefault();
@@ -974,7 +1003,7 @@ export default {
   },
   onDataChange(source) {
     if (!rootEl || local.ocrBusy) return;
-    if (source === 'sync_merged' || source === 'backup_restored' || source === 'record_saved' || source === 'record_deleted' || source === 'record_restored') {
+    if (source === 'permissions_updated' || source === 'sync_merged' || source === 'backup_restored' || source === 'record_saved' || source === 'record_deleted' || source === 'record_restored') {
       render(true);
     }
   }

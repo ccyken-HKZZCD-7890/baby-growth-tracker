@@ -15,6 +15,8 @@ import {
   normalizeBabyProfile,
   normalizeBagChecklist,
   normalizeDiaperTracker,
+  normalizeRoleConfig,
+  normalizeQuickSettings,
   sanitizeTimersBundle,
   createDefaultTimers,
   createEmptyHandover,
@@ -503,6 +505,28 @@ export function createUnifiedDB(customDbName) {
     return setStateValue('theme', theme);
   }
 
+  async function getRoleConfig() {
+    const v = await getStateValue('role_config_v1', null);
+    return normalizeRoleConfig(v);
+  }
+
+  async function saveRoleConfig(cfg) {
+    const clean = normalizeRoleConfig(cfg);
+    await setStateValue('role_config_v1', clean);
+    return clean;
+  }
+
+  async function getQuickSettings() {
+    const v = await getStateValue('quick_settings_v1', null);
+    return normalizeQuickSettings(v);
+  }
+
+  async function saveQuickSettings(qs) {
+    const clean = normalizeQuickSettings(qs);
+    await setStateValue('quick_settings_v1', clean);
+    return clean;
+  }
+
   function sanitizeSyncConfig(raw) {
     const p = raw && typeof raw === 'object' ? raw : {};
     return {
@@ -513,7 +537,11 @@ export function createUnifiedDB(customDbName) {
       lastPurgedAt: Number.isFinite(Number(p.lastPurgedAt)) ? Number(p.lastPurgedAt) : 0,
       lastBackupAt: Number.isFinite(Number(p.lastBackupAt)) ? Number(p.lastBackupAt) : 0,
       dirty: Boolean(p.dirty),
-      growthDirty: Boolean(p.growthDirty)
+      growthDirty: Boolean(p.growthDirty),
+      adminToken: typeof p.adminToken === 'string' ? p.adminToken.trim().slice(0, 128) : '',
+      isAdmin: Boolean(p.isAdmin),
+      serverSupportsRoles: Boolean(p.serverSupportsRoles),
+      adminConfigured: Boolean(p.adminConfigured)
     };
   }
 
@@ -919,6 +947,10 @@ export function createUnifiedDB(customDbName) {
     saveDiaperOcrConfig,
     getTheme,
     saveTheme,
+    getRoleConfig,
+    saveRoleConfig,
+    getQuickSettings,
+    saveQuickSettings,
     getSyncConfig,
     saveSyncConfig,
     putPhoto,

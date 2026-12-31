@@ -73,10 +73,39 @@ function initAppShell() {
     babyProfile: Utils.normalizeBabyProfile(null),
     bagChecklist: Utils.normalizeBagChecklist(null),
     diaperTracker: Utils.normalizeDiaperTracker(null),
+    roleConfig: Utils.normalizeRoleConfig(null),
+    quickSettings: Utils.readLocalQuickSettingsSnapshot(),
+    serverAuth: {
+      supportsRoles: false,
+      adminConfigured: false,
+      isAdmin: false
+    },
     theme: 'light',
     activeTab: 'record',
     selectedDateKey: Utils.toLocalDateKey(Date.now())
   };
+
+  function getPermissions() {
+    return Utils.computeEffectivePermissions({
+      roleConfig: state.roleConfig,
+      isAdmin: Boolean(state.serverAuth && state.serverAuth.isAdmin),
+      syncConfigured: Boolean(syncReady && sync && sync.isConfigured()),
+      serverSupportsRoles: Boolean(state.serverAuth && state.serverAuth.supportsRoles),
+      adminConfigured: Boolean(state.serverAuth && state.serverAuth.adminConfigured)
+    });
+  }
+
+  function permKey(p) {
+    return [
+      p.role,
+      p.isAdmin ? 1 : 0,
+      p.restrictionsActive ? 1 : 0,
+      p.lockSync ? 1 : 0,
+      p.hideQuickSettings ? 1 : 0,
+      p.diaperReadOnly ? 1 : 0,
+      p.hideNewbornTodo ? 1 : 0
+    ].join('|');
+  }
 
   const loadedModules = new Map();
   const loadingModules = new Map();
@@ -500,6 +529,7 @@ function initAppShell() {
   }
 
   async function updateCustomTypes(nextList) {
+    if (getPermissions().hideQuickSettings) return state.customTypes;
     state.customTypes = await db.saveCustomTypes(nextList);
     notifyActiveModule('custom_types_updated');
     scheduleSync();
@@ -538,6 +568,7 @@ function initAppShell() {
   }
 
   async function updateDiaperTracker(nextTracker, msg, undoFn) {
+    if (getPermissions().diaperReadOnly) return state.diaperTracker;
     state.diaperTracker = await db.saveDiaperTracker(nextTracker);
     notifyActiveModule('diaper_tracker_updated');
     if (msg) toast(msg, typeof undoFn === 'function' ? undoFn : undefined);
@@ -546,6 +577,7 @@ function initAppShell() {
   }
 
   async function restoreFromBackupJson(rawSnapshot) {
+    const prevQsUpd = Number(state.quickSettings && state.quickSettings.updatedAt) || 0;
     const merged = Utils.parseAndMergeBackupSnapshot({
       records: state.records,
       growth: state.growth,
@@ -553,7 +585,8 @@ function initAppShell() {
       handover: state.handover,
       babyProfile: state.babyProfile,
       bagChecklist: state.bagChecklist,
-      diaperTracker: state.diaperTracker
+      diaperTracker: state.diaperTracker,
+      quickSettings: state.quickSettings
     }, rawSnapshot, Date.now());
 
     if (!merged.valid) return merged;
@@ -565,12 +598,77 @@ function initAppShell() {
     state.babyProfile = await db.saveBabyProfile(merged.babyProfile);
     state.bagChecklist = await db.saveBagChecklist(merged.bagChecklist);
     state.diaperTracker = await db.saveDiaperTracker(merged.diaperTracker);
+    if (merged.quickSettings) {
+      state.quickSettings = await db.saveQuickSettings(merged.quickSettings);
+      if (state.quickSettings.updatedAt > prevQsUpd) {
+        Utils.applyQuickSettingsToLocal(state.quickSettings);
+      }
+    }
     await ensureGrowthLinkedRecords();
 
     notifyActiveModule('backup_restored');
     scheduleSync({ growth: true });
     scheduleSync();
     return merged;
+  }
+
+  async function verifyAdminPassword(password) {
+    if (!syncReady || !sync || typeof sync.verifyAdminPassword !== 'function') {
+      return { ok: false, error: '同步引擎尚未就緒' };
+    }
+    const prevQsUpd = Number(state.quickSettings && state.quickSettings.updatedAt) || 0;
+    const res = await sync.verifyAdminPassword(password);
+    if (!res || !res.ok) return res || { ok: false, error: '驗證失敗' };
+
+    state.serverAuth = {
+      supportsRoles: true,
+      adminConfigured: true,
+      isAdmin: true
+    };
+    if (res.roleConfig) {
+      state.roleConfig = Utils.normalizeRoleConfig(res.roleConfig);
+    }
+    if (res.bagChecklist) {
+      state.bagChecklist = Utils.normalizeBagChecklist(res.bagChecklist);
+    }
+    if (res.quickSettings) {
+      state.quickSettings = Utils.normalizeQuickSettings(res.quickSettings);
+      if (state.quickSettings.updatedAt > prevQsUpd) {
+        Utils.applyQuickSettingsToLocal(state.quickSettings);
+      }
+    }
+    notifyActiveModule('permissions_updated');
+    await sync.syncNow({ silent: true, includeGrowth: false, skipPhotos: true });
+    return res;
+  }
+
+  async function lockAdminSession() {
+    if (!syncReady || !sync || typeof sync.lockAdminSession !== 'function') {
+      return { ok: false, error: '同步引擎尚未就緒' };
+    }
+    state.serverAuth = {
+      ...state.serverAuth,
+      isAdmin: false
+    };
+    await sync.lockAdminSession();
+    notifyActiveModule('permissions_updated');
+    const perms = getPermissions();
+    if ((state.activeTab === 'newborn-todo' && perms.hideNewbornTodo) ||
+        (state.activeTab === 'quick-settings' && perms.hideQuickSettings)) {
+      await switchTab('more');
+    }
+    return { ok: true };
+  }
+
+  async function updateRoleConfig(nextCfg) {
+    if (!syncReady || !sync || typeof sync.saveRoleConfigToCloud !== 'function') {
+      return { ok: false, error: '同步引擎尚未就緒' };
+    }
+    const res = await sync.saveRoleConfigToCloud(nextCfg);
+    if (!res || !res.ok) return res || { ok: false, error: '儲存權限設定失敗' };
+    state.roleConfig = Utils.normalizeRoleConfig(res.roleConfig);
+    notifyActiveModule('permissions_updated');
+    return res;
   }
 
   async function fastSyncBeforeSave(timeoutMs = SHELL_CONSTANTS.FAST_SYNC_TIMEOUT_MS) {
@@ -590,6 +688,7 @@ function initAppShell() {
     whitenoise: WhiteNoise,
     get sync() { return sync; },
     get photo() { return photo; },
+    getPermissions,
     getState: () => ({
       records: state.records,
       growth: state.growth,
@@ -599,6 +698,9 @@ function initAppShell() {
       babyProfile: state.babyProfile,
       bagChecklist: state.bagChecklist,
       diaperTracker: state.diaperTracker,
+      roleConfig: state.roleConfig,
+      quickSettings: state.quickSettings,
+      serverAuth: state.serverAuth,
       activeTab: state.activeTab,
       selectedDateKey: state.selectedDateKey,
       theme: state.theme
@@ -615,6 +717,9 @@ function initAppShell() {
     updateBabyProfile,
     updateBagChecklist,
     updateDiaperTracker,
+    verifyAdminPassword,
+    lockAdminSession,
+    updateRoleConfig,
     restoreFromBackupJson,
     buildSessionRecordId,
     findCompletedSessionRecord,
@@ -637,6 +742,17 @@ function initAppShell() {
 
   async function switchTab(tabId, opts = {}) {
     if (!MODULE_MAP[tabId]) return;
+    const perms = getPermissions();
+    if (tabId === 'newborn-todo' && perms.hideNewbornTodo) {
+      toast('🔒 新生兒待辦清單僅限管理員查閱');
+      if (state.activeTab !== 'more') return switchTab('more');
+      return;
+    }
+    if (tabId === 'quick-settings' && perms.hideQuickSettings) {
+      toast('🔒 快捷設定僅限管理員修改');
+      if (state.activeTab !== 'more') return switchTab('more');
+      return;
+    }
     const seq = ++tabSwitchSeq;
     state.activeTab = tabId;
 
@@ -844,6 +960,13 @@ function initAppShell() {
       }
     });
 
+    window.addEventListener(Utils.QUICK_SETTINGS_DIRTY_EVENT, async () => {
+      if (getPermissions().hideQuickSettings) return;
+      const snap = Utils.readLocalQuickSettingsSnapshot();
+      state.quickSettings = await db.saveQuickSettings(snap);
+      scheduleSync({ skipPhotos: true, delayMs: 1200 });
+    });
+
     modalHub.bindModalEvents();
   }
 
@@ -863,9 +986,15 @@ function initAppShell() {
         handover: state.handover,
         babyProfile: state.babyProfile,
         bagChecklist: state.bagChecklist,
-        diaperTracker: state.diaperTracker
+        diaperTracker: state.diaperTracker,
+        roleConfig: state.roleConfig,
+        quickSettings: state.quickSettings
       }),
       onMerged: async (merged) => {
+        const prevPermsKey = permKey(getPermissions());
+        const prevQs = state.quickSettings;
+        const prevQsUpd = Number(prevQs && prevQs.updatedAt) || 0;
+
         state.records = Utils.sortRecordsDesc((merged.records || []).map(Utils.normalizeRecord).filter(Boolean));
         state.growth = (merged.growth || []).map(Utils.normalizeGrowthItem).filter(Boolean);
         state.customTypes = (merged.customTypes || []).map(Utils.normalizeCustomType).filter(Boolean);
@@ -879,9 +1008,39 @@ function initAppShell() {
         if (merged.diaperTracker !== undefined) {
           state.diaperTracker = Utils.normalizeDiaperTracker(merged.diaperTracker);
         }
+        if (merged.roleConfig !== undefined) {
+          state.roleConfig = Utils.normalizeRoleConfig(merged.roleConfig);
+        }
+        if (merged.serverAuth !== undefined) {
+          state.serverAuth = {
+            supportsRoles: Boolean(merged.serverAuth.supportsRoles),
+            adminConfigured: Boolean(merged.serverAuth.adminConfigured),
+            isAdmin: Boolean(merged.serverAuth.isAdmin)
+          };
+        }
+        if (merged.quickSettings !== undefined) {
+          state.quickSettings = Utils.normalizeQuickSettings(merged.quickSettings);
+        }
+
+        const nextPerms = getPermissions();
+        if (state.quickSettings && (
+          state.quickSettings.updatedAt > prevQsUpd ||
+          (nextPerms.hideQuickSettings && JSON.stringify(state.quickSettings) !== JSON.stringify(prevQs))
+        )) {
+          Utils.applyQuickSettingsToLocal(state.quickSettings);
+        }
+
         await persistTimerState(merged.timers, { schedule: false, notify: false });
         await ensureGrowthLinkedRecords();
         notifyActiveModule('sync_merged');
+
+        if (permKey(nextPerms) !== prevPermsKey) {
+          notifyActiveModule('permissions_updated');
+          if ((state.activeTab === 'newborn-todo' && nextPerms.hideNewbornTodo) ||
+              (state.activeTab === 'quick-settings' && nextPerms.hideQuickSettings)) {
+            await switchTab('more');
+          }
+        }
 
         if (merged.conflictWarning) {
           toast('⚠️ ' + merged.conflictWarning);
@@ -906,6 +1065,10 @@ function initAppShell() {
       getPhoto: () => photo,
       getState: () => appContext.getState(),
       actions: {
+        getPermissions,
+        verifyAdminPassword,
+        lockAdminSession,
+        updateRoleConfig,
         saveRecord,
         deleteRecordWithUndo,
         pickAndAttachDiaperPhoto,
@@ -928,10 +1091,11 @@ function initAppShell() {
     }
 
     const migRes = await db.migrateFromV09IfNeeded();
-    const [records, growth, stateMap] = await Promise.all([
+    const [records, growth, stateMap, syncCfg] = await Promise.all([
       db.getAllRecords(),
       db.getAllGrowth(),
-      db.getAllStateEntries()
+      db.getAllStateEntries(),
+      db.getSyncConfig()
     ]);
 
     const timers = stateMap.timers ? Utils.sanitizeTimersBundle(stateMap.timers) : Utils.createDefaultTimers();
@@ -940,6 +1104,13 @@ function initAppShell() {
     const babyProfile = Utils.normalizeBabyProfile(stateMap.baby_profile_v1);
     const bagChecklist = Utils.normalizeBagChecklist(stateMap.mama_bag_checklist_v1);
     const diaperTracker = Utils.normalizeDiaperTracker(stateMap.diaper_tracker_v1);
+    const roleConfig = Utils.normalizeRoleConfig(stateMap.role_config_v1);
+    const localQs = Utils.readLocalQuickSettingsSnapshot();
+    const dbQs = Utils.normalizeQuickSettings(stateMap.quick_settings_v1);
+    const quickSettings = Utils.mergeQuickSettings(localQs, dbQs);
+    if (dbQs.updatedAt > localQs.updatedAt) {
+      Utils.applyQuickSettingsToLocal(dbQs);
+    }
     const savedTheme = (stateMap.theme === 'light' || stateMap.theme === 'dark') ? stateMap.theme : null;
 
     state.records = records;
@@ -949,6 +1120,13 @@ function initAppShell() {
     state.babyProfile = babyProfile;
     state.bagChecklist = bagChecklist;
     state.diaperTracker = diaperTracker;
+    state.roleConfig = roleConfig;
+    state.quickSettings = quickSettings;
+    state.serverAuth = {
+      supportsRoles: Boolean(syncCfg && syncCfg.serverSupportsRoles),
+      adminConfigured: Boolean(syncCfg && syncCfg.adminConfigured),
+      isAdmin: Boolean(syncCfg && syncCfg.isAdmin)
+    };
     const now = Date.now();
     const resolved = Utils.resolveDualRunningTimers(timers, now);
     const reconciled = reconcileTimersWithRecords({ feed: resolved.feed, sleep: resolved.sleep }, state.records, now);

@@ -126,10 +126,19 @@ function updateTodoCardLive() {
   todoSubEl.textContent = formatTodoHubStatus();
 }
 
+function isPermFlag(key) {
+  if (!ctx || typeof ctx.getPermissions !== 'function') return false;
+  return Boolean(ctx.getPermissions()[key]);
+}
+
 function render() {
   if (!rootEl || !ctx) return;
   const { el, clearEl } = ctx.utils;
   clearEl(rootEl);
+
+  const hideTodo = isPermFlag('hideNewbornTodo');
+  const hideQuick = isPermFlag('hideQuickSettings');
+  const diaperRo = isPermFlag('diaperReadOnly');
 
   const wn = ctx.whitenoise ? ctx.whitenoise.getEngineState() : { isPlaying: false };
   wnSubEl = el('small', { text: formatWnCardStatus(wn) });
@@ -151,7 +160,7 @@ function render() {
   ]);
 
   const dpSnap = getDiaperHubSnapshot();
-  dpSubEl = el('small', { text: dpSnap.text });
+  dpSubEl = el('small', { text: dpSnap.text + (diaperRo ? ' · 👁 唯讀' : '') });
   dpCardEl = el('button', {
     type: 'button',
     class: 'hub-card' + (dpSnap.isLow ? ' is-warn' : ''),
@@ -186,8 +195,8 @@ function render() {
     el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
   ]);
 
-  todoSubEl = el('small', { text: formatTodoHubStatus() });
-  todoCardEl = el('button', {
+  todoSubEl = hideTodo ? null : el('small', { text: formatTodoHubStatus() });
+  todoCardEl = hideTodo ? null : el('button', {
     type: 'button',
     class: 'hub-card',
     'aria-label': '開啟新生兒待辦清單',
@@ -203,50 +212,55 @@ function render() {
     el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
   ]);
 
+  const hubCards = [
+    docCardEl,
+    todoCardEl,
+    dpCardEl,
+    wnCardEl,
+    el('button', {
+      type: 'button',
+      class: 'hub-card',
+      'aria-label': '開啟出街及去健康院媽媽袋 Checklist',
+      onClick: () => ctx.switchTab('bag')
+    }, [
+      el('div', { class: 'hub-card-left' }, [
+        el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🎒' }),
+        el('div', { class: 'hub-card-text' }, [
+          el('strong', { text: '出街／健康院媽媽袋 Checklist' }),
+          el('small', { text: '健康院覆診 · 短途出街 · 全日過夜 · 家人同步' })
+        ])
+      ]),
+      el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
+    ])
+  ];
+
+  if (!hideQuick) {
+    hubCards.push(el('button', {
+      type: 'button',
+      class: 'hub-card',
+      'aria-label': '開啟快捷備註與常用設定',
+      onClick: () => ctx.switchTab('quick-settings')
+    }, [
+      el('div', { class: 'hub-card-left' }, [
+        el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🏷️' }),
+        el('div', { class: 'hub-card-text' }, [
+          el('strong', { text: '快捷備註與常用設定' }),
+          el('small', {
+            text: '常用奶量 (' + ctx.utils.getQuickMlPresets().length + '/6) · 泵奶每格 ' + ctx.utils.getPumpSliderStep() + ' ml · 各類備註 (最多 20 粒)'
+          })
+        ])
+      ]),
+      el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
+    ]));
+  }
+
   const panel = el('section', { class: 'tab-panel' }, [
     el('div', { class: 'card-block' }, [
       el('div', { class: 'amount-header' }, [
         el('strong', { class: 'field-label', text: '🧩 育兒工具大堂' }),
         el('span', { class: 'field-hint', text: '撳到先載入・零拖慢主頁' })
       ]),
-      el('div', { class: 'hub-grid' }, [
-        docCardEl,
-        todoCardEl,
-        dpCardEl,
-        wnCardEl,
-        el('button', {
-          type: 'button',
-          class: 'hub-card',
-          'aria-label': '開啟出街及去健康院媽媽袋 Checklist',
-          onClick: () => ctx.switchTab('bag')
-        }, [
-          el('div', { class: 'hub-card-left' }, [
-            el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🎒' }),
-            el('div', { class: 'hub-card-text' }, [
-              el('strong', { text: '出街／健康院媽媽袋 Checklist' }),
-              el('small', { text: '健康院覆診 · 短途出街 · 全日過夜 · 家人同步' })
-            ])
-          ]),
-          el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
-        ]),
-        el('button', {
-          type: 'button',
-          class: 'hub-card',
-          'aria-label': '開啟快捷備註與常用設定',
-          onClick: () => ctx.switchTab('quick-settings')
-        }, [
-          el('div', { class: 'hub-card-left' }, [
-            el('span', { class: 'hub-card-emoji', 'aria-hidden': 'true', text: '🏷️' }),
-            el('div', { class: 'hub-card-text' }, [
-              el('strong', { text: '快捷備註與常用設定' }),
-              el('small', {
-                text: '常用奶量 (' + ctx.utils.getQuickMlPresets().length + '/6) · 泵奶每格 ' + ctx.utils.getPumpSliderStep() + ' ml · 各類備註 (最多 20 粒)'
-              })
-            ])
-          ]),
-          el('span', { class: 'hub-card-arrow', 'aria-hidden': 'true', text: '›' })
-        ])
-      ])
+      el('div', { class: 'hub-grid' }, hubCards)
     ]),
 
     el('div', { class: 'more-reserved-card' }, [
@@ -290,7 +304,11 @@ export default {
     todoSubEl = null;
     rootEl = null;
   },
-  onDataChange() {
+  onDataChange(source) {
+    if (source === 'permissions_updated' || source === 'sync_merged' || source === 'backup_restored') {
+      render();
+      return;
+    }
     updateDiaperCardLive();
     updateDoctorCardLive();
     updateTodoCardLive();

@@ -69,6 +69,13 @@ export function createShellModals({
      3. Sync, Drive Cold Archive & Space Care Modal
      ======================================================================== */
 
+  function getPerms() {
+    if (typeof actions.getPermissions === 'function') {
+      return actions.getPermissions();
+    }
+    return Utils.computeEffectivePermissions();
+  }
+
   function updateArchiveButtonText() {
     document.querySelectorAll('.archive-cutoff-pill').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(Number(btn.getAttribute('data-days')) === archiveDays));
@@ -76,6 +83,51 @@ export function createShellModals({
     if (ui.btnArchivePurge) {
       ui.btnArchivePurge.textContent = '📦 封存超過 ' + archiveDays + ' 日舊資料上 Google Drive 並清理本機';
     }
+  }
+
+  function renderRoleSection(sync, cfg) {
+    if (!ui.syncRoleSection || !ui.roleStatusBox) return;
+    const st = getState();
+    const roleCfg = Utils.normalizeRoleConfig(st.roleConfig);
+    const serverAuth = st.serverAuth || {};
+    const supportsRoles = Boolean(serverAuth.supportsRoles || cfg.serverSupportsRoles);
+    const adminConfigured = Boolean(serverAuth.adminConfigured || cfg.adminConfigured);
+    const isAdmin = Boolean(serverAuth.isAdmin || cfg.isAdmin);
+    const connected = Boolean(sync && sync.isConfigured());
+
+    if (ui.roleAdminUnlockBox) ui.roleAdminUnlockBox.hidden = true;
+    if (ui.roleControlsBox) ui.roleControlsBox.hidden = true;
+
+    if (!connected) {
+      ui.roleStatusBox.textContent = '尚未連線 Google 雙雲端。部署新版 Code.gs v1.5.8 並連線後，可啟用「管理員／一般家人」2 層權限。';
+      return;
+    }
+    if (!supportsRoles) {
+      ui.roleStatusBox.textContent = 'ℹ️ 偵測到雲端 Code.gs 尚未支援 2 層權限（舊版照常運作，所有人權限全開）。日後喺電腦部署 Code.gs v1.5.8 後即可開啟。';
+      return;
+    }
+    if (!adminConfigured) {
+      ui.roleStatusBox.textContent = '⚠️ 已偵測到新版 Code.gs v1.5.8，但尚未喺 Apps Script「指令碼屬性」設定 ADMIN_PASSWORD。設定完成前，所有人權限暫時全開。';
+      return;
+    }
+    if (!isAdmin) {
+      ui.roleStatusBox.textContent = roleCfg.enabled
+        ? '🔒 目前為「一般家人」檢視（部分功能已由管理員限制）。如你係管理員，請輸入密碼解鎖。'
+        : '🔓 總開關目前關閉（所有人權限全開）。如要設定 2 層權限，請先輸入管理員密碼解鎖。';
+      if (ui.roleAdminUnlockBox) ui.roleAdminUnlockBox.hidden = false;
+      if (ui.inputAdminPassword) ui.inputAdminPassword.value = '';
+      return;
+    }
+
+    ui.roleStatusBox.textContent = roleCfg.enabled
+      ? '👑 已解鎖「管理員」模式｜總開關：啟用中（家人套用下方限制）'
+      : '👑 已解鎖「管理員」模式｜總開關：關閉（全屋所有人權限全開）';
+    if (ui.chkRoleEnabled) ui.chkRoleEnabled.checked = Boolean(roleCfg.enabled);
+    if (ui.chkRoleLockSync) ui.chkRoleLockSync.checked = Boolean(roleCfg.lockSync);
+    if (ui.chkRoleHideQuick) ui.chkRoleHideQuick.checked = Boolean(roleCfg.hideQuickSettings);
+    if (ui.chkRoleDiaperRo) ui.chkRoleDiaperRo.checked = Boolean(roleCfg.diaperReadOnly);
+    if (ui.chkRoleHideTodo) ui.chkRoleHideTodo.checked = Boolean(roleCfg.hideNewbornTodo);
+    if (ui.roleControlsBox) ui.roleControlsBox.hidden = false;
   }
 
   async function refreshSyncModalInfo() {
@@ -107,10 +159,112 @@ export function createShellModals({
       ui.storageReportBox.style.whiteSpace = 'pre-line';
     }
 
+    renderRoleSection(sync, cfg);
     updateArchiveButtonText();
   }
 
+  async function openLockedSyncModal() {
+    const sync = getSync();
+    const cfg = await db.getSyncConfig();
+    const lastStr = cfg.lastSyncAt ? Utils.toLocalDateKey(cfg.lastSyncAt) + ' ' + Utils.formatTimeHM(cfg.lastSyncAt) : '尚未完成';
+    const errStr = sync && sync.getLastError() ? '｜異常：' + sync.getLastError() : '';
+
+    const statusEl = el('div', {
+      class: 'cloud-stat-card',
+      text: (sync && sync.isConfigured() ? '🟢 已連線雙雲端｜上次同步：' + lastStr : '尚未連線') + errStr
+    });
+    const pwdInput = el('input', {
+      id: 'locked-admin-pwd-input',
+      type: 'password',
+      autocomplete: 'off',
+      placeholder: '輸入管理員密碼（你／另一半）'
+    });
+    const errEl = el('p', { class: 'field-error', role: 'alert', hidden: true });
+    const unlockBtn = el('button', {
+      type: 'submit',
+      class: 'btn-primary',
+      text: '🔑 解鎖管理員'
+    });
+    const syncNowBtn = el('button', {
+      type: 'button',
+      class: 'btn-secondary',
+      text: '🔄 立即同步',
+      onClick: async () => {
+        if (!sync) return;
+        syncNowBtn.disabled = true;
+        try {
+          const res = await sync.syncNow({ silent: false, includeGrowth: true });
+          const nextCfg = await db.getSyncConfig();
+          const nextLast = nextCfg.lastSyncAt ? Utils.toLocalDateKey(nextCfg.lastSyncAt) + ' ' + Utils.formatTimeHM(nextCfg.lastSyncAt) : '尚未完成';
+          statusEl.textContent = '🟢 已連線雙雲端｜上次同步：' + nextLast + (res && !res.ok && res.error ? '｜異常：' + res.error : '');
+          if (res && res.ok) actions.toast('✅ 已完成即時同步');
+          else actions.toast('⚠️ ' + ((res && res.error) || '同步失敗'));
+        } finally {
+          syncNowBtn.disabled = false;
+        }
+      }
+    });
+
+    const form = el('form', {
+      class: 'dp-modal-stack',
+      novalidate: 'novalidate',
+      onSubmit: async (e) => {
+        e.preventDefault();
+        errEl.hidden = true;
+        const pwd = pwdInput.value.trim();
+        if (!pwd) {
+          errEl.textContent = '請先輸入管理員密碼';
+          errEl.hidden = false;
+          pwdInput.focus();
+          return;
+        }
+        if (typeof actions.verifyAdminPassword !== 'function') {
+          errEl.textContent = '管理員驗證功能尚未就緒';
+          errEl.hidden = false;
+          return;
+        }
+        unlockBtn.disabled = true;
+        try {
+          const res = await actions.verifyAdminPassword(pwd);
+          if (!res || !res.ok) {
+            errEl.textContent = (res && res.error) || '管理員密碼錯誤';
+            errEl.hidden = false;
+            return;
+          }
+          actions.toast('👑 已解鎖管理員模式');
+          await modals.closeDynamic();
+          await openSyncModal();
+        } finally {
+          unlockBtn.disabled = false;
+        }
+      }
+    }, [
+      statusEl,
+      el('p', {
+        class: 'helper-text',
+        text: '此裝置目前為「一般家人」模式，雙雲端設定、備份與封存已由管理員鎖定。日常記錄會照常背景自動同步，亦可按下面「立即同步」。'
+      }),
+      syncNowBtn,
+      el('div', { class: 'share-section' }, [
+        el('label', { for: 'locked-admin-pwd-input', class: 'section-subtitle', text: '管理員解鎖' }),
+        pwdInput,
+        errEl,
+        unlockBtn
+      ])
+    ]);
+
+    modals.openDynamic({
+      title: '🔒 雙雲端同步（管理員已鎖定）',
+      content: form,
+      focusEl: pwdInput
+    });
+  }
+
   async function openSyncModal() {
+    if (getPerms().lockSync) {
+      await openLockedSyncModal();
+      return;
+    }
     if (!ui.modalSync) return;
     modals.push(ui.modalSync, { focusEl: ui.btnCloseSync });
     await refreshSyncModalInfo();
@@ -148,6 +302,9 @@ export function createShellModals({
 
   function openShareModal() {
     if (!ui.modalShare) return;
+    const lockSync = getPerms().lockSync;
+    if (ui.btnShareGotoCloud) ui.btnShareGotoCloud.hidden = Boolean(lockSync);
+    if (ui.shareBackupSection) ui.shareBackupSection.hidden = Boolean(lockSync);
     updateShareModalInfo();
     modals.push(ui.modalShare, { focusEl: ui.btnCloseShare });
   }
@@ -191,6 +348,7 @@ export function createShellModals({
   }
 
   function openCustomManagerModal() {
+    if (getPerms().hideQuickSettings) return;
     if (!ui.modalCustom) return;
     if (ui.inputCustomName) ui.inputCustomName.value = '';
     if (ui.inputCustomEmoji) ui.inputCustomEmoji.value = '';
@@ -326,7 +484,13 @@ export function createShellModals({
           const res = await sync.syncNow({ silent: false, includeGrowth: true });
           await refreshSyncModalInfo();
           if (!res.ok) throw new AppError('連線異常：' + (res.error || ''));
-        }, { toast: actions.toast, successMessage: '✅ 已成功加入家庭同步！' });
+          if (getPerms().lockSync) {
+            await modals.close(ui.modalSync);
+            actions.toast('✅ 已成功加入家庭同步（已套用家人權限）');
+          } else {
+            actions.toast('✅ 已成功加入家庭同步！');
+          }
+        }, { toast: actions.toast });
       } finally {
         if (ui.btnApplyInvite) ui.btnApplyInvite.disabled = false;
       }
@@ -442,6 +606,76 @@ export function createShellModals({
       }
     });
 
+    ui.btnVerifyAdmin?.addEventListener('click', async () => {
+      const btn = ui.btnVerifyAdmin;
+      const pwd = ui.inputAdminPassword ? ui.inputAdminPassword.value.trim() : '';
+      if (!pwd) {
+        actions.toast('請先輸入管理員密碼');
+        ui.inputAdminPassword?.focus();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await runAction(async () => {
+          if (typeof actions.verifyAdminPassword !== 'function') throw new AppError('管理員驗證功能尚未就緒');
+          const res = await actions.verifyAdminPassword(pwd);
+          if (!res || !res.ok) throw new AppError((res && res.error) || '管理員密碼錯誤');
+          if (ui.inputAdminPassword) ui.inputAdminPassword.value = '';
+          await refreshSyncModalInfo();
+        }, { toast: actions.toast, successMessage: '👑 已解鎖管理員模式' });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    ui.inputAdminPassword?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        ui.btnVerifyAdmin?.click();
+      }
+    });
+
+    ui.btnSaveRoleCfg?.addEventListener('click', async () => {
+      const btn = ui.btnSaveRoleCfg;
+      btn.disabled = true;
+      try {
+        await runAction(async () => {
+          if (typeof actions.updateRoleConfig !== 'function') throw new AppError('權限設定功能尚未就緒');
+          const nextCfg = {
+            enabled: Boolean(ui.chkRoleEnabled && ui.chkRoleEnabled.checked),
+            lockSync: Boolean(ui.chkRoleLockSync && ui.chkRoleLockSync.checked),
+            hideQuickSettings: Boolean(ui.chkRoleHideQuick && ui.chkRoleHideQuick.checked),
+            diaperReadOnly: Boolean(ui.chkRoleDiaperRo && ui.chkRoleDiaperRo.checked),
+            hideNewbornTodo: Boolean(ui.chkRoleHideTodo && ui.chkRoleHideTodo.checked),
+            updatedAt: Date.now()
+          };
+          const res = await actions.updateRoleConfig(nextCfg);
+          if (!res || !res.ok) throw new AppError((res && res.error) || '儲存權限設定失敗');
+          await refreshSyncModalInfo();
+        }, { toast: actions.toast, successMessage: '✅ 已儲存並同步家庭權限設定' });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    ui.btnLockAdmin?.addEventListener('click', async () => {
+      const btn = ui.btnLockAdmin;
+      btn.disabled = true;
+      try {
+        await runAction(async () => {
+          if (typeof actions.lockAdminSession !== 'function') throw new AppError('鎖定功能尚未就緒');
+          await actions.lockAdminSession();
+          if (getPerms().lockSync) {
+            await modals.close(ui.modalSync);
+          } else {
+            await refreshSyncModalInfo();
+          }
+        }, { toast: actions.toast, successMessage: '🔒 已鎖回一般家人模式' });
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     // Share Modal
     ui.btnCloseShare?.addEventListener('click', () => modals.close(ui.modalShare));
     document.querySelectorAll('.share-range-pill').forEach((btn) => {
@@ -504,6 +738,7 @@ export function createShellModals({
           babyProfile: st.babyProfile,
           bagChecklist: st.bagChecklist,
           diaperTracker: st.diaperTracker,
+          quickSettings: st.quickSettings,
           deviceName: cfg.deviceName || '本機匯出'
         });
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });

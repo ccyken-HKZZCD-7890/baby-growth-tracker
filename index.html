@@ -15,9 +15,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="stylesheet" href="./base.css?v=1.5.7t">
-  <link rel="stylesheet" href="./charts-growth.css?v=1.5.7t">
-  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.7t">
+  <link rel="stylesheet" href="./base.css?v=1.5.8">
+  <link rel="stylesheet" href="./charts-growth.css?v=1.5.8">
+  <link rel="stylesheet" href="./diaper-plugin.css?v=1.5.8">
 </head>
 
 <body>
@@ -32,7 +32,7 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">🍼</span>
         <h1 class="brand-title">BB成長記錄表</h1>
-        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.7t">v1.5.7t</span>
+        <span id="app-version-badge" class="version-badge" aria-label="目前版本 v1.5.8">v1.5.8</span>
       </div>
       <div class="header-actions">
         <button id="btn-open-sync" type="button" class="icon-btn" aria-label="開啟多人同步、雲端封存與空間管理">
@@ -281,6 +281,41 @@
           <p class="helper-text">會自動將舊記錄按月份存成 archive-YYYY-MM.json 並先更新
             backup-latest.json，再同步清理本機與試算表（寫入防復活標記），日後隨時可於「過往清單 → ☁️ Drive 封存」翻查。</p>
         </div>
+
+        <div id="sync-role-section" class="share-section">
+          <span class="section-subtitle">5. 🔐 家庭權限與管理員設定（2 層權限）</span>
+          <div id="role-status-box" class="cloud-stat-card"></div>
+          <div id="role-admin-unlock-box" class="qnote-add-row" hidden>
+            <input id="input-admin-password" type="password" autocomplete="off" placeholder="輸入管理員密碼解鎖（你／另一半）">
+            <button id="btn-verify-admin" type="button" class="btn-mini btn-accent">🔑 解鎖</button>
+          </div>
+          <div id="role-controls-box" class="role-controls-box" hidden>
+            <label class="role-toggle-row">
+              <span class="role-toggle-label">🔒 啟用家人限制總開關<small>關閉時全屋所有人權限全開（預設關閉）</small></span>
+              <input id="chk-role-enabled" type="checkbox">
+            </label>
+            <label class="role-toggle-row">
+              <span class="role-toggle-label">☁️ 鎖住雙雲端同步／備份／封存<small>家人連完邀請碼即鎖住，只保留「分享」</small></span>
+              <input id="chk-role-lock-sync" type="checkbox">
+            </label>
+            <label class="role-toggle-row">
+              <span class="role-toggle-label">🏷️ 隱藏快捷設定並同步快捷掣<small>由管理員設定常用奶量／標籤並同步至家人手機</small></span>
+              <input id="chk-role-hide-quick" type="checkbox">
+            </label>
+            <label class="role-toggle-row">
+              <span class="role-toggle-label">🧷 尿片格價與存貨倉「只睇唔能入」<small>家人可查睇格價及存貨，不能新增／修改／刪除</small></span>
+              <input id="chk-role-diaper-ro" type="checkbox">
+            </label>
+            <label class="role-toggle-row">
+              <span class="role-toggle-label">✅ 隱藏新生兒待辦清單<small>家人「更多」頁隱藏此卡，且後端不傳送待辦內容</small></span>
+              <input id="chk-role-hide-todo" type="checkbox">
+            </label>
+            <div class="share-btn-grid">
+              <button id="btn-save-role-cfg" type="button" class="btn-primary">💾 儲存權限並同步</button>
+              <button id="btn-lock-admin" type="button" class="btn-secondary">🔒 鎖回家人模式</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -315,7 +350,7 @@
           </div>
         </div>
 
-        <div class="share-section">
+        <div id="share-backup-section" class="share-section">
           <span class="section-subtitle">3. 本機全庫 JSON 離線備份與換機還原</span>
           <div class="share-btn-grid">
             <button id="btn-export-json" type="button" class="btn-action">📦 匯出全庫 JSON</button>
@@ -485,7 +520,7 @@
   <input id="toast-photo-picker" type="file" accept="image/*" class="sr-only" aria-label="補附換片相片">
 
   <!-- 原生 ES Module 單一入口 -->
-  <script type="module" src="./core/app-shell.js?v=1.5.7t"></script>
+  <script type="module" src="./core/app-shell.js?v=1.5.8"></script>
 </body>
 
 </html>

@@ -130,6 +130,19 @@ export function createUiRefs(doc = document) {
     btnCloudBackupNow: byId('btn-cloud-backup-now'),
     btnCloudRestoreNow: byId('btn-cloud-restore-now'),
     btnArchivePurge: byId('btn-archive-purge'),
+    syncRoleSection: byId('sync-role-section'),
+    roleStatusBox: byId('role-status-box'),
+    roleAdminUnlockBox: byId('role-admin-unlock-box'),
+    inputAdminPassword: byId('input-admin-password'),
+    btnVerifyAdmin: byId('btn-verify-admin'),
+    roleControlsBox: byId('role-controls-box'),
+    chkRoleEnabled: byId('chk-role-enabled'),
+    chkRoleLockSync: byId('chk-role-lock-sync'),
+    chkRoleHideQuick: byId('chk-role-hide-quick'),
+    chkRoleDiaperRo: byId('chk-role-diaper-ro'),
+    chkRoleHideTodo: byId('chk-role-hide-todo'),
+    btnSaveRoleCfg: byId('btn-save-role-cfg'),
+    btnLockAdmin: byId('btn-lock-admin'),
 
     // Modals: Share
     modalShare: byId('modal-share'),
@@ -139,6 +152,7 @@ export function createUiRefs(doc = document) {
     btnNativeShare: byId('btn-native-share'),
     btnExportCsv: byId('btn-export-csv'),
     btnShareGotoCloud: byId('btn-share-goto-cloud'),
+    shareBackupSection: byId('share-backup-section'),
     btnExportJson: byId('btn-export-json'),
     inputImportJson: byId('input-import-json'),
 
