@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.5.7t（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.5.8（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.5.7t`（2026-12-30｜根治 iOS PWA 舊版卡快取：`sw.js` 保留 `?v=` 版本鍵＋`updateViaCache: 'none'`＋自動更新／提示刷新；補齊成長檔案「加固／里程碑／打針」快捷備註掣；「日常護理／沖涼／出牙」改為可加減多選項目＋零重複特別備註；清理泵奶冗餘標籤並修復拉桿「自訂」框寬度）  
+> **目前版本**：`v1.5.8`（2026-12-31｜新增 **2 層家庭權限預留架構**（`管理員` vs `一般家人`，**總開關預設關閉**，部署新版 `server/Code.gs v1.5.8` 並於 Apps Script 指令碼屬性設定 `ADMIN_PASSWORD` 後才啟用）、快捷設定雲端同步（`quickSettings`）及後端 `newbornTodos` 防覆寫紅線保護）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。

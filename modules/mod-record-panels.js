@@ -930,12 +930,12 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
       el('div', { class: 'card-block' }, [
         el('div', { class: 'amount-header' }, [
           el('span', { class: 'field-label', text: '更多育兒記錄項目' }),
-          el('button', {
+          !(ctx.getPermissions && ctx.getPermissions().hideQuickSettings) ? el('button', {
             type: 'button',
             class: 'btn-mini',
             text: '⚙ 管理自定義',
             onClick: () => ctx.openCustomManagerModal()
-          })
+          }) : null
         ]),
         grid,
         el('p', {

@@ -26,6 +26,9 @@ import modCharts from '../modules/mod-charts.js';
 import modGrowth from '../modules/mod-growth.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
 import modQuickSettings from '../modules/mod-quick-settings.js';
+import modMore from '../modules/mod-more.js';
+import modDiaper from '../modules/mod-diaper.js';
+import { createShellModals } from '../core/shell-modals.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
 
 const tests = [];
@@ -46,9 +49,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.7t 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.7t');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.7t');
+test('01. 版本號必須正確為 v1.5.8 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -3716,6 +3719,464 @@ test('v1.5.7t-3. setupServiceWorkerUpdates 支援 updateViaCache:none、防首�
   upg.emit('controllerchange');
   assertEqual(reloads, 2, '用戶填表／忙碌時不應強制自動重整');
   h2.dispose();
+});
+
+test('v1.5.8-1. 2 層權限：DEFAULT_ROLE_CONFIG 預設休眠、五條件齊備才限制家人、管理員全開', () => {
+  assertEqual(Utils.DEFAULT_ROLE_CONFIG.enabled, false, '總開關預設必須關閉');
+  const normNull = Utils.normalizeRoleConfig(null);
+  assertEqual(normNull.enabled, false);
+  assertEqual(normNull.lockSync, true);
+  assertEqual(normNull.hideQuickSettings, true);
+  assertEqual(normNull.diaperReadOnly, true);
+  assertEqual(normNull.hideNewbornTodo, true);
+  assertEqual(normNull.updatedAt, 0);
+
+  const merged = Utils.mergeRoleConfig(
+    { enabled: false, updatedAt: 100 },
+    { enabled: true, lockSync: true, hideQuickSettings: false, diaperReadOnly: true, hideNewbornTodo: true, updatedAt: 200 }
+  );
+  assertEqual(merged.enabled, true);
+  assertEqual(merged.hideQuickSettings, false);
+
+  const openBase = {
+    roleConfig: { enabled: true, lockSync: true, hideQuickSettings: true, diaperReadOnly: true, hideNewbornTodo: true, updatedAt: 500 },
+    isAdmin: false,
+    syncConfigured: true,
+    serverSupportsRoles: true,
+    adminConfigured: true
+  };
+
+  // Missing any single prerequisite -> stays completely open
+  assertEqual(Utils.computeEffectivePermissions({ ...openBase, syncConfigured: false }).role, 'open');
+  assertEqual(Utils.computeEffectivePermissions({ ...openBase, serverSupportsRoles: false }).role, 'open');
+  assertEqual(Utils.computeEffectivePermissions({ ...openBase, adminConfigured: false }).role, 'open');
+  assertEqual(Utils.computeEffectivePermissions({ ...openBase, roleConfig: { ...openBase.roleConfig, enabled: false } }).role, 'open');
+
+  // Admin always has unrestricted access
+  const adminPerms = Utils.computeEffectivePermissions({ ...openBase, isAdmin: true });
+  assertEqual(adminPerms.role, 'admin');
+  assertEqual(adminPerms.restrictionsActive, false);
+  assertEqual(adminPerms.lockSync, false);
+  assertEqual(adminPerms.hideQuickSettings, false);
+  assertEqual(adminPerms.diaperReadOnly, false);
+  assertEqual(adminPerms.hideNewbornTodo, false);
+
+  // Family with all 5 conditions active -> restrictions enforced, canShare stays true
+  const famPerms = Utils.computeEffectivePermissions(openBase);
+  assertEqual(famPerms.role, 'family');
+  assertEqual(famPerms.restrictionsActive, true);
+  assertEqual(famPerms.lockSync, true);
+  assertEqual(famPerms.hideQuickSettings, true);
+  assertEqual(famPerms.diaperReadOnly, true);
+  assertEqual(famPerms.hideNewbornTodo, true);
+  assertEqual(famPerms.canShare, true);
+
+  // Equal-timestamp recovery for admin unlocking after family mode scrubbed todos
+  const recovered = Utils.mergeBagChecklist(
+    { updatedAt: 500, newbornTodos: [], newbornTodosInitialized: true },
+    { updatedAt: 500, newbornTodos: [{ id: 'nb_1', title: '出世紙', note: '預約', checked: true }], newbornTodosInitialized: true }
+  );
+  assertEqual(recovered.newbornTodos.length, 1, '相同 updatedAt 時應保留含 newbornTodos 嘅較完整清單');
+  assertEqual(recovered.newbornTodos[0].title, '出世紙');
+});
+
+test('v1.5.8-2. quickSettings 雲端同步與備份還原：套用遠端時唔反向派發 dirty event', () => {
+  const keys = [
+    'bb_quick_ml_presets_v1',
+    'bb_pump_slider_step_v1',
+    'bb_quick_note_tags_v1',
+    'bb_quick_settings_updated_v1'
+  ];
+  const prev = {};
+  keys.forEach((k) => { prev[k] = localStorage.getItem(k); });
+
+  let dirtyEvents = 0;
+  const onDirty = () => { dirtyEvents += 1; };
+  window.addEventListener(Utils.QUICK_SETTINGS_DIRTY_EVENT, onDirty);
+
+  try {
+    keys.forEach((k) => localStorage.removeItem(k));
+    const remoteQs = Utils.normalizeQuickSettings({
+      mlPresets: [60, 90, 120, 150],
+      pumpStep: 10,
+      noteTags: { feed: ['飲清光', '掃風順'], 'more:med:detail': ['D3', '鈣水'] },
+      updatedAt: 50000
+    });
+
+    // Applying remote snapshot must NOT fire QUICK_SETTINGS_DIRTY_EVENT
+    Utils.applyQuickSettingsToLocal(remoteQs);
+    assertEqual(dirtyEvents, 0, '套用遠端 quickSettings 唔應反向觸發同步 dirty event');
+
+    const localSnap = Utils.readLocalQuickSettingsSnapshot();
+    assertEqual(localSnap.mlPresets.join(','), '60,90,120,150');
+    assertEqual(localSnap.pumpStep, 10);
+    assertEqual(localSnap.noteTags.feed.join(','), '飲清光,掃風順');
+    assertEqual(localSnap.updatedAt, 50000);
+
+    // Local mutation MUST fire dirty event
+    Utils.savePumpSliderStep(5);
+    assertEqual(dirtyEvents, 1, '本地修改快捷設定應派發 dirty event');
+
+    // mergeQuickSettings picks newer timestamp
+    const merged = Utils.mergeQuickSettings(
+      { mlPresets: [30, 60], pumpStep: 5, noteTags: {}, updatedAt: 1000 },
+      remoteQs
+    );
+    assertEqual(merged.pumpStep, 10);
+    assertEqual(merged.updatedAt, 50000);
+
+    // Backup payload & merge roundtrip includes quickSettings
+    const payload = Utils.buildFullBackupPayload({
+      records: [],
+      growth: [],
+      quickSettings: remoteQs,
+      deviceName: '測試機'
+    });
+    assertEqual(payload.state.quickSettings.pumpStep, 10);
+    const parsed = Utils.parseAndMergeBackupSnapshot(
+      { records: [], growth: [], quickSettings: { mlPresets: null, pumpStep: 5, noteTags: {}, updatedAt: 100 } },
+      JSON.stringify(payload),
+      Date.now()
+    );
+    assertEqual(parsed.valid, true);
+    assertEqual(parsed.quickSettings.mlPresets.join(','), '60,90,120,150');
+    assertEqual(parsed.quickSettings.pumpStep, 10);
+    assertEqual(parsed.quickSettings.updatedAt, 50000);
+  } finally {
+    window.removeEventListener(Utils.QUICK_SETTINGS_DIRTY_EVENT, onDirty);
+    keys.forEach((k) => {
+      if (prev[k] === null) localStorage.removeItem(k);
+      else localStorage.setItem(k, prev[k]);
+    });
+  }
+});
+
+test('v1.5.8-3. 家人模式 UI 隔離：更多頁、待辦頁、尿片唯讀（格價＋存貨倉）及快記更多面板', async () => {
+  const famPerms = Utils.computeEffectivePermissions({
+    roleConfig: { enabled: true, lockSync: true, hideQuickSettings: true, diaperReadOnly: true, hideNewbornTodo: true, updatedAt: 1000 },
+    isAdmin: false,
+    syncConfigured: true,
+    serverSupportsRoles: true,
+    adminConfigured: true
+  });
+  let currentPerms = famPerms;
+  let todoWriteCalls = 0;
+  let diaperWriteCalls = 0;
+
+  const baseNow = Date.now();
+  const sampleTracker = {
+    version: 1,
+    autoDeduct: true,
+    activeStockId: 'ds_ro_1',
+    updatedAt: baseNow,
+    prices: [{
+      id: 'dp_ro_1',
+      brand: 'Merries 花王',
+      series: '',
+      size: 'M',
+      diaperKind: 'tape',
+      totalPrice: 200,
+      piecesPerPack: 50,
+      packCount: 1,
+      totalPieces: 50,
+      unitPrice: 4,
+      sourceName: 'HKTVmall',
+      sourceUrl: 'https://www.hktvmall.com/',
+      promoNote: '',
+      recordedDate: Utils.toLocalDateKey(baseNow),
+      updatedAt: baseNow,
+      deletedAt: null
+    }],
+    stocks: [{
+      id: 'ds_ro_1',
+      brand: 'Merries 花王',
+      series: '',
+      size: 'M',
+      diaperKind: 'tape',
+      piecesPerPack: 50,
+      basePieces: 50,
+      baseAnchorMs: baseNow,
+      lowStockDays: 5,
+      updatedAt: baseNow,
+      deletedAt: null
+    }]
+  };
+
+  const mockCtx = {
+    utils: Utils,
+    db: {},
+    whitenoise: { getEngineState: () => ({ isPlaying: false }) },
+    getPermissions: () => currentPerms,
+    getState: () => ({
+      records: [],
+      customTypes: [],
+      timers: Utils.createDefaultTimers(),
+      bagChecklist: Utils.normalizeBagChecklist(null),
+      diaperTracker: sampleTracker
+    }),
+    switchTab: () => {},
+    toast: () => {},
+    openEditModal: () => {},
+    openCustomManagerModal: () => {},
+    openConfirmModal: async () => false,
+    openDynamicModal: () => true,
+    closeDynamicModal: () => {},
+    hasOpenModals: () => false,
+    saveRecord: async () => {},
+    updateTimers: async () => {},
+    updateBagChecklist: async () => { todoWriteCalls += 1; },
+    updateDiaperTracker: async () => { diaperWriteCalls += 1; },
+    fastSyncBeforeSave: async () => ({ ok: false, skipped: true }),
+    buildSessionRecordId,
+    findCompletedSessionRecord
+  };
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+
+  try {
+    // 1. mod-more: hides todo & quick-settings, marks diaper card read-only
+    modMore.init(mockCtx);
+    modMore.mount(host);
+    assert(!host.textContent.includes('新生兒待辦清單'), '家人模式應隱藏新生兒待辦卡');
+    assert(!host.textContent.includes('快捷備註與常用設定'), '家人模式應隱藏快捷設定卡');
+    assert(host.textContent.includes('👁 唯讀'), '家人模式尿片卡應顯示唯讀標記');
+    modMore.unmount();
+
+    // 2. mod-newborn-todo: shows locked panel
+    modNewbornTodo.init(mockCtx);
+    modNewbornTodo.mount(host);
+    assert(host.textContent.includes('僅限管理員查閱'), '直接進入新生兒待辦應顯示鎖定提示');
+    assertEqual(host.querySelectorAll('.growth-check-btn').length, 0, '鎖定時不可渲染待辦清單打剔掣');
+    assertEqual(todoWriteCalls, 0);
+    modNewbornTodo.unmount();
+
+    // 3. mod-diaper: price tab read-only keeps external link, hides OCR/form/buy/edit/delete
+    await modDiaper.init(mockCtx);
+    modDiaper.mount(host);
+    assert(Boolean(host.querySelector('.dp-readonly-banner')), '格價頁應顯示唯讀橫幅');
+    assert(!host.querySelector('#dp-form-brand'), '唯讀模式應隱藏新增格價表單');
+    assert(Boolean(host.querySelector('a.dp-link-btn')), '唯讀模式應保留網店連結');
+    const priceBtnTexts = Array.from(host.querySelectorAll('button')).map((b) => b.textContent);
+    assert(!priceBtnTexts.some((t) => t.includes('按此價加存貨')), '唯讀模式應隱藏買入加存貨掣');
+    assert(!priceBtnTexts.includes('編輯') && !priceBtnTexts.includes('刪除'), '唯讀模式應隱藏編輯／刪除掣');
+
+    // Switch to stock tab -> hides auto-deduct toggle, +/- buttons, edit/delete, manual add form
+    const stockTab = Array.from(host.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes('存貨倉'));
+    stockTab.click();
+    assert(!host.querySelector('.dp-stock-quick-btns'), '唯讀模式存貨倉應隱藏 +1/-1 調整掣');
+    assert(!host.querySelector('.dp-add-stock-details'), '唯讀模式存貨倉應隱藏手動新增表單');
+    assert(!host.querySelector('.dp-autodeduct-row button'), '唯讀模式應將自動扣數切換掣改為靜態標籤');
+    assertEqual(diaperWriteCalls, 0);
+    modDiaper.unmount();
+
+    // 4. mod-record more sub-panel: hides ⚙ 管理自定義
+    modRecord.init(mockCtx);
+    modRecord.mount(host, { mode: 'more' });
+    const recBtnTexts = Array.from(host.querySelectorAll('button')).map((b) => b.textContent);
+    assert(!recBtnTexts.some((t) => t.includes('管理自定義')), '家人模式快記更多頁應隱藏「⚙ 管理自定義」');
+    modRecord.unmount();
+
+    // Switch back to open/admin -> cards & button reappear
+    currentPerms = Utils.computeEffectivePermissions();
+    modMore.init(mockCtx);
+    modMore.mount(host);
+    assert(host.textContent.includes('新生兒待辦清單'), '管理員／開放模式應顯示新生兒待辦卡');
+    assert(host.textContent.includes('快捷備註與常用設定'), '管理員／開放模式應顯示快捷設定卡');
+    modMore.unmount();
+  } finally {
+    modMore.unmount();
+    modNewbornTodo.unmount();
+    modDiaper.unmount();
+    modRecord.unmount();
+    host.remove();
+  }
+});
+
+test('v1.5.8-4. shell-modals：鎖定同步開解鎖彈窗、驗證解鎖並切換至管理面板，以及分享窗隱藏雲端／備份', async () => {
+  const host = document.createElement('div');
+  host.hidden = true;
+  const make = (tag, id) => {
+    const node = document.createElement(tag);
+    if (id) node.id = id;
+    host.appendChild(node);
+    return node;
+  };
+  const modalSync = make('div', 'modal-sync');
+  modalSync.hidden = true;
+  const btnCloseSync = make('button', 'btn-close-sync');
+  const syncStatusBox = make('div', 'sync-status-box');
+  const storageReportBox = make('div', 'storage-report-box');
+  const syncRoleSection = make('div', 'sync-role-section');
+  const roleStatusBox = make('div', 'role-status-box');
+  const roleAdminUnlockBox = make('div', 'role-admin-unlock-box');
+  const inputAdminPassword = make('input', 'input-admin-password');
+  const btnVerifyAdmin = make('button', 'btn-verify-admin');
+  const roleControlsBox = make('div', 'role-controls-box');
+  const chkRoleEnabled = make('input', 'chk-role-enabled'); chkRoleEnabled.type = 'checkbox';
+  const chkRoleLockSync = make('input', 'chk-role-lock-sync'); chkRoleLockSync.type = 'checkbox';
+  const chkRoleHideQuick = make('input', 'chk-role-hide-quick'); chkRoleHideQuick.type = 'checkbox';
+  const chkRoleDiaperRo = make('input', 'chk-role-diaper-ro'); chkRoleDiaperRo.type = 'checkbox';
+  const chkRoleHideTodo = make('input', 'chk-role-hide-todo'); chkRoleHideTodo.type = 'checkbox';
+  const btnSaveRoleCfg = make('button', 'btn-save-role-cfg');
+  const btnLockAdmin = make('button', 'btn-lock-admin');
+
+  const modalShare = make('div', 'modal-share');
+  modalShare.hidden = true;
+  const btnCloseShare = make('button', 'btn-close-share');
+  const shareRangeInfo = make('div', 'share-range-info');
+  const btnShareGotoCloud = make('button', 'btn-share-goto-cloud');
+  const shareBackupSection = make('div', 'share-backup-section');
+
+  const modalDynamic = make('div', 'modal-dynamic');
+  modalDynamic.hidden = true;
+  const dynamicTitle = make('h2', 'modal-dynamic-title');
+  const dynamicBody = make('div', 'modal-dynamic-body');
+  const dynamicClose = make('button', 'btn-close-dynamic');
+
+  document.body.appendChild(host);
+
+  const stack = createModalStack({
+    doc: document,
+    dynamicModal: modalDynamic,
+    dynamicTitle,
+    dynamicBody,
+    dynamicClose
+  });
+
+  const st = {
+    records: [],
+    selectedDateKey: Utils.toLocalDateKey(Date.now()),
+    roleConfig: { enabled: true, lockSync: true, hideQuickSettings: true, diaperReadOnly: true, hideNewbornTodo: true, updatedAt: 100 },
+    serverAuth: { supportsRoles: true, adminConfigured: true, isAdmin: false }
+  };
+  const cfg = {
+    url: 'https://script.google.com/macros/s/test/exec',
+    secret: '123456',
+    deviceName: 'Test',
+    lastSyncAt: Date.now(),
+    lastBackupAt: 0,
+    serverSupportsRoles: true,
+    adminConfigured: true,
+    isAdmin: false
+  };
+  const mockSync = {
+    isConfigured: () => true,
+    getConfig: () => cfg,
+    getLastError: () => '',
+    syncNow: async () => ({ ok: true })
+  };
+  const mockDb = {
+    getSyncConfig: async () => cfg,
+    getStorageReport: async () => ({
+      activeRecords: 0,
+      growthCount: 0,
+      textKb: 1,
+      softDeletedRecords: 0,
+      photoStats: { uploadedCount: 0, limit: 30, approxMb: 0, pendingCount: 0 }
+    })
+  };
+  const getPermissions = () => Utils.computeEffectivePermissions({
+    roleConfig: st.roleConfig,
+    isAdmin: st.serverAuth.isAdmin,
+    syncConfigured: true,
+    serverSupportsRoles: st.serverAuth.supportsRoles,
+    adminConfigured: st.serverAuth.adminConfigured
+  });
+
+  const hub = createShellModals({
+    ui: {
+      modalSync,
+      btnCloseSync,
+      syncStatusBox,
+      storageReportBox,
+      syncRoleSection,
+      roleStatusBox,
+      roleAdminUnlockBox,
+      inputAdminPassword,
+      btnVerifyAdmin,
+      roleControlsBox,
+      chkRoleEnabled,
+      chkRoleLockSync,
+      chkRoleHideQuick,
+      chkRoleDiaperRo,
+      chkRoleHideTodo,
+      btnSaveRoleCfg,
+      btnLockAdmin,
+      modalShare,
+      btnCloseShare,
+      shareRangeInfo,
+      btnShareGotoCloud,
+      shareBackupSection
+    },
+    modals: stack,
+    db: mockDb,
+    getSync: () => mockSync,
+    getPhoto: () => null,
+    getState: () => st,
+    actions: {
+      getPermissions,
+      verifyAdminPassword: async (pwd) => {
+        if (pwd !== 'secret-admin') return { ok: false, error: '管理員密碼錯誤' };
+        st.serverAuth.isAdmin = true;
+        cfg.isAdmin = true;
+        return { ok: true };
+      },
+      lockAdminSession: async () => {
+        st.serverAuth.isAdmin = false;
+        cfg.isAdmin = false;
+        return { ok: true };
+      },
+      updateRoleConfig: async (next) => {
+        st.roleConfig = Utils.normalizeRoleConfig(next);
+        return { ok: true, roleConfig: st.roleConfig };
+      },
+      toast: () => {}
+    }
+  });
+
+  try {
+    hub.bindModalEvents();
+
+    // 1. Share modal hides cloud & JSON backup when lockSync is active
+    hub.openShareModal();
+    assertEqual(btnShareGotoCloud.hidden, true, '鎖定同步時分享窗應隱藏「雙雲端設定」入口');
+    assertEqual(shareBackupSection.hidden, true, '鎖定同步時分享窗應隱藏全庫 JSON 備份區');
+    await stack.close(modalShare);
+
+    // 2. Locked sync modal opens dynamic unlock dialog (NOT #modal-sync)
+    await hub.openSyncModal();
+    assertEqual(modalSync.hidden, true, '鎖定同步時不可直接開啟 #modal-sync');
+    assertEqual(modalDynamic.hidden, false, '鎖定同步時應改開管理員解鎖彈窗');
+    const pwdEl = dynamicBody.querySelector('#locked-admin-pwd-input');
+    const formEl = dynamicBody.querySelector('form');
+    assert(Boolean(pwdEl && formEl), '解鎖彈窗必須提供密碼欄與表單');
+
+    // Wrong password shows error
+    pwdEl.value = 'wrong';
+    formEl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    assertEqual(modalSync.hidden, true);
+    assert(dynamicBody.textContent.includes('管理員密碼錯誤'), '錯密碼應顯示錯誤訊息');
+
+    // Valid password unlocks and opens #modal-sync with role controls visible
+    pwdEl.value = 'secret-admin';
+    formEl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    assertEqual(modalDynamic.hidden, true);
+    assertEqual(modalSync.hidden, false, '解鎖成功應開啟完整 #modal-sync');
+    assertEqual(roleControlsBox.hidden, false, '管理員模式應顯示 5 項權限開關');
+    assertEqual(chkRoleEnabled.checked, true);
+
+    // Share modal now shows cloud & backup controls again for admin
+    await stack.close(modalSync);
+    hub.openShareModal();
+    assertEqual(btnShareGotoCloud.hidden, false, '管理員模式分享窗應顯示「雙雲端設定」入口');
+    assertEqual(shareBackupSection.hidden, false, '管理員模式分享窗應顯示全庫 JSON 備份區');
+    await stack.close(modalShare);
+  } finally {
+    host.remove();
+  }
 });
 
 runAll();

@@ -21,6 +21,7 @@ import {
   BAG_DEFAULT_ITEMS,
   NEWBORN_TODO_DEFAULT_ITEMS,
   DEFAULT_QUICK_NOTE_TAGS,
+  DEFAULT_ROLE_CONFIG,
   WHO_GROWTH_MONTHS,
   WHO_GROWTH_STANDARDS
 } from './utils-constants.js';
@@ -970,8 +971,37 @@ export function saveDefaultMilkMl(val) {
 
 const QUICK_ML_PRESETS_KEY = 'bb_quick_ml_presets_v1';
 const QUICK_ML_EVENT = 'bb:qml-changed';
+const QUICK_SETTINGS_UPDATED_KEY = 'bb_quick_settings_updated_at_v1';
+export const QUICK_SETTINGS_DIRTY_EVENT = 'bb:quick-settings-dirty';
 export const DEFAULT_QUICK_ML_PRESETS = Object.freeze([30, 60, 90, 120, 180, 240]);
 export const MAX_QUICK_ML_PRESETS = 6;
+
+let isApplyingRemoteQuickSettings = false;
+
+function readQuickSettingsUpdatedAt() {
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const n = Number(localStorage.getItem(QUICK_SETTINGS_UPDATED_KEY) || 0);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function markQuickSettingsMutated() {
+  if (isApplyingRemoteQuickSettings) return;
+  const nextUpd = Math.max(Date.now(), readQuickSettingsUpdatedAt() + 1);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(QUICK_SETTINGS_UPDATED_KEY, String(nextUpd));
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(QUICK_SETTINGS_DIRTY_EVENT, { detail: { updatedAt: nextUpd } }));
+    }
+  } catch (_) {}
+}
 
 function normalizeQuickMlList(list) {
   if (!Array.isArray(list)) return DEFAULT_QUICK_ML_PRESETS.slice();
@@ -1002,6 +1032,7 @@ export function saveQuickMlPresets(list) {
   try {
     localStorage.setItem(QUICK_ML_PRESETS_KEY, JSON.stringify(clean));
   } catch (_) {}
+  markQuickSettingsMutated();
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(QUICK_ML_EVENT));
   }
@@ -1012,6 +1043,7 @@ export function resetQuickMlPresets() {
   try {
     localStorage.removeItem(QUICK_ML_PRESETS_KEY);
   } catch (_) {}
+  markQuickSettingsMutated();
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(QUICK_ML_EVENT));
   }
@@ -1097,6 +1129,7 @@ export function savePumpSliderStep(val) {
   try {
     localStorage.setItem(PUMP_SLIDER_STEP_KEY, String(n));
   } catch (_) {}
+  markQuickSettingsMutated();
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(PUMP_SLIDER_STEP_EVENT, { detail: { step: n } }));
   }
@@ -1374,7 +1407,11 @@ export function normalizeBagChecklist(raw) {
 export function mergeBagChecklist(localBag, remoteBag) {
   const loc = normalizeBagChecklist(localBag);
   const rem = normalizeBagChecklist(remoteBag);
-  return rem.updatedAt > loc.updatedAt ? rem : loc;
+  if (rem.updatedAt > loc.updatedAt) return rem;
+  if (rem.updatedAt === loc.updatedAt && rem.newbornTodos.length > loc.newbornTodos.length) {
+    return rem;
+  }
+  return loc;
 }
 
 /**
@@ -1389,6 +1426,7 @@ export function buildFullBackupPayload({
   babyProfile = null,
   bagChecklist = null,
   diaperTracker = null,
+  quickSettings = null,
   deviceName = ''
 } = {}) {
   const activeRecords = getActiveRecords((Array.isArray(records) ? records : []).map(normalizeRecord).filter(Boolean));
@@ -1416,7 +1454,8 @@ export function buildFullBackupPayload({
         ...cleanDiaper,
         prices: cleanDiaper.prices.filter((p) => p && !p.deletedAt),
         stocks: cleanDiaper.stocks.filter((s) => s && !s.deletedAt)
-      }
+      },
+      quickSettings: normalizeQuickSettings(quickSettings)
     }
   };
 }
@@ -1504,6 +1543,7 @@ export function parseAndMergeBackupSnapshot(current, rawSnapshot, nowMs) {
   const mergedBabyProfile = mergeBabyProfile(cur.babyProfile, snapState.babyProfile);
   const mergedBagChecklist = mergeBagChecklist(cur.bagChecklist, snapState.bagChecklist);
   const mergedDiaperTracker = restoreDiaperTrackerFromBackup(cur.diaperTracker, snapState.diaperTracker, now);
+  const mergedQuickSettings = mergeQuickSettings(cur.quickSettings, snapState.quickSettings);
 
   return {
     valid: true,
@@ -1516,7 +1556,8 @@ export function parseAndMergeBackupSnapshot(current, rawSnapshot, nowMs) {
     handover: mergedHandover,
     babyProfile: mergedBabyProfile,
     bagChecklist: mergedBagChecklist,
-    diaperTracker: mergedDiaperTracker
+    diaperTracker: mergedDiaperTracker,
+    quickSettings: mergedQuickSettings
   };
 }
 
@@ -1989,6 +2030,7 @@ export function saveQuickNoteTags(category, tags) {
       localStorage.setItem(QUICK_NOTE_TAGS_STORAGE_KEY, JSON.stringify(map));
     }
   } catch (_) {}
+  markQuickSettingsMutated();
   try {
     if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
       window.dispatchEvent(new CustomEvent(QUICK_NOTE_TAGS_EVENT, { detail: { category: cat } }));
@@ -2333,4 +2375,130 @@ export function computeDailyMilkReference(records, babyProfile = null, nowMs = D
     dhRangeText,
     dhHint
   };
+}
+
+/* ==========================================================================
+   2-Tier Role Permissions & Cloud-Synced Quick Settings Helpers (v1.5.8)
+   ========================================================================== */
+
+export function normalizeRoleConfig(raw) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const upd = Number(p.updatedAt);
+  return {
+    enabled: p.enabled === true,
+    lockSync: p.lockSync !== undefined ? Boolean(p.lockSync) : DEFAULT_ROLE_CONFIG.lockSync,
+    hideQuickSettings: p.hideQuickSettings !== undefined ? Boolean(p.hideQuickSettings) : DEFAULT_ROLE_CONFIG.hideQuickSettings,
+    diaperReadOnly: p.diaperReadOnly !== undefined ? Boolean(p.diaperReadOnly) : DEFAULT_ROLE_CONFIG.diaperReadOnly,
+    hideNewbornTodo: p.hideNewbornTodo !== undefined ? Boolean(p.hideNewbornTodo) : DEFAULT_ROLE_CONFIG.hideNewbornTodo,
+    updatedAt: Number.isFinite(upd) && upd > 0 ? Math.floor(upd) : 0
+  };
+}
+
+export function mergeRoleConfig(localCfg, remoteCfg) {
+  const loc = normalizeRoleConfig(localCfg);
+  const rem = normalizeRoleConfig(remoteCfg);
+  return rem.updatedAt > loc.updatedAt ? rem : loc;
+}
+
+export function computeEffectivePermissions({
+  roleConfig = null,
+  isAdmin = false,
+  syncConfigured = false,
+  serverSupportsRoles = false,
+  adminConfigured = false
+} = {}) {
+  const cfg = normalizeRoleConfig(roleConfig);
+  const restrictionsActive = Boolean(
+    syncConfigured &&
+    serverSupportsRoles &&
+    adminConfigured &&
+    cfg.enabled &&
+    !isAdmin
+  );
+  return {
+    role: isAdmin ? 'admin' : (restrictionsActive ? 'family' : 'open'),
+    isAdmin: Boolean(isAdmin),
+    restrictionsActive,
+    lockSync: Boolean(restrictionsActive && cfg.lockSync),
+    hideQuickSettings: Boolean(restrictionsActive && cfg.hideQuickSettings),
+    diaperReadOnly: Boolean(restrictionsActive && cfg.diaperReadOnly),
+    hideNewbornTodo: Boolean(restrictionsActive && cfg.hideNewbornTodo),
+    canShare: true
+  };
+}
+
+export function normalizeQuickSettings(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { mlPresets: null, pumpStep: null, noteTags: {}, updatedAt: 0 };
+  }
+  const mlPresets = Array.isArray(raw.mlPresets) ? normalizeQuickMlList(raw.mlPresets) : null;
+  const rawStep = Number.parseInt(String(raw.pumpStep ?? ''), 10);
+  const pumpStep = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 50 ? rawStep : null;
+  const noteTags = {};
+  if (raw.noteTags && typeof raw.noteTags === 'object' && !Array.isArray(raw.noteTags)) {
+    const keys = Object.keys(raw.noteTags);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = sanitizeText(keys[i], 48);
+      if (!k || !Array.isArray(raw.noteTags[keys[i]])) continue;
+      noteTags[k] = sanitizeTagList(raw.noteTags[keys[i]]);
+    }
+  }
+  const upd = Number(raw.updatedAt);
+  const updatedAt = Number.isFinite(upd) && upd > 0 ? Math.floor(upd) : 0;
+  return { mlPresets, pumpStep, noteTags, updatedAt };
+}
+
+export function readLocalQuickSettingsSnapshot() {
+  let mlPresets = null;
+  let pumpStep = null;
+  let noteTags = {};
+  let updatedAt = 0;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const rawMl = localStorage.getItem(QUICK_ML_PRESETS_KEY);
+      if (rawMl) mlPresets = JSON.parse(rawMl);
+      const rawStep = localStorage.getItem(PUMP_SLIDER_STEP_KEY);
+      if (rawStep) pumpStep = Number.parseInt(rawStep, 10);
+      noteTags = readQuickNoteTagsMap();
+      updatedAt = readQuickSettingsUpdatedAt();
+    }
+  } catch (_) {}
+  return normalizeQuickSettings({ mlPresets, pumpStep, noteTags, updatedAt });
+}
+
+export function applyQuickSettingsToLocal(rawQs) {
+  const qs = normalizeQuickSettings(rawQs);
+  isApplyingRemoteQuickSettings = true;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (Array.isArray(qs.mlPresets)) {
+        localStorage.setItem(QUICK_ML_PRESETS_KEY, JSON.stringify(qs.mlPresets));
+      } else {
+        localStorage.removeItem(QUICK_ML_PRESETS_KEY);
+      }
+      if (Number.isInteger(qs.pumpStep)) {
+        localStorage.setItem(PUMP_SLIDER_STEP_KEY, String(qs.pumpStep));
+      } else {
+        localStorage.removeItem(PUMP_SLIDER_STEP_KEY);
+      }
+      localStorage.setItem(QUICK_NOTE_TAGS_STORAGE_KEY, JSON.stringify(qs.noteTags || {}));
+      localStorage.setItem(QUICK_SETTINGS_UPDATED_KEY, String(qs.updatedAt || 0));
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(QUICK_ML_EVENT));
+      window.dispatchEvent(new CustomEvent(PUMP_SLIDER_STEP_EVENT, { detail: { step: getPumpSliderStep() } }));
+      window.dispatchEvent(new CustomEvent(QUICK_NOTE_TAGS_EVENT, { detail: { category: '' } }));
+    }
+  } catch (_) {
+    // Ignore storage quota/privacy mode failures
+  } finally {
+    isApplyingRemoteQuickSettings = false;
+  }
+  return qs;
+}
+
+export function mergeQuickSettings(localQs, remoteQs) {
+  const loc = normalizeQuickSettings(localQs);
+  const rem = normalizeQuickSettings(remoteQs);
+  return rem.updatedAt > loc.updatedAt ? rem : loc;
 }

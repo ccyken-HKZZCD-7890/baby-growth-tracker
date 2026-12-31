@@ -4,7 +4,13 @@
    ========================================================================== */
 
 export function createDiaperStockController({ getCtx, local, el, clear, render }) {
+  function isReadOnly() {
+    const ctx = getCtx();
+    return Boolean(ctx && typeof ctx.getPermissions === 'function' && ctx.getPermissions().diaperReadOnly);
+  }
+
   function openBuyFromPriceModal(priceItem) {
+    if (isReadOnly()) return;
     const ctx = getCtx();
     let buyMode = priceItem.packCount > 1 ? 'bundle' : 'pack';
     let qty = 1;
@@ -98,6 +104,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
   }
 
   function openEditExactStockModal(stockView) {
+    if (isReadOnly()) return;
     const ctx = getCtx();
     let exactVal = String(stockView.remainingPieces);
     let pppVal = String(stockView.piecesPerPack);
@@ -189,6 +196,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
   }
 
   async function deleteStockWithUndo(stockView) {
+    if (isReadOnly()) return;
     const ctx = getCtx();
     const st = ctx.getState();
     const prevTracker = ctx.utils.normalizeDiaperTracker(st.diaperTracker);
@@ -227,6 +235,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
 
   async function addManualStockItem(e) {
     e.preventDefault();
+    if (isReadOnly()) return;
     const ctx = getCtx();
     local.stockFormError = '';
     const f = local.stockForm;
@@ -317,6 +326,7 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
 
   function buildStockWarehouseSection(tracker, records, precomputedSnap = null) {
     const ctx = getCtx();
+    const readOnly = isReadOnly();
     const now = Date.now();
     const snap = precomputedSnap || ctx.utils.computeDiaperStockStatus(tracker, records, now);
     const active = snap.activeItem;
@@ -396,9 +406,11 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
         el('strong', { text: '📦 尚未設定「現正使用中」嘅尿片存貨' }),
         el('p', {
           class: 'helper-text',
-          text: snap.items.length > 0
-            ? '請喺下方揀一款尿片撳「設為現正使用」，系統就會自動同換片記錄連動扣數同計夠用日數。'
-            : '你可以喺「格價比較」撳「🛒 記低格價＋買入加落存貨倉」，或者喺下方直接新增屋企現有尿片！'
+          text: readOnly
+            ? '暫未設定「現正使用中」嘅尿片存貨，請由管理員設定。'
+            : (snap.items.length > 0
+                ? '請喺下方揀一款尿片撳「設為現正使用」，系統就會自動同換片記錄連動扣數同計夠用日數。'
+                : '你可以喺「格價比較」撳「🛒 記低格價＋買入加落存貨倉」，或者喺下方直接新增屋企現有尿片！')
         }),
         snap.unusedBySize.length > 0 ? buildSizeBreakdownBox() : null
       ]);
@@ -411,21 +423,26 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
           el('strong', { text: '⚡ 主頁每次記「換片」自動扣 1 片現用存貨' }),
           el('small', { text: '喺過往清單刪除換片記錄亦會自動加返 1 片，兩部電話同時用都唔會扣錯數' })
         ]),
-        el('button', {
-          type: 'button',
-          class: 'btn-mini ' + (snap.autoDeduct ? 'btn-accent' : ''),
-          'aria-pressed': String(snap.autoDeduct),
-          text: snap.autoDeduct ? '開啟中 ✓' : '已關閉',
-          onClick: async () => {
-            const st = ctx.getState();
-            const next = ctx.utils.setDiaperAutoDeduct(st.diaperTracker, !snap.autoDeduct, st.records, Date.now());
-            await ctx.updateDiaperTracker(
-              next,
-              !snap.autoDeduct ? '⚡ 已開啟換片自動扣減存貨' : '已暫停換片自動扣減存貨'
-            );
-            render(true);
-          }
-        })
+        readOnly
+          ? el('span', {
+              class: 'dp-tag ' + (snap.autoDeduct ? 'dp-tag-best' : ''),
+              text: snap.autoDeduct ? '開啟中 ✓' : '已關閉'
+            })
+          : el('button', {
+              type: 'button',
+              class: 'btn-mini ' + (snap.autoDeduct ? 'btn-accent' : ''),
+              'aria-pressed': String(snap.autoDeduct),
+              text: snap.autoDeduct ? '開啟中 ✓' : '已關閉',
+              onClick: async () => {
+                const st = ctx.getState();
+                const next = ctx.utils.setDiaperAutoDeduct(st.diaperTracker, !snap.autoDeduct, st.records, Date.now());
+                await ctx.updateDiaperTracker(
+                  next,
+                  !snap.autoDeduct ? '⚡ 已開啟換片自動扣減存貨' : '已暫停換片自動扣減存貨'
+                );
+                render(true);
+              }
+            })
       ])
     ]);
 
@@ -444,17 +461,19 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
               }),
               stItem.isActive
                 ? el('span', { class: 'dp-tag dp-tag-best', text: '✅ 現正使用中' })
-                : el('button', {
-                    type: 'button',
-                    class: 'btn-mini',
-                    text: '設為現正使用',
-                    onClick: async () => {
-                      const st = ctx.getState();
-                      const next = ctx.utils.setActiveDiaperStock(st.diaperTracker, stItem.id, st.records, Date.now());
-                      await ctx.updateDiaperTracker(next, '✅ 已切換現用尿片為「' + stItem.brand + ' ' + stItem.size + '碼」');
-                      render(true);
-                    }
-                  })
+                : (!readOnly
+                    ? el('button', {
+                        type: 'button',
+                        class: 'btn-mini',
+                        text: '設為現正使用',
+                        onClick: async () => {
+                          const st = ctx.getState();
+                          const next = ctx.utils.setActiveDiaperStock(st.diaperTracker, stItem.id, st.records, Date.now());
+                          await ctx.updateDiaperTracker(next, '✅ 已切換現用尿片為「' + stItem.brand + ' ' + stItem.size + '碼」');
+                          render(true);
+                        }
+                      })
+                    : null)
             ]),
             el('strong', {
               class: 'dp-price-title',
@@ -471,71 +490,79 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
           ])
         ]),
 
-        el('div', { class: 'dp-stock-quick-btns' }, [
-          el('button', {
-            type: 'button',
-            class: 'btn-secondary dp-adj-btn',
-            text: '+1 包 (+' + stItem.piecesPerPack + ')',
-            onClick: async () => {
-              const st = ctx.getState();
-              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, stItem.piecesPerPack, st.records, Date.now());
-              await ctx.updateDiaperTracker(next, '📦 已加 1 包（+' + stItem.piecesPerPack + ' 片）');
-              render(true);
-            }
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-secondary dp-adj-btn',
-            disabled: stItem.remainingPieces === 0,
-            text: '-1 包 (-' + stItem.piecesPerPack + ')',
-            onClick: async () => {
-              const st = ctx.getState();
-              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -stItem.piecesPerPack, st.records, Date.now());
-              await ctx.updateDiaperTracker(next, '已扣減 1 包');
-              render(true);
-            }
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-secondary dp-adj-btn',
-            text: '+1 片',
-            onClick: async () => {
-              const st = ctx.getState();
-              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, 1, st.records, Date.now());
-              await ctx.updateDiaperTracker(next);
-              render(true);
-            }
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-secondary dp-adj-btn',
-            disabled: stItem.remainingPieces === 0,
-            text: '-1 片',
-            onClick: async () => {
-              const st = ctx.getState();
-              const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -1, st.records, Date.now());
-              await ctx.updateDiaperTracker(next);
-              render(true);
-            }
-          })
-        ]),
+        !readOnly
+          ? el('div', { class: 'dp-stock-quick-btns' }, [
+              el('button', {
+                type: 'button',
+                class: 'btn-secondary dp-adj-btn',
+                text: '+1 包 (+' + stItem.piecesPerPack + ')',
+                onClick: async () => {
+                  const st = ctx.getState();
+                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, stItem.piecesPerPack, st.records, Date.now());
+                  await ctx.updateDiaperTracker(next, '📦 已加 1 包（+' + stItem.piecesPerPack + ' 片）');
+                  render(true);
+                }
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-secondary dp-adj-btn',
+                disabled: stItem.remainingPieces === 0,
+                text: '-1 包 (-' + stItem.piecesPerPack + ')',
+                onClick: async () => {
+                  const st = ctx.getState();
+                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -stItem.piecesPerPack, st.records, Date.now());
+                  await ctx.updateDiaperTracker(next, '已扣減 1 包');
+                  render(true);
+                }
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-secondary dp-adj-btn',
+                text: '+1 片',
+                onClick: async () => {
+                  const st = ctx.getState();
+                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, 1, st.records, Date.now());
+                  await ctx.updateDiaperTracker(next);
+                  render(true);
+                }
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-secondary dp-adj-btn',
+                disabled: stItem.remainingPieces === 0,
+                text: '-1 片',
+                onClick: async () => {
+                  const st = ctx.getState();
+                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -1, st.records, Date.now());
+                  await ctx.updateDiaperTracker(next);
+                  render(true);
+                }
+              })
+            ])
+          : null,
 
-        el('div', { class: 'dp-card-actions' }, [
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action',
-            text: '✏️ 直接改總片數',
-            onClick: () => openEditExactStockModal(stItem)
-          }),
-          el('button', {
-            type: 'button',
-            class: 'btn-row-action btn-row-delete',
-            text: '移除',
-            onClick: () => deleteStockWithUndo(stItem)
-          })
-        ])
+        !readOnly
+          ? el('div', { class: 'dp-card-actions' }, [
+              el('button', {
+                type: 'button',
+                class: 'btn-row-action',
+                text: '✏️ 直接改總片數',
+                onClick: () => openEditExactStockModal(stItem)
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn-row-action btn-row-delete',
+                text: '移除',
+                onClick: () => deleteStockWithUndo(stItem)
+              })
+            ])
+          : null
       ]));
     });
+
+    if (readOnly) {
+      return el('div', { class: 'dp-section-stack' }, [summaryCard, stockList]);
+    }
 
     const sf = local.stockForm;
     const calcTotalPcs = (Math.max(0, Number(sf.fullPacks) || 0) * Math.max(1, Number(sf.piecesPerPack) || 0)) +

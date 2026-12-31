@@ -18,8 +18,12 @@ function getNewbornTodos() {
   return ctx.utils.normalizeBagChecklist(ctx.getState().bagChecklist).newbornTodos;
 }
 
+function isHiddenForFamily() {
+  return Boolean(ctx && typeof ctx.getPermissions === 'function' && ctx.getPermissions().hideNewbornTodo);
+}
+
 async function saveNewbornTodos(nextTodos, toastMsg) {
-  if (!ctx) return;
+  if (!ctx || isHiddenForFamily()) return;
   const curBag = ctx.utils.normalizeBagChecklist(ctx.getState().bagChecklist);
   await ctx.updateBagChecklist({
     ...curBag,
@@ -116,6 +120,22 @@ function render(preserveScroll = true) {
   else savedScrollTop = 0;
 
   clearEl(rootEl);
+
+  if (isHiddenForFamily()) {
+    const lockedPanel = el('section', { class: 'tab-panel' }, [
+      el('div', { class: 'card-block empty-state' }, [
+        el('p', { text: '🔒 新生兒待辦清單僅限管理員查閱' }),
+        el('button', {
+          type: 'button',
+          class: 'btn-mini',
+          text: '← 返回更多',
+          onClick: () => ctx.switchTab('more')
+        })
+      ])
+    ]);
+    rootEl.appendChild(lockedPanel);
+    return;
+  }
 
   const items = getNewbornTodos();
   const total = items.length;
@@ -301,6 +321,10 @@ export default {
     rootEl = null;
   },
   onDataChange(source) {
+    if (source === 'permissions_updated') {
+      render(false);
+      return;
+    }
     if (source !== 'sync_merged' && source !== 'backup_restored') return;
     const activeId = document.activeElement ? document.activeElement.id : '';
     if (activeId !== 'todo-page-add-input' && activeId !== 'todo-page-add-note') {

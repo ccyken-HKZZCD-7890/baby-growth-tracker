@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.7t';
-export const CORE_BUILD = 'v1.5.7t';
+export const APP_VERSION = 'v1.5.8';
+export const CORE_BUILD = 'v1.5.8';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -78,6 +78,15 @@ export const PHOTO_MAX_SIDE = 2048;
 export const PHOTO_JPEG_QUALITY = 0.8;
 export const PUMP_DURATION_PRESETS = Object.freeze([10, 15, 20, 30]);
 export const DRIVE_AUDIO_CACHE_LIMIT = 8;
+
+export const DEFAULT_ROLE_CONFIG = Object.freeze({
+  enabled: false,
+  lockSync: true,
+  hideQuickSettings: true,
+  diaperReadOnly: true,
+  hideNewbornTodo: true,
+  updatedAt: 0
+});
 
 /**
  * 集中驗證範圍與安全上限設定物件（消除散落硬編碼數字）
