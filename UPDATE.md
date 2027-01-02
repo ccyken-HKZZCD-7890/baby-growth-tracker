@@ -3,8 +3,15 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8d`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8e`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.8e（2027-01-02）— 修復夜間模式列印／匯出 PDF 淺色字睇唔清問題（免更新 `Code.gs`）
+- **夜間模式列印強制套用日間白紙深字色板（`base.css`）**：
+  - 於 `@media print` 重設 `:root, [data-theme="dark"]` 全部主題色彩變數（`--text: #1a1a1a`、`--text-muted: #444444`、`--surface: #ffffff`、`--surface-alt: #f8f8f8`、`color-scheme: light`）及作息膠囊深色覆寫，徹底解決開啟夜間低藍光模式匯出覆診報告 PDF 時數值／備註變淺白字同便便標籤變黑底嘅問題（不影響任何排版與欄寬）。
+- **版本與快取對齊 `v1.5.8e`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.8e`。
 
 ---
 
