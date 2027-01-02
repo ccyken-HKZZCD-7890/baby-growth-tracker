@@ -1,8 +1,8 @@
 /* ==========================================================================
-   BB成長記錄表 v1.2 — modules/mod-history.js（分頁 3：過往清單＋Drive 歷史月份）
-   1. 頂部來源切換與類別／日期篩選區固定於上方，只有下方記錄清單獨立滾動
-   2. 最新日期置頂、當日由早到晚排序，編輯或刪除記錄後自動保留滾動位置
-   3. 內置「當日換片相簿」及「☁️ Drive 月度冷封存翻查」
+   BB成長記錄表 v1.5.8c — modules/mod-history.js（分頁 3：過往清單＋Drive 歷史月份）
+   1. 頂部來源切換與類別／日期篩選區常駐 DOM，切換篩選／排序／搜尋／同步只局部更新清單不整頁重建
+   2. 最新日期置頂，支援順序／倒序切換，背景同步與編輯後天然保留滾動位置與搜尋輸入焦點
+   3. 「載入更多日子」改為純增量附加（DocumentFragment），並以 WeakMap 快取每日換片相片計數
    ========================================================================== */
 
 let ctx = null;
@@ -20,9 +20,23 @@ const local = {
   driveMonths: [],
   driveSelectedMonth: '',
   driveMonthRecords: [],
-  driveMonthLoading: false,
-  savedScrollTop: 0
+  driveMonthLoading: false
 };
+
+let isSearchComposing = false;
+let searchDebounceTimer = null;
+const HISTORY_GROUP_BATCH = 30;
+let renderedGroupCount = 0;
+let lastOrderedGroups = [];
+let lastPhotoCountMap = new Map();
+let lastTodayKey = '';
+let lastLocalRecordsRef = null;
+let lastLocalQuerySig = '';
+
+const diaperPhotoCountCache = new WeakMap();
+
+let domShell = null; // { panel, fixedTop, btnLocal, btnDrive, topSlot, scrollBody, activeSource }
+let localDom = null; // persistent controls + listWrap for local mode
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -30,12 +44,6 @@ function el(tag, attrs, children) {
 
 function clear(node) {
   ctx.utils.clearEl(node);
-}
-
-function captureScrollPos() {
-  if (!rootEl) return;
-  const scroller = rootEl.querySelector('.panel-scroll-body');
-  if (scroller) local.savedScrollTop = scroller.scrollTop;
 }
 
 function renderRecordCard(r, isReadOnly) {
@@ -90,53 +98,19 @@ function renderRecordCard(r, isReadOnly) {
   ]);
 }
 
-async function loadDriveArchiveList() {
-  local.driveLoading = true;
-  local.driveError = '';
-  render(false);
-  const res = await ctx.sync.listDriveArchives();
-  local.driveLoading = false;
-  if (!res.ok) {
-    local.driveError = res.error || '未能讀取 Google Drive 封存清單';
-    local.driveMonths = [];
-    render(false);
-    return;
-  }
-  local.driveMonths = res.archives || [];
-  if (local.driveMonths.length > 0 && !local.driveSelectedMonth) {
-    await selectDriveMonth(local.driveMonths[0].month);
-  } else {
-    render(false);
-  }
-}
-
-let driveMonthSeq = 0;
-async function selectDriveMonth(month, forceRefresh = false) {
-  const seq = ++driveMonthSeq;
-  local.driveSelectedMonth = month;
-  local.driveMonthLoading = true;
-  local.driveError = '';
-  render(false);
-  const res = await ctx.sync.fetchDriveArchiveMonth(month, forceRefresh);
-  if (seq !== driveMonthSeq) return;
-  local.driveMonthLoading = false;
-  if (!res.ok) {
-    local.driveError = res.error || '無法讀取該月份封存檔';
-    local.driveMonthRecords = [];
-  } else {
-    local.driveMonthRecords = res.records || [];
-  }
-  render(false);
-}
-
-let isSearchComposing = false;
-let searchDebounceTimer = null;
-const HISTORY_GROUP_BATCH = 30;
-let renderedGroupLimit = HISTORY_GROUP_BATCH;
-
 function buildDiaperPhotoCountMap(records) {
+  const isArr = Array.isArray(records);
+  const len = isArr ? records.length : 0;
+  const first = len > 0 ? records[0] : undefined;
+  const last = len > 0 ? records[len - 1] : undefined;
+  if (isArr) {
+    const cached = diaperPhotoCountCache.get(records);
+    if (cached && cached.len === len && cached.first === first && cached.last === last) {
+      return cached.value;
+    }
+  }
   const map = new Map();
-  const list = Array.isArray(records) ? records : [];
+  const list = isArr ? records : [];
   for (let i = 0; i < list.length; i += 1) {
     const r = list[i];
     if (!r || r.deletedAt || r.category !== 'diaper' || !r.photoId) continue;
@@ -144,17 +118,117 @@ function buildDiaperPhotoCountMap(records) {
     if (!dk) continue;
     map.set(dk, (map.get(dk) || 0) + 1);
   }
+  if (isArr) {
+    diaperPhotoCountCache.set(records, { len, first, last, value: map });
+  }
   return map;
 }
 
-function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey, resetLimit = true) {
-  if (resetLimit) renderedGroupLimit = HISTORY_GROUP_BATCH;
-  const targetPhotoDate = local.range === 'yesterday'
-    ? ctx.utils.shiftDateKey(todayKey, -1)
-    : (local.range === 'date' ? local.selectedDateKey : todayKey);
+function buildDayGroupEl(grp, photoCountMap, todayKey) {
+  const grpPhotos = photoCountMap.get(grp.dateKey) || 0;
+  const dayRecords = local.sortOrder === 'desc' ? grp.records.slice().reverse() : grp.records;
+  let grpWet = 0;
+  let grpDirty = 0;
+  for (let i = 0; i < dayRecords.length; i += 1) {
+    const rec = dayRecords[i];
+    if (rec.category === 'diaper') {
+      if (rec.diaperType === 'wet' || rec.diaperType === 'both') grpWet += 1;
+      if (rec.diaperType === 'dirty' || rec.diaperType === 'both') grpDirty += 1;
+    }
+  }
+  const dayEl = el('div', { class: 'day-group' }, [
+    el('div', { class: 'day-header' }, [
+      el('span', { text: '📅 ' + ctx.utils.formatDateChineseWithWeekday(grp.dateKey) + (grp.dateKey === todayKey ? '（今日）' : '') }),
+      el('span', { class: 'day-header-right' }, [
+        (grpWet > 0 || grpDirty > 0) ? el('span', { class: 'day-diaper-count', text: grpWet + '尿 ' + grpDirty + '屎' }) : null,
+        grpPhotos > 0 ? el('button', {
+          type: 'button',
+          class: 'btn-day-gallery-pill',
+          text: '📷 睇全日相 (' + grpPhotos + ')',
+          onClick: () => ctx.openDiaperGalleryModal(grp.dateKey)
+        }) : null,
+        el('span', { text: dayRecords.length + ' 筆' })
+      ])
+    ])
+  ]);
+  for (let i = 0; i < dayRecords.length; i += 1) {
+    dayEl.appendChild(renderRecordCard(dayRecords[i], false));
+  }
+  return dayEl;
+}
+
+function appendNextDayGroupBatch(listWrap) {
+  if (!listWrap) return;
+  const existingMoreBtn = listWrap.querySelector('.hist-load-more-btn');
+  if (existingMoreBtn) existingMoreBtn.remove();
+
+  const nextEnd = Math.min(lastOrderedGroups.length, renderedGroupCount + HISTORY_GROUP_BATCH);
+  const frag = document.createDocumentFragment();
+  for (let i = renderedGroupCount; i < nextEnd; i += 1) {
+    frag.appendChild(buildDayGroupEl(lastOrderedGroups[i], lastPhotoCountMap, lastTodayKey));
+  }
+  renderedGroupCount = nextEnd;
+
+  if (renderedGroupCount < lastOrderedGroups.length) {
+    const remaining = lastOrderedGroups.length - renderedGroupCount;
+    frag.appendChild(el('button', {
+      type: 'button',
+      class: 'btn-secondary btn-full hist-load-more-btn',
+      text: '載入更多日子（仲有 ' + remaining + ' 日）',
+      onClick: () => appendNextDayGroupBatch(listWrap)
+    }));
+  }
+  listWrap.appendChild(frag);
+}
+
+function updateLocalView({ resetScroll = false, force = false } = {}) {
+  if (!domShell || !localDom || local.source !== 'local') return;
+  const { records } = ctx.getState();
+  const todayKey = ctx.utils.toLocalDateKey(Date.now());
+  if (!ctx.utils.parseLocalDateKey(local.selectedDateKey)) local.selectedDateKey = todayKey;
 
   const trimmedQ = local.searchQuery.trim().toLowerCase();
   const isSearching = trimmedQ.length > 0;
+  const querySig = [
+    todayKey,
+    local.category,
+    local.range,
+    local.selectedDateKey,
+    trimmedQ,
+    local.sortOrder
+  ].join('|');
+
+  if (!force && records === lastLocalRecordsRef && querySig === lastLocalQuerySig) {
+    return;
+  }
+  lastLocalRecordsRef = records;
+  lastLocalQuerySig = querySig;
+  lastTodayKey = todayKey;
+
+  // Sync control states in-place (zero teardown of inputs or buttons)
+  localDom.catBtns.forEach((btn, key) => {
+    btn.setAttribute('aria-pressed', String(local.category === key));
+  });
+  localDom.rangeBtns.forEach((btn, key) => {
+    btn.setAttribute('aria-pressed', String(local.range === key));
+  });
+  if (typeof localDom.datePicker.setDateValue === 'function') {
+    localDom.datePicker.setDateValue(local.selectedDateKey);
+  }
+  localDom.sortBtn.setAttribute('aria-pressed', String(local.sortOrder === 'desc'));
+  localDom.sortBtn.textContent = local.sortOrder === 'desc' ? '↓ 倒序' : '↑ 順序';
+  localDom.clearBtn.hidden = !isSearching;
+
+  const targetPhotoDate = local.range === 'yesterday'
+    ? ctx.utils.shiftDateKey(todayKey, -1)
+    : (local.range === 'date' ? local.selectedDateKey : todayKey);
+  const photoCountMap = buildDiaperPhotoCountMap(records);
+  lastPhotoCountMap = photoCountMap;
+  const dayPhotosCount = photoCountMap.get(targetPhotoDate) || 0;
+  localDom.galleryBtn.className = 'btn-mini btn-diaper-gallery' + (dayPhotosCount > 0 ? ' has-photos' : '');
+  localDom.galleryBtn.textContent = '📷 睇當日換片相 (' + dayPhotosCount + ')';
+  localDom.targetPhotoDate = targetPhotoDate;
+
   const singleAnchorDate = (!isSearching && (local.range === 'today' || local.range === 'yesterday' || local.range === 'date'))
     ? targetPhotoDate
     : '';
@@ -177,98 +251,40 @@ function fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey, 
   }
   const groups = ctx.utils.groupHistoryByDay(filtered, { anchorDateKey: singleAnchorDate });
 
-  if (clearBtn) clearBtn.hidden = !isSearching;
-  if (summaryEl) {
-    summaryEl.textContent = isSearching
-      ? ('搜尋「' + local.searchQuery.trim() + '」：' + filtered.length + ' 筆（已搵全部熱資料）')
-      : ('篩選結果：共 ' + filtered.length + ' 筆（' + (local.sortOrder === 'desc' ? '倒序：新→舊' : '順序：舊→新') + '）');
-  }
+  localDom.summaryEl.textContent = isSearching
+    ? ('搜尋「' + local.searchQuery.trim() + '」：' + filtered.length + ' 筆（已搵全部熱資料）')
+    : ('篩選結果：共 ' + filtered.length + ' 筆（' + (local.sortOrder === 'desc' ? '倒序：新→舊' : '順序：舊→新') + '）');
 
+  const listWrap = localDom.listWrap;
   clear(listWrap);
-  if (groups.length === 0) {
-    listWrap.appendChild(el('div', { class: 'empty-state', text: '此範圍暫無符合條件嘅記錄。' }));
-    return;
-  }
-  const photoCountMap = buildDiaperPhotoCountMap(records);
-  const orderedGroups = local.sortOrder === 'asc' ? groups.slice().reverse() : groups;
-  const sliceGroups = orderedGroups.slice(0, renderedGroupLimit);
-  sliceGroups.forEach((grp) => {
-    const grpPhotos = photoCountMap.get(grp.dateKey) || 0;
-    const dayRecords = local.sortOrder === 'desc' ? grp.records.slice().reverse() : grp.records;
-    let grpWet = 0;
-    let grpDirty = 0;
-    dayRecords.forEach((rec) => {
-      if (rec.category === 'diaper') {
-        if (rec.diaperType === 'wet' || rec.diaperType === 'both') grpWet += 1;
-        if (rec.diaperType === 'dirty' || rec.diaperType === 'both') grpDirty += 1;
-      }
-    });
-    const dayEl = el('div', { class: 'day-group' }, [
-      el('div', { class: 'day-header' }, [
-        el('span', { text: '📅 ' + ctx.utils.formatDateChineseWithWeekday(grp.dateKey) + (grp.dateKey === todayKey ? '（今日）' : '') }),
-        el('span', { class: 'day-header-right' }, [
-          (grpWet > 0 || grpDirty > 0) ? el('span', { class: 'day-diaper-count', text: grpWet + '尿 ' + grpDirty + '屎' }) : null,
-          grpPhotos > 0 ? el('button', {
-            type: 'button',
-            class: 'btn-day-gallery-pill',
-            text: '📷 睇全日相 (' + grpPhotos + ')',
-            onClick: () => ctx.openDiaperGalleryModal(grp.dateKey)
-          }) : null,
-          el('span', { text: dayRecords.length + ' 筆' })
-        ])
-      ])
-    ]);
-    dayRecords.forEach((rec) => dayEl.appendChild(renderRecordCard(rec, false)));
-    listWrap.appendChild(dayEl);
-  });
+  renderedGroupCount = 0;
 
-  if (orderedGroups.length > renderedGroupLimit) {
-    const remaining = orderedGroups.length - renderedGroupLimit;
-    listWrap.appendChild(el('button', {
-      type: 'button',
-      class: 'btn-secondary btn-full',
-      text: '載入更多日子（仲有 ' + remaining + ' 日）',
-      onClick: () => {
-        renderedGroupLimit += HISTORY_GROUP_BATCH;
-        fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey, false);
-      }
-    }));
+  if (groups.length === 0) {
+    lastOrderedGroups = [];
+    listWrap.appendChild(el('div', { class: 'empty-state', text: '此範圍暫無符合條件嘅記錄。' }));
+  } else {
+    lastOrderedGroups = local.sortOrder === 'asc' ? groups.slice().reverse() : groups;
+    appendNextDayGroupBatch(listWrap);
+  }
+
+  if (resetScroll && domShell.scrollBody) {
+    domShell.scrollBody.scrollTop = 0;
   }
 }
 
-function renderLocalHistory(fixedTop, scrollBody) {
-  const { records } = ctx.getState();
+function buildLocalDom() {
   const todayKey = ctx.utils.toLocalDateKey(Date.now());
   if (!ctx.utils.parseLocalDateKey(local.selectedDateKey)) local.selectedDateKey = todayKey;
 
-  const targetPhotoDate = local.range === 'yesterday'
-    ? ctx.utils.shiftDateKey(todayKey, -1)
-    : (local.range === 'date' ? local.selectedDateKey : todayKey);
-  const dayPhotosCount = ctx.utils.getDiaperPhotosForDate(records, targetPhotoDate).length;
-
   const summaryEl = el('div', { class: 'history-summary' });
   const listWrap = el('div', { class: 'history-list' });
-  const clearBtn = el('button', {
-    type: 'button',
-    class: 'btn-mini',
-    'aria-label': '清除搜尋',
-    text: '✕',
-    hidden: local.searchQuery.trim().length === 0,
-    onClick: () => {
-      local.searchQuery = '';
-      searchInput.value = '';
-      isSearchComposing = false;
-      fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey);
-      searchInput.focus();
-    }
-  });
 
   const refreshLiveSearch = (val) => {
     local.searchQuery = val;
     if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
       searchDebounceTimer = null;
-      fillLocalListContent(listWrap, summaryEl, clearBtn, ctx.getState().records, todayKey, true);
+      updateLocalView({ resetScroll: true });
     }, 150);
   };
 
@@ -292,41 +308,119 @@ function renderLocalHistory(fixedTop, scrollBody) {
     refreshLiveSearch(e.target.value);
   });
 
-  const controls = el('div', { class: 'history-controls' }, [
-    el('div', { class: 'hist-search-row' }, [
-      searchInput,
-      clearBtn
-    ]),
+  const clearBtn = el('button', {
+    type: 'button',
+    class: 'btn-mini',
+    'aria-label': '清除搜尋',
+    text: '✕',
+    hidden: local.searchQuery.trim().length === 0,
+    onClick: () => {
+      local.searchQuery = '';
+      searchInput.value = '';
+      isSearchComposing = false;
+      updateLocalView({ resetScroll: true });
+      searchInput.focus();
+    }
+  });
 
-    el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按類別篩選' }, [
-      ['all', '全部'],
-      ['feed', '食奶'],
-      ['sleep', '瞓覺'],
-      ['diaper', '換片'],
-      ['health', '體溫生長'],
-      ['more', '更多']
-    ].map(([c, lbl]) => el('button', {
+  const catBtns = new Map();
+  const catRow = el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按類別篩選' }, [
+    ['all', '全部'],
+    ['feed', '食奶'],
+    ['sleep', '瞓覺'],
+    ['diaper', '換片'],
+    ['health', '體溫生長'],
+    ['more', '更多']
+  ].map(([c, lbl]) => {
+    const btn = el('button', {
       type: 'button',
       class: 'hist-cat-pill',
       'aria-pressed': String(local.category === c),
       text: lbl,
-      onClick: () => { local.category = c; render(false); }
-    }))),
+      onClick: () => {
+        if (local.category === c) return;
+        local.category = c;
+        updateLocalView({ resetScroll: true });
+      }
+    });
+    catBtns.set(c, btn);
+    return btn;
+  }));
 
-    el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按日期範圍篩選' }, [
-      ['today', '今日'],
-      ['yesterday', '昨日'],
-      ['7d', '7日'],
-      ['all', '全部熱資料'],
-      ['date', '📅 指定日子']
-    ].map(([rKey, lbl]) => el('button', {
+  const rangeBtns = new Map();
+  const rangeRow = el('div', { class: 'filter-pills', role: 'group', 'aria-label': '按日期範圍篩選' }, [
+    ['today', '今日'],
+    ['yesterday', '昨日'],
+    ['7d', '7日'],
+    ['all', '全部熱資料'],
+    ['date', '📅 指定日子']
+  ].map(([rKey, lbl]) => {
+    const btn = el('button', {
       type: 'button',
       class: 'hist-range-pill',
       'aria-pressed': String(local.range === rKey),
       text: lbl,
-      onClick: () => { local.range = rKey; render(false); }
-    }))),
+      onClick: () => {
+        if (local.range === rKey) return;
+        local.range = rKey;
+        updateLocalView({ resetScroll: true });
+      }
+    });
+    rangeBtns.set(rKey, btn);
+    return btn;
+  }));
 
+  const datePicker = ctx.utils.createUnifiedDateInput({
+    id: 'input-hist-date',
+    value: local.selectedDateKey,
+    ariaLabel: '選擇清單特定日子',
+    onChange: (nextVal) => {
+      if (ctx.utils.parseLocalDateKey(nextVal)) {
+        local.selectedDateKey = nextVal;
+        local.range = 'date';
+        ctx.setSelectedDateKey(local.selectedDateKey);
+        updateLocalView({ resetScroll: true });
+      }
+    }
+  });
+
+  const sortBtn = el('button', {
+    type: 'button',
+    class: 'btn-mini',
+    'aria-pressed': String(local.sortOrder === 'desc'),
+    text: local.sortOrder === 'desc' ? '↓ 倒序' : '↑ 順序',
+    onClick: () => {
+      local.sortOrder = local.sortOrder === 'desc' ? 'asc' : 'desc';
+      updateLocalView({ resetScroll: true });
+    }
+  });
+
+  const ref = {
+    controls: null,
+    listWrap,
+    summaryEl,
+    searchInput,
+    clearBtn,
+    catBtns,
+    rangeBtns,
+    datePicker,
+    sortBtn,
+    galleryBtn: null,
+    targetPhotoDate: todayKey
+  };
+
+  const galleryBtn = el('button', {
+    type: 'button',
+    class: 'btn-mini btn-diaper-gallery',
+    text: '📷 睇當日換片相 (0)',
+    onClick: () => ctx.openDiaperGalleryModal(ref.targetPhotoDate)
+  });
+  ref.galleryBtn = galleryBtn;
+
+  ref.controls = el('div', { class: 'history-controls' }, [
+    el('div', { class: 'hist-search-row' }, [searchInput, clearBtn]),
+    catRow,
+    rangeRow,
     el('div', { class: 'date-nav-row' }, [
       el('button', {
         type: 'button',
@@ -337,24 +431,12 @@ function renderLocalHistory(fixedTop, scrollBody) {
           local.selectedDateKey = ctx.utils.shiftDateKey(local.selectedDateKey, -1);
           local.range = 'date';
           ctx.setSelectedDateKey(local.selectedDateKey);
-          render(false);
+          updateLocalView({ resetScroll: true });
         }
       }),
       el('div', { class: 'date-picker-wrap' }, [
         el('label', { for: 'input-hist-date', class: 'sr-only', text: '選擇清單特定日子' }),
-        ctx.utils.createUnifiedDateInput({
-          id: 'input-hist-date',
-          value: local.selectedDateKey,
-          ariaLabel: '選擇清單特定日子',
-          onChange: (nextVal) => {
-            if (ctx.utils.parseLocalDateKey(nextVal)) {
-              local.selectedDateKey = nextVal;
-              local.range = 'date';
-              ctx.setSelectedDateKey(local.selectedDateKey);
-              render(false);
-            }
-          }
-        })
+        datePicker
       ]),
       el('button', {
         type: 'button',
@@ -365,7 +447,7 @@ function renderLocalHistory(fixedTop, scrollBody) {
           local.selectedDateKey = ctx.utils.shiftDateKey(local.selectedDateKey, 1);
           local.range = 'date';
           ctx.setSelectedDateKey(local.selectedDateKey);
-          render(false);
+          updateLocalView({ resetScroll: true });
         }
       }),
       el('button', {
@@ -373,47 +455,74 @@ function renderLocalHistory(fixedTop, scrollBody) {
         class: 'btn-mini',
         text: '今日',
         onClick: () => {
-          local.selectedDateKey = todayKey;
+          const tk = ctx.utils.toLocalDateKey(Date.now());
+          local.selectedDateKey = tk;
           local.range = 'today';
-          ctx.setSelectedDateKey(todayKey);
-          render(false);
+          ctx.setSelectedDateKey(tk);
+          updateLocalView({ resetScroll: true });
         }
       }),
       el('button', {
         type: 'button',
         class: 'btn-mini btn-accent',
         text: '+ 補錄',
-        onClick: () => ctx.openEditModal({ defaultDateKey: local.range === 'date' ? local.selectedDateKey : todayKey })
+        onClick: () => {
+          const tk = ctx.utils.toLocalDateKey(Date.now());
+          ctx.openEditModal({ defaultDateKey: local.range === 'date' ? local.selectedDateKey : tk });
+        }
       })
     ]),
-
-    el('div', { class: 'history-summary-row' }, [
-      summaryEl,
-      el('button', {
-        type: 'button',
-        class: 'btn-mini',
-        'aria-pressed': String(local.sortOrder === 'desc'),
-        text: local.sortOrder === 'desc' ? '↓ 倒序' : '↑ 順序',
-        onClick: () => {
-          local.sortOrder = local.sortOrder === 'desc' ? 'asc' : 'desc';
-          render(false);
-        }
-      }),
-      el('button', {
-        type: 'button',
-        class: 'btn-mini btn-diaper-gallery' + (dayPhotosCount > 0 ? ' has-photos' : ''),
-        text: '📷 睇當日換片相 (' + dayPhotosCount + ')',
-        onClick: () => ctx.openDiaperGalleryModal(targetPhotoDate)
-      })
-    ])
+    el('div', { class: 'history-summary-row' }, [summaryEl, sortBtn, galleryBtn])
   ]);
-  fixedTop.appendChild(controls);
 
-  fillLocalListContent(listWrap, summaryEl, clearBtn, records, todayKey);
-  scrollBody.appendChild(listWrap);
+  return ref;
 }
 
-function renderDriveArchiveHistory(fixedTop, scrollBody) {
+async function loadDriveArchiveList() {
+  local.driveLoading = true;
+  local.driveError = '';
+  renderDriveIntoShell();
+  const res = await ctx.sync.listDriveArchives();
+  local.driveLoading = false;
+  if (!res.ok) {
+    local.driveError = res.error || '未能讀取 Google Drive 封存清單';
+    local.driveMonths = [];
+    renderDriveIntoShell();
+    return;
+  }
+  local.driveMonths = res.archives || [];
+  if (local.driveMonths.length > 0 && !local.driveSelectedMonth) {
+    await selectDriveMonth(local.driveMonths[0].month);
+  } else {
+    renderDriveIntoShell();
+  }
+}
+
+let driveMonthSeq = 0;
+async function selectDriveMonth(month, forceRefresh = false) {
+  const seq = ++driveMonthSeq;
+  local.driveSelectedMonth = month;
+  local.driveMonthLoading = true;
+  local.driveError = '';
+  renderDriveIntoShell();
+  const res = await ctx.sync.fetchDriveArchiveMonth(month, forceRefresh);
+  if (seq !== driveMonthSeq) return;
+  local.driveMonthLoading = false;
+  if (!res.ok) {
+    local.driveError = res.error || '無法讀取該月份封存檔';
+    local.driveMonthRecords = [];
+  } else {
+    local.driveMonthRecords = res.records || [];
+  }
+  renderDriveIntoShell();
+}
+
+function renderDriveIntoShell() {
+  if (!domShell || local.source !== 'drive') return;
+  const { fixedTop, scrollBody } = domShell;
+  while (fixedTop.children.length > 1) fixedTop.removeChild(fixedTop.lastChild);
+  clear(scrollBody);
+
   const box = el('div', { class: 'drive-archive-panel' }, [
     el('div', { class: 'amount-header' }, [
       el('strong', { class: 'field-label', text: '☁️ Google Drive 月度冷封存翻查' }),
@@ -430,7 +539,7 @@ function renderDriveArchiveHistory(fixedTop, scrollBody) {
     })
   ]);
 
-  if (!ctx.sync.isConfigured()) {
+  if (!ctx.sync || !ctx.sync.isConfigured()) {
     fixedTop.appendChild(box);
     scrollBody.appendChild(el('div', { class: 'empty-state' }, [
       el('p', { text: '尚未設定 Google 雙雲端同步，暫無法讀取 Drive 月度封存。' }),
@@ -468,7 +577,11 @@ function renderDriveArchiveHistory(fixedTop, scrollBody) {
       class: 'hist-cat-pill',
       'aria-pressed': String(local.category === c),
       text: lbl,
-      onClick: () => { local.category = c; render(false); }
+      onClick: () => {
+        if (local.category === c) return;
+        local.category = c;
+        renderDriveIntoShell();
+      }
     }))));
   }
 
@@ -491,6 +604,7 @@ function renderDriveArchiveHistory(fixedTop, scrollBody) {
       if (groups.length === 0) {
         listWrap.appendChild(el('div', { class: 'empty-state', text: local.driveSelectedMonth + ' 沒有符合篩選條件嘅封存記錄。' }));
       } else {
+        const frag = document.createDocumentFragment();
         groups.forEach((grp) => {
           const dayEl = el('div', { class: 'day-group' }, [
             el('div', { class: 'day-header' }, [
@@ -499,60 +613,83 @@ function renderDriveArchiveHistory(fixedTop, scrollBody) {
             ])
           ]);
           grp.records.forEach((rec) => dayEl.appendChild(renderRecordCard(rec, true)));
-          listWrap.appendChild(dayEl);
+          frag.appendChild(dayEl);
         });
+        listWrap.appendChild(frag);
       }
       scrollBody.appendChild(listWrap);
     }
   }
 }
 
-function render(preserveScroll = false) {
-  if (!rootEl || !ctx) return;
-  if (preserveScroll) captureScrollPos();
-  else local.savedScrollTop = 0;
+function activateSource(nextSource, { resetScroll = true } = {}) {
+  if (!domShell) return;
+  local.source = nextSource;
+  domShell.btnLocal.setAttribute('aria-pressed', String(nextSource === 'local'));
+  domShell.btnDrive.setAttribute('aria-pressed', String(nextSource === 'drive'));
+
+  if (nextSource === 'local') {
+    if (domShell.activeSource !== 'local' || !localDom) {
+      if (!localDom) localDom = buildLocalDom();
+      while (domShell.fixedTop.children.length > 1) {
+        domShell.fixedTop.removeChild(domShell.fixedTop.lastChild);
+      }
+      clear(domShell.scrollBody);
+      domShell.fixedTop.appendChild(localDom.controls);
+      domShell.scrollBody.appendChild(localDom.listWrap);
+      domShell.activeSource = 'local';
+    }
+    updateLocalView({ resetScroll, force: true });
+  } else {
+    domShell.activeSource = 'drive';
+    if (local.driveMonths.length === 0 && !local.driveLoading && ctx.sync && ctx.sync.isConfigured()) {
+      loadDriveArchiveList();
+    } else {
+      renderDriveIntoShell();
+    }
+    if (resetScroll && domShell.scrollBody) domShell.scrollBody.scrollTop = 0;
+  }
+}
+
+function ensureShell() {
+  if (!rootEl || !ctx) return null;
+  if (domShell && domShell.panel && domShell.panel.parentNode === rootEl) return domShell;
 
   clear(rootEl);
+  localDom = null;
+  lastLocalRecordsRef = null;
+  lastLocalQuerySig = '';
 
-  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
-  const fixedTop = el('div', { class: 'panel-fixed-top' });
+  const btnLocal = el('button', {
+    type: 'button',
+    class: 'source-switch-btn',
+    'aria-pressed': String(local.source === 'local'),
+    text: '🔥 本機熱資料',
+    onClick: () => {
+      if (local.source === 'local') return;
+      activateSource('local', { resetScroll: true });
+    }
+  });
+  const btnDrive = el('button', {
+    type: 'button',
+    class: 'source-switch-btn',
+    'aria-pressed': String(local.source === 'drive'),
+    text: '☁️ Drive 月度封存',
+    onClick: () => {
+      if (local.source === 'drive') return;
+      activateSource('drive', { resetScroll: true });
+    }
+  });
+
+  const fixedTop = el('div', { class: 'panel-fixed-top' }, [
+    el('div', { class: 'source-switch-bar', role: 'group', 'aria-label': '切換資料來源' }, [btnLocal, btnDrive])
+  ]);
   const scrollBody = el('div', { class: 'panel-scroll-body' });
-
-  // Fixed Source Switch: Hot Local IndexedDB vs Cold Drive Archives
-  fixedTop.appendChild(el('div', { class: 'source-switch-bar', role: 'group', 'aria-label': '切換資料來源' }, [
-    el('button', {
-      type: 'button',
-      class: 'source-switch-btn',
-      'aria-pressed': String(local.source === 'local'),
-      text: '🔥 本機熱資料',
-      onClick: () => { local.source = 'local'; render(false); }
-    }),
-    el('button', {
-      type: 'button',
-      class: 'source-switch-btn',
-      'aria-pressed': String(local.source === 'drive'),
-      text: '☁️ Drive 月度封存',
-      onClick: () => {
-        local.source = 'drive';
-        if (local.driveMonths.length === 0 && !local.driveLoading) {
-          loadDriveArchiveList();
-        } else {
-          render(false);
-        }
-      }
-    })
-  ]));
-
-  if (local.source === 'local') renderLocalHistory(fixedTop, scrollBody);
-  else renderDriveArchiveHistory(fixedTop, scrollBody);
-
-  panel.appendChild(fixedTop);
-  panel.appendChild(scrollBody);
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' }, [fixedTop, scrollBody]);
   rootEl.appendChild(panel);
 
-  if (preserveScroll && local.savedScrollTop > 0) {
-    scrollBody.scrollTop = local.savedScrollTop;
-  }
+  domShell = { panel, fixedTop, btnLocal, btnDrive, scrollBody, activeSource: '' };
+  return domShell;
 }
 
 export default {
@@ -563,12 +700,23 @@ export default {
   mount(container) {
     rootEl = container;
     local.selectedDateKey = ctx.getState().selectedDateKey || local.selectedDateKey || ctx.utils.toLocalDateKey(Date.now());
-    render(false);
+    ensureShell();
+    activateSource(local.source, { resetScroll: true });
   },
   unmount() {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    domShell = null;
+    localDom = null;
+    lastLocalRecordsRef = null;
+    lastLocalQuerySig = '';
     rootEl = null;
   },
   onDataChange() {
-    if (local.source === 'local') render(true);
+    if (local.source === 'local') {
+      updateLocalView({ resetScroll: false });
+    }
   }
 };
