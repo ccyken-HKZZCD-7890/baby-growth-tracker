@@ -558,6 +558,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   button:disabled { color: GrayText; border-color: GrayText }
 }
 @media print {
+  :root, [data-theme="dark"] { color-scheme: light; --bg: #ffffff; --surface: #ffffff; --surface-alt: #f8f8f8; --text: #1a1a1a; --text-muted: #444444; --border: #bbbbbb; --milk: #b34d1c; --milk-soft: #fff0e5; --sleep: #445694; --sleep-day: #5d76bf; --sleep-soft: #eaeefb; --diaper: #1c7066; --diaper-soft: #e1f3f0; --health: #a83c5d; --health-soft: #fceaf0; --more: #6f498f; --more-soft: #f2eaf9; --danger: #ba2f22; --danger-soft: #fdeaea; --ok: #1b6e44; --ok-soft: #e3f5eb; --warn: #a65f0a; --warn-soft: #fef3dc; --on-accent: #ffffff }
+  [data-theme="dark"] .rt-pill-feed { background: #fff0e5; color: #b34d1c; border-color: #e6bfa8 }
+  [data-theme="dark"] .rt-pill-sleep { background: #eaeefb; color: #445694; border-color: #c2ccf0 }
+  [data-theme="dark"] .rt-pill-diaper { background: #e1f3f0; color: #1c7066; border-color: #b4ddd6 }
   html, body { background: #ffffff; color: #000000; font-size: 13px }
   .app-shell:has(.tab-panel.is-fixed-scroll), .app-shell:has(.tab-panel.is-fixed-scroll) .main-content, .tab-panel.is-fixed-scroll, .panel-scroll-body { height: auto !important; overflow: visible !important }
   .app-header, .bottom-nav, .live-timer-strip, .live-wn-strip, .header-actions, .record-actions, .modal-backdrop, .wn-blackout-overlay, .toast, .source-switch-bar, .doc-screen-only, button:not(.tl-event-btn):not(.tl-sleep-cont-btn):not(.handover-text-btn):not(.rt-day-title):not(.rt-sleep-block):not(.rt-dot-feed):not(.rt-dot-diaper) { display: none !important }
