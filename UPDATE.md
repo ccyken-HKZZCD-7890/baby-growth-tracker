@@ -3,8 +3,22 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8c`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8d`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.8d（2027-01-02）— Phase 2b 合併重複表單與共用元件瘦身（免更新 `Code.gs`・唔掂食奶快記）
+> **零破壞保證**：本版本**完全無修改**食奶快記主頁（`modules/mod-record.js`）及 `server/Code.gs`；抽出 `core/form-widgets.js` 同時精簡 `mod-record-panels.js` 與 `core/utils-views.js`，首屏啟動總 JS 體積不增反減。
+- **抽出共用表單元件庫（`core/form-widgets.js`、`modules/mod-record-panels.js`、`core/shell-modal-edit.js`、`modules/mod-diaper.js`、`modules/mod-diaper-stock.js`）**：
+  - 統一 `createDiaperConditionFields()`（尿／屎／尿＋屎＋大小便顏色與警示條）、`createPumpEntryFields()`（泵奶左／右／雙邊＋拉桿＋時長快捷掣）、`validateHealthMetrics()`＋`createHealthMetricFields()`（體溫／體重／身高／頭圍驗證與四格輸入）、`createMoreDetailField()`、`notifyDiaperSavedWithPhotoPrompt()`（大便無附相 Toast「📷 補相」捷徑）及 `createDiaperProductSelectors()`（尿片牌子／系列／尺碼／貼片學習褲選擇器）。
+  - 消除快記次頁、編輯彈窗同尿片格價／存貨倉之間過千行重複表單程式碼，日後改動只需改單一來源唔再漏一邊。
+- **合併時間線與標籤重複實作（`core/utils-views.js`）**：
+  - `getTimelineDataForDate()` 改為直接復用 `getMultiDayTimelineData()`（清走 ~115 行重複掃描邏輯）。
+  - `createQuickNoteTagsWidget()` 與 `createMultiSelectItemsWidget()` 合併共用 `createLiveTagChipWidget()`。
+- **精簡圖表 SVG 共用繪製輔助（`modules/mod-charts.js`）**：
+  - 抽出 `drawSvgYGrid()` 與 `drawSvgXLabel()` 供 5 張 SVG 圖表共用，精簡重複座標與網格繪製程式碼。
+- **版本、快取與測試對齊 `v1.5.8d`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.8d` 並把 `./core/form-widgets.js` 加入 `PRECACHE_CORE`；新增 `v1.5.8d-1` 共用表單元件單元測試（總數 99 組）。
 
 ---
 
