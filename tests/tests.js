@@ -28,6 +28,8 @@ import {
   setupServiceWorkerUpdates
 } from '../core/shell-ui.js';
 import modRecord from '../modules/mod-record.js';
+import modHistory from '../modules/mod-history.js';
+import modTimeline from '../modules/mod-timeline.js';
 import modCharts from '../modules/mod-charts.js';
 import modGrowth from '../modules/mod-growth.js';
 import modNewbornTodo from '../modules/mod-newborn-todo.js';
@@ -56,9 +58,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8b 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8b');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8b');
+test('01. 版本號必須正確為 v1.5.8c 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8c');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8c');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -4496,6 +4498,183 @@ test('v1.5.8b-2. 覆診工具已抽離首屏 Utils 且 shell-modals 支援 skipC
   fakeUi.btnConfirmCancel.click();
   assertEqual(closeDynamicClicks, 0, 'skipCoreModalBindings=true 時不應重複綁定 btnCloseDynamic');
   assertEqual(confirmCalls, 0, 'skipCoreModalBindings=true 時不應重複綁定確認掣');
+});
+
+test('v1.5.8c-1. 過往清單（mod-history）常駐外殼：切篩選／排序／背景同步唔拆搜尋框與滾動層，載入更多純增量附加', () => {
+  const now = Date.now();
+  const recs = [];
+  // Build 35 days of records so "載入更多日子" (>30) appears in 'all' range
+  for (let d = 0; d < 35; d += 1) {
+    const ts = now - d * 86400000;
+    recs.push(Utils.normalizeRecord({ id: 'h_f_' + d, category: 'feed', milkType: 'formula', amountMl: 120, timestamp: ts }));
+    if (d === 0) {
+      recs.push(Utils.normalizeRecord({ id: 'h_d_0', category: 'diaper', diaperType: 'wet', photoId: 'ph_1', timestamp: ts - 60000 }));
+    }
+  }
+  const st = { records: recs, selectedDateKey: Utils.toLocalDateKey(now) };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  try {
+    modHistory.init({
+      utils: Utils,
+      sync: { isConfigured: () => false },
+      getState: () => st,
+      setSelectedDateKey: (dk) => { st.selectedDateKey = dk; },
+      openEditModal: () => {},
+      openPhotoViewer: () => {},
+      openDiaperGalleryModal: () => {},
+      openCloudModal: () => {}
+    });
+    modHistory.mount(host);
+
+    const scroller0 = host.querySelector('.panel-scroll-body');
+    const search0 = host.querySelector('#input-hist-search');
+    assert(Boolean(scroller0 && search0), '應掛載滾動容器與搜尋框');
+
+    // Switch to 'all' range -> triggers pagination (>30 days)
+    const allRangeBtn = Array.from(host.querySelectorAll('.hist-range-pill')).find((b) => b.textContent.includes('全部熱資料'));
+    allRangeBtn.click();
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '切日期範圍唔應該重建滾動容器');
+    assert(host.querySelector('#input-hist-search') === search0, '切日期範圍唔應該重建搜尋框');
+
+    const firstDayGroup0 = host.querySelector('.day-group');
+    const loadMoreBtn = host.querySelector('.hist-load-more-btn');
+    assert(Boolean(firstDayGroup0 && loadMoreBtn), '超過 30 日應顯示載入更多日子按鈕');
+    assertEqual(host.querySelectorAll('.day-group').length, 30);
+
+    // Click load more -> existing day-group DOM node must remain identical (append-only)
+    loadMoreBtn.click();
+    assertEqual(host.querySelectorAll('.day-group').length, 35, '按載入更多應追加餘下 5 日');
+    assert(host.querySelector('.day-group') === firstDayGroup0, '載入更多日子應純增量附加，唔重繪原有日子卡片');
+
+    // Filter category & background onDataChange keep exact same search input & scroller
+    const feedCatBtn = Array.from(host.querySelectorAll('.hist-cat-pill')).find((b) => b.textContent === '食奶');
+    feedCatBtn.click();
+    assert(host.querySelector('#input-hist-search') === search0, '切類別篩選唔應該重建搜尋框');
+    st.records = recs.concat([Utils.normalizeRecord({ id: 'h_new', category: 'feed', milkType: 'formula', amountMl: 150, timestamp: now + 1000 })]);
+    modHistory.onDataChange();
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '背景同步更新資料後應保留原本滾動容器');
+    assert(host.querySelector('#input-hist-search') === search0, '背景同步更新資料後應保留原本搜尋輸入框');
+  } finally {
+    modHistory.unmount();
+    host.remove();
+  }
+});
+
+test('v1.5.8c-2. 24H 時間線（mod-timeline）常駐外殼：切篩選／換日／開關 PNG 預覽唔拆固定列或重繪 24H 網格', () => {
+  const now = Date.now();
+  const todayKey = Utils.toLocalDateKey(now);
+  const st = {
+    records: [
+      Utils.normalizeRecord({ id: 'tl_f1', category: 'feed', milkType: 'formula', amountMl: 140, timestamp: now - 3600000 }),
+      Utils.normalizeRecord({ id: 'tl_d1', category: 'diaper', diaperType: 'wet', timestamp: now - 1800000 })
+    ],
+    selectedDateKey: todayKey
+  };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  try {
+    modTimeline.init({
+      utils: Utils,
+      getState: () => st,
+      setSelectedDateKey: (dk) => { st.selectedDateKey = dk; },
+      openEditModal: () => {},
+      toast: () => {}
+    });
+    modTimeline.mount(host);
+
+    const scroller0 = host.querySelector('.panel-scroll-body');
+    const dateNav0 = host.querySelector('.date-nav-card');
+    const legend0 = host.querySelector('.tl-legend');
+    const grid0 = host.querySelector('.tl-grid-card');
+    assert(Boolean(scroller0 && dateNav0 && legend0 && grid0));
+
+    // Toggle PNG export preview & close -> 24H grid card MUST stay exact same DOM node
+    const pngBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent.includes('匯出圖片'));
+    pngBtn.click();
+    assert(Boolean(host.querySelector('.png-preview-wrap')), '按匯出圖片應顯示離線 PNG 預覽');
+    assert(host.querySelector('.tl-grid-card') === grid0, '開啟 PNG 預覽唔應該重繪下方 24H 時間線網格');
+    assert(host.querySelector('.date-nav-card') === dateNav0, '開啟 PNG 預覽唔應該重建頂部日期列');
+
+    const closePngBtn = Array.from(host.querySelectorAll('.png-preview-wrap button')).find((b) => b.textContent.includes('關閉'));
+    closePngBtn.click();
+    assertEqual(host.querySelector('.png-preview-wrap'), null);
+    assert(host.querySelector('.tl-grid-card') === grid0, '關閉 PNG 預覽唔應該重繪下方 24H 時間線網格');
+
+    // Click detail filter -> fixed top & scrollBody stay identical
+    const feedFilterBtn = Array.from(host.querySelectorAll('.rt-filter-btn')).find((b) => b.textContent.includes('食奶'));
+    feedFilterBtn.click();
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '切類別篩選唔應該重建滾動容器');
+    assert(host.querySelector('.tl-legend') === legend0, '切類別篩選唔應該重建圖例');
+
+    // Click previous day -> dateNavCard & scroller stay identical
+    const prevBtn = host.querySelector('button[aria-label="前一日"]');
+    prevBtn.click();
+    assert(host.querySelector('.date-nav-card') === dateNav0, '按前一日唔應該重建日期列');
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '按前一日唔應該重建滾動容器');
+
+    // Switch back to today & reset filter for clean state
+    Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '今日')?.click();
+    Array.from(host.querySelectorAll('.rt-filter-btn')).find((b) => b.textContent.includes('全部'))?.click();
+  } finally {
+    modTimeline.unmount();
+    host.remove();
+  }
+});
+
+test('v1.5.8c-3. 離線圖表（mod-charts）卡片級局部更新：切總奶量／累計只重繪奶量 SVG，唔郁換片圖表與參考範圍卡', () => {
+  const now = Date.now();
+  const st = {
+    records: [
+      Utils.normalizeRecord({ id: 'ch_f1', category: 'feed', milkType: 'formula', amountMl: 120, timestamp: now - 7200000 }),
+      Utils.normalizeRecord({ id: 'ch_f2', category: 'feed', milkType: 'formula', amountMl: 140, timestamp: now - 3600000 }),
+      Utils.normalizeRecord({ id: 'ch_d1', category: 'diaper', diaperType: 'wet', timestamp: now - 1800000 }),
+      Utils.normalizeRecord({ id: 'ch_w1', category: 'health', weightKg: 5.5, timestamp: now - 86400000 })
+    ],
+    timers: Utils.createDefaultTimers(),
+    babyProfile: { birthDate: '2026-10-01', sex: 'boy', updatedAt: 1 }
+  };
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  try {
+    modCharts.init({
+      utils: Utils,
+      getState: () => st,
+      switchTab: () => {}
+    });
+    modCharts.mount(host);
+
+    const scroller0 = host.querySelector('.panel-scroll-body');
+    const rangeBar0 = host.querySelector('.chart-range-bar');
+    const cards0 = host.querySelectorAll('.charts-stack > .chart-card');
+    assertEqual(cards0.length, 3);
+    const milkSvg0 = cards0[0].querySelector('svg');
+    const diaperSvg0 = cards0[1].querySelector('svg');
+    const refCard0 = cards0[2];
+
+    // 1. Toggle 總奶量 -> 每次累計: ONLY milk SVG changes; diaper SVG, refCard, rangeBar, scroller MUST stay identical
+    const cumBtn = Array.from(host.querySelectorAll('.chart-milk-toggle button')).find((b) => b.textContent === '每次累計');
+    cumBtn.click();
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '切累計模式唔應該重建滾動容器');
+    assert(host.querySelector('.chart-range-bar') === rangeBar0, '切累計模式唔應該重建頂部天數列');
+    assert(cards0[0].querySelector('svg') !== milkSvg0, '切累計模式應替換奶量 SVG');
+    assert(cards0[1].querySelector('svg') === diaperSvg0, '切累計模式唔應該重繪換片圖表 SVG');
+    assert(host.querySelector('.milk-ref-card') === refCard0, '切累計模式唔應該重建底部奶量參考卡');
+
+    // 2. Switch 7日 -> 14日: scroller, rangeBar, refCard stay identical while diaper SVG updates
+    const btn14 = Array.from(host.querySelectorAll('.chart-range-pill')).find((b) => b.textContent.includes('14'));
+    btn14.click();
+    assert(host.querySelector('.panel-scroll-body') === scroller0, '切 14 日唔應該重建滾動容器');
+    assert(host.querySelector('.milk-ref-card') === refCard0, '切 14 日唔應該重建底部奶量參考卡');
+    assert(cards0[1].querySelector('svg') !== diaperSvg0, '切 14 日應更新換片圖表 SVG');
+
+    // Reset back to daily + 7d
+    Array.from(host.querySelectorAll('.chart-milk-toggle button')).find((b) => b.textContent === '總奶量')?.click();
+    Array.from(host.querySelectorAll('.chart-range-pill')).find((b) => b.textContent.includes('7'))?.click();
+  } finally {
+    modCharts.unmount();
+    host.remove();
+  }
 });
 
 runAll();

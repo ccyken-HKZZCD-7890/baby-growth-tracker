@@ -1,7 +1,8 @@
 /* ==========================================================================
-   BB成長記錄表 v1.3 — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
-   1. 頂部固定「最近 7 日／14 日／30 日」切換列，只有下方圖表卡片獨立滾動
-   2. 生長趨勢曲線已獨立抽出為「📈 BB 生長百分位曲線 (P3–P97)」模組，此處提供最新指標摘要與一鍵直達入口
+   BB成長記錄表 v1.5.8c — modules/mod-charts.js（分頁 4：純本機離線 SVG 圖表）
+   1. 頂部「最近 7 / 14 / 30 日」與分類分頁常駐 DOM，切換天數／總奶量與累計只局部替換對應 SVG
+   2. 切換「總奶量 ↔ 每次累計」只重繪奶量卡片，完全唔郁換片圖表、參考範圍卡或滾動位置
+   3. 生長趨勢曲線已獨立抽出為「📈 BB 生長百分位曲線 (P3–P97)」模組，此處提供最新指標摘要與一鍵直達入口
    ========================================================================== */
 
 let ctx = null;
@@ -10,9 +11,26 @@ let rootEl = null;
 const local = {
   days: 7,
   subTab: 'milk_diaper', // 'milk_diaper' | 'sleep_temp' | 'growth'
-  milkView: 'daily', // 'daily' | 'cumulative'
-  savedScrollTop: 0
+  milkView: 'daily' // 'daily' | 'cumulative'
 };
+
+let domShell = null; // { panel, fixedTop, rangeBtns, subTabBtns, scrollBody, stack, activeSubTab }
+let milkDom = null;
+let sleepDom = null;
+let growthDom = null;
+
+let cachedSeriesRecords = null;
+let cachedSeriesDays = 0;
+let cachedSeriesToday = '';
+let cachedSeriesVal = null;
+
+let lastMilkRefRecords = null;
+let lastMilkRefProfile = null;
+let lastMilkRefToday = '';
+
+let lastRenderedSig = '';
+let lastRenderedRecordsRef = null;
+let lastRenderedProfileRef = null;
 
 function el(tag, attrs, children) {
   return ctx.utils.el(tag, attrs, children);
@@ -25,15 +43,6 @@ function clear(node) {
 function svgEl(tag, attrs, text) {
   return ctx.utils.svgEl(tag, attrs, text !== undefined && text !== null ? [text] : undefined);
 }
-
-function captureScrollPos() {
-  local.savedScrollTop = ctx.utils.captureScrollPos(rootEl);
-}
-
-let cachedSeriesRecords = null;
-let cachedSeriesDays = 0;
-let cachedSeriesToday = '';
-let cachedSeriesVal = null;
 
 function getCachedChartSeries(records, days, nowMs) {
   const todayKey = ctx.utils.toLocalDateKey(nowMs);
@@ -518,71 +527,19 @@ function buildLineChartSvg(points, opts) {
   return svg;
 }
 
-function render(preserveScroll = false) {
-  if (!rootEl || !ctx) return;
-  if (preserveScroll) captureScrollPos();
-  else local.savedScrollTop = 0;
+/* ==========================================================================
+   Persistent Card Builders & Fine-Grained Partial Updaters
+   ========================================================================== */
 
-  clear(rootEl);
-
-  const { records, timers, babyProfile } = ctx.getState();
-  const nowMs = Date.now();
-  const series = (local.subTab === 'milk_diaper' || local.subTab === 'sleep_temp')
-    ? getCachedChartSeries(records, local.days, nowMs)
-    : null;
-  const dash = local.subTab === 'growth'
-    ? ctx.utils.computeDashboardSummary(records, timers, nowMs)
-    : null;
-
-  const panel = el('section', { class: 'tab-panel is-fixed-scroll' });
-
-  // Fixed Top: 7 / 14 / 30 Days Switcher
-  const rangeBar = el('div', { class: 'chart-range-bar', role: 'group', 'aria-label': '圖表統計天數' }, [
-    [7, '最近 7 日'],
-    [14, '最近 14 日'],
-    [30, '最近 30 日']
-  ].map(([d, lbl]) => el('button', {
-    type: 'button',
-    class: 'chart-range-pill',
-    'aria-pressed': String(local.days === d),
-    text: lbl,
-    onClick: () => {
-      if (local.days === d) return;
-      local.days = d;
-      render(true);
-    }
-  })));
-
-  const subTabBar = el('div', { class: 'rt-filter-row', role: 'group', 'aria-label': '圖表分類分頁' }, [
-    ['milk_diaper', '🍼 奶與換片'],
-    ['sleep_temp', '💤 睡眠與體溫'],
-    ['growth', '📈 生長']
-  ].map(([k, lbl]) => el('button', {
-    type: 'button',
-    class: 'rt-filter-btn',
-    'aria-pressed': String(local.subTab === k),
-    text: lbl,
-    onClick: () => {
-      if (local.subTab === k) return;
-      local.subTab = k;
-      render(false);
-    }
-  })));
-
-  panel.appendChild(el('div', { class: 'panel-fixed-top' }, [rangeBar, subTabBar]));
-
-  const scrollBody = el('div', { class: 'panel-scroll-body' });
-  const stack = el('div', { class: 'charts-stack' });
-
-  if (local.subTab === 'milk_diaper') {
-    // 1. Daily Milk (Stacked: Formula / Breast / Mixed + Cumulative Toggle)
-    const isCumMilk = local.milkView === 'cumulative';
-    const cumCount = series.milkCumulative.length;
-    const cumTotal = cumCount > 0 ? series.milkCumulative[cumCount - 1].cumulativeMl : 0;
-    const milkToggle = el('div', { class: 'chart-milk-toggle', role: 'group', 'aria-label': '切換奶量圖表模式' }, [
-      ['daily', '總奶量'],
-      ['cumulative', '每次累計']
-    ].map(([k, lbl]) => el('button', {
+function buildMilkDiaperDom() {
+  const milkTitle = el('h2');
+  const milkBadge = el('span', { class: 'chart-badge badge-milk' });
+  const milkToggleBtns = new Map();
+  const milkToggle = el('div', { class: 'chart-milk-toggle', role: 'group', 'aria-label': '切換奶量圖表模式' }, [
+    ['daily', '總奶量'],
+    ['cumulative', '每次累計']
+  ].map(([k, lbl]) => {
+    const btn = el('button', {
       type: 'button',
       class: 'rt-filter-btn',
       'aria-pressed': String(local.milkView === k),
@@ -590,161 +547,359 @@ function render(preserveScroll = false) {
       onClick: () => {
         if (local.milkView === k) return;
         local.milkView = k;
-        render(true);
+        const { records } = ctx.getState();
+        const series = getCachedChartSeries(records, local.days, Date.now());
+        updateMilkCardOnly(series);
+        lastRenderedSig = [ctx.utils.toLocalDateKey(Date.now()), local.subTab, local.days, local.milkView].join('|');
       }
-    })));
-
-    stack.appendChild(el('div', { class: 'chart-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: isCumMilk ? ('每次累計奶量 (' + (series.cumulativeDateKey || '').slice(5) + ')') : '每日總奶量 (ml)' }),
-        el('span', {
-          class: 'chart-badge badge-milk',
-          text: isCumMilk
-            ? ('累計：' + cumTotal + ' ml · ' + cumCount + ' 次')
-            : ('平均：' + series.avgMilkMl + ' ml · ' + series.avgFeedCount + ' 次/日')
-        })
-      ]),
-      el('div', { class: 'chart-sub-bar' }, [
-        el('div', { class: 'chart-sub-legend' }, [
-          el('span', null, [el('span', { class: 'legend-dot dot-milk', 'aria-hidden': 'true' }), ' 配方奶']),
-          el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 母乳瓶餵']),
-          el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 混合']),
-          el('span', null, [el('span', { class: 'legend-star', 'aria-hidden': 'true', text: '★' }), ' 親餵'])
-        ]),
-        milkToggle
-      ]),
-      el('div', { class: 'chart-canvas-box' }, isCumMilk ? buildMilkCumulativeSvg(series.milkCumulative) : buildMilkBarSvg(series.milkByDay))
-    ]));
-
-    // 2. Diaper Stats + Daily Wet/Dirty Bar Chart
-    const ds = series.diaperStats;
-    stack.appendChild(el('div', { class: 'chart-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '每日換片（濕片／大便）' }),
-        el('span', {
-          class: 'chart-badge badge-diaper',
-          text: ds.daysWithData > 0 ? ('平均：' + ds.avgWet + '尿 · ' + ds.avgDirty + '屎/日') : '未有記錄'
-        })
-      ]),
+    });
+    milkToggleBtns.set(k, btn);
+    return btn;
+  }));
+  const milkCanvasBox = el('div', { class: 'chart-canvas-box' });
+  const milkCard = el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [milkTitle, milkBadge]),
+    el('div', { class: 'chart-sub-bar' }, [
       el('div', { class: 'chart-sub-legend' }, [
-        el('span', null, [el('span', { class: 'legend-dot dot-diaper', 'aria-hidden': 'true' }), ' 小便濕片']),
-        el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 大便次數'])
+        el('span', null, [el('span', { class: 'legend-dot dot-milk', 'aria-hidden': 'true' }), ' 配方奶']),
+        el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 母乳瓶餵']),
+        el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 混合']),
+        el('span', null, [el('span', { class: 'legend-star', 'aria-hidden': 'true', text: '★' }), ' 親餵'])
       ]),
-      el('div', { class: 'chart-canvas-box' }, buildDiaperBarSvg(series.diaperByDay))
-    ]));
+      milkToggle
+    ]),
+    milkCanvasBox
+  ]);
 
-    // 3. Bottom Daily Milk Reference Range Card (Weight 120–150 ml/kg + Dynamic HK DH Age Guidance)
-    const milkRef = ctx.utils.computeDailyMilkReference(records, babyProfile, nowMs);
-    stack.appendChild(el('div', { class: 'chart-card milk-ref-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '📋 每日奶量參考範圍' }),
-        el('span', {
-          class: 'chart-badge badge-milk',
-          text: milkRef.hasBirthDate ? milkRef.age.shortLabel : '衞生署 / 體重參考'
-        })
-      ]),
-      el('div', { class: 'milk-ref-list' }, [
-        el('div', { class: 'milk-ref-row' }, [
-          el('div', { class: 'milk-ref-head' }, [
-            el('span', { text: '⚖️ 按體重估算（120–150 ml/kg）' })
-          ]),
-          el('strong', {
-            class: 'milk-ref-range',
-            text: milkRef.weightKg
-              ? ('約 ' + milkRef.weightLowMl + '–' + milkRef.weightHighMl + ' ml／日')
-              : '未有體重記錄'
-          }),
-          el('span', {
-            class: 'milk-ref-sub',
-            text: milkRef.weightKg
-              ? ('依最新體重 ' + milkRef.weightKg + ' kg 計算')
-              : '記低 BB 體重後自動計算上下限'
-          })
+  const diaperBadge = el('span', { class: 'chart-badge badge-diaper' });
+  const diaperCanvasBox = el('div', { class: 'chart-canvas-box' });
+  const diaperCard = el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '每日換片（濕片／大便）' }),
+      diaperBadge
+    ]),
+    el('div', { class: 'chart-sub-legend' }, [
+      el('span', null, [el('span', { class: 'legend-dot dot-diaper', 'aria-hidden': 'true' }), ' 小便濕片']),
+      el('span', null, [el('span', { class: 'legend-dot dot-mixed', 'aria-hidden': 'true' }), ' 大便次數'])
+    ]),
+    diaperCanvasBox
+  ]);
+
+  const refBadge = el('span', { class: 'chart-badge badge-milk' });
+  const refWeightRange = el('strong', { class: 'milk-ref-range' });
+  const refWeightSub = el('span', { class: 'milk-ref-sub' });
+  const refDhHeadText = el('span');
+  const refDhSetBtn = el('button', {
+    type: 'button',
+    class: 'btn-mini',
+    text: '去設定出生日期 ›',
+    hidden: true,
+    onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
+  });
+  const refDhRange = el('strong', { class: 'milk-ref-range' });
+  const refDhSub = el('span', { class: 'milk-ref-sub' });
+
+  const refCard = el('div', { class: 'chart-card milk-ref-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '📋 每日奶量參考範圍' }),
+      refBadge
+    ]),
+    el('div', { class: 'milk-ref-list' }, [
+      el('div', { class: 'milk-ref-row' }, [
+        el('div', { class: 'milk-ref-head' }, [
+          el('span', { text: '⚖️ 按體重估算（120–150 ml/kg）' })
         ]),
-        el('div', { class: 'milk-ref-row is-age-active' }, [
-          el('div', { class: 'milk-ref-head' }, [
-            el('span', { text: '🏥 衞生署建議 · ' + milkRef.dhTitle }),
-            !milkRef.hasBirthDate
-              ? el('button', {
-                  type: 'button',
-                  class: 'btn-mini',
-                  text: '去設定出生日期 ›',
-                  onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
-                })
-              : null
-          ]),
-          el('strong', { class: 'milk-ref-range', text: milkRef.dhRangeText }),
-          el('span', { class: 'milk-ref-sub', text: milkRef.dhHint })
-        ])
+        refWeightRange,
+        refWeightSub
       ]),
-      el('p', {
-        class: 'helper-text',
-        text: '衞生署提醒：每個 BB 食量不同，請以濕片 ≥5–6 片／日、大便正常及生長曲線穩定作主要判斷。'
-      })
-    ]));
-  } else if (local.subTab === 'sleep_temp') {
-    // 1. Daily Sleep
-    stack.appendChild(el('div', { class: 'chart-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '每日總睡眠 (小時)' }),
-        el('span', { class: 'chart-badge badge-sleep', text: '平均：' + series.avgSleepHrs + 'h/日' })
-      ]),
-      el('div', { class: 'chart-sub-legend' }, [
-        el('span', null, [el('span', { class: 'legend-dot dot-sleep', 'aria-hidden': 'true' }), ' 夜睡 (19:00–07:00)']),
-        el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 日睡 (07:00–19:00)'])
-      ]),
-      el('div', { class: 'chart-canvas-box' }, buildSleepStackedSvg(series.sleepByDay))
-    ]));
+      el('div', { class: 'milk-ref-row is-age-active' }, [
+        el('div', { class: 'milk-ref-head' }, [refDhHeadText, refDhSetBtn]),
+        refDhRange,
+        refDhSub
+      ])
+    ]),
+    el('p', {
+      class: 'helper-text',
+      text: '衞生署提醒：每個 BB 食量不同，請以濕片 ≥5–6 片／日、大便正常及生長曲線穩定作主要判斷。'
+    })
+  ]);
 
-    // 2. Temperature Trend
-    const latestTemp = series.tempPoints.length > 0 ? series.tempPoints[series.tempPoints.length - 1] : null;
-    stack.appendChild(el('div', { class: 'chart-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '體溫走勢 (°C)' }),
-        el('span', { class: 'chart-badge badge-health', text: latestTemp ? ('最新：' + latestTemp.value + '°C') : '未有記錄' })
-      ]),
-      el('p', { class: 'helper-text', text: '紅虛線標示 37.5°C 參考線' }),
-      el('div', { class: 'chart-canvas-box' }, buildLineChartSvg(series.tempPoints, {
-        color: 'var(--health)',
-        fixedMin: 36.0,
-        fixedMax: 38.2,
-        refLineValue: 37.5,
-        ariaLabel: '體溫走勢折線圖'
-      }))
-    ]));
-  } else {
-    // Dedicated Growth Percentile Curve Entry Card
-    const growthSummaryParts = [
-      dash.latestWeight ? ('體重 ' + dash.latestWeight.weightKg + ' kg') : '體重 --',
-      dash.latestHeight ? ('身高 ' + dash.latestHeight.heightCm + ' cm') : '身高 --',
-      dash.latestHead ? ('頭圍 ' + dash.latestHead.headCm + ' cm') : '頭圍 --'
-    ];
+  return {
+    cards: [milkCard, diaperCard, refCard],
+    milkTitle,
+    milkBadge,
+    milkToggleBtns,
+    milkCanvasBox,
+    diaperBadge,
+    diaperCanvasBox,
+    refBadge,
+    refWeightRange,
+    refWeightSub,
+    refDhHeadText,
+    refDhSetBtn,
+    refDhRange,
+    refDhSub
+  };
+}
 
-    stack.appendChild(el('div', { class: 'chart-card' }, [
-      el('div', { class: 'chart-head' }, [
-        el('h2', { text: '📈 生長百分位曲線 (0–36 個月)' }),
-        el('span', { class: 'chart-badge badge-diaper', text: 'WHO / 健康院標準' })
-      ]),
-      el('p', {
-        class: 'helper-text',
-        text: '最新量度：' + growthSummaryParts.join(' · ')
-      }),
-      el('button', {
-        type: 'button',
-        class: 'btn-primary btn-full',
-        text: '📈 查看百分位生長曲線 (P3 / P50 / P97) ›',
-        onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
-      })
-    ]));
+function updateMilkCardOnly(series) {
+  if (!milkDom || !series) return;
+  const isCumMilk = local.milkView === 'cumulative';
+  const cumCount = series.milkCumulative.length;
+  const cumTotal = cumCount > 0 ? series.milkCumulative[cumCount - 1].cumulativeMl : 0;
+
+  milkDom.milkToggleBtns.forEach((btn, k) => {
+    btn.setAttribute('aria-pressed', String(local.milkView === k));
+  });
+  milkDom.milkTitle.textContent = isCumMilk
+    ? ('每次累計奶量 (' + (series.cumulativeDateKey || '').slice(5) + ')')
+    : '每日總奶量 (ml)';
+  milkDom.milkBadge.textContent = isCumMilk
+    ? ('累計：' + cumTotal + ' ml · ' + cumCount + ' 次')
+    : ('平均：' + series.avgMilkMl + ' ml · ' + series.avgFeedCount + ' 次/日');
+
+  clear(milkDom.milkCanvasBox);
+  milkDom.milkCanvasBox.appendChild(
+    isCumMilk ? buildMilkCumulativeSvg(series.milkCumulative) : buildMilkBarSvg(series.milkByDay)
+  );
+}
+
+function updateDiaperCardOnly(series) {
+  if (!milkDom || !series) return;
+  const ds = series.diaperStats;
+  milkDom.diaperBadge.textContent = ds.daysWithData > 0
+    ? ('平均：' + ds.avgWet + '尿 · ' + ds.avgDirty + '屎/日')
+    : '未有記錄';
+  clear(milkDom.diaperCanvasBox);
+  milkDom.diaperCanvasBox.appendChild(buildDiaperBarSvg(series.diaperByDay));
+}
+
+function updateMilkRefCardOnly(records, babyProfile, nowMs, force = false) {
+  if (!milkDom) return;
+  const todayKey = ctx.utils.toLocalDateKey(nowMs);
+  if (!force && records === lastMilkRefRecords && babyProfile === lastMilkRefProfile && todayKey === lastMilkRefToday) {
+    return;
+  }
+  lastMilkRefRecords = records;
+  lastMilkRefProfile = babyProfile;
+  lastMilkRefToday = todayKey;
+
+  const milkRef = ctx.utils.computeDailyMilkReference(records, babyProfile, nowMs);
+  milkDom.refBadge.textContent = milkRef.hasBirthDate ? milkRef.age.shortLabel : '衞生署 / 體重參考';
+  milkDom.refWeightRange.textContent = milkRef.weightKg
+    ? ('約 ' + milkRef.weightLowMl + '–' + milkRef.weightHighMl + ' ml／日')
+    : '未有體重記錄';
+  milkDom.refWeightSub.textContent = milkRef.weightKg
+    ? ('依最新體重 ' + milkRef.weightKg + ' kg 計算')
+    : '記低 BB 體重後自動計算上下限';
+  milkDom.refDhHeadText.textContent = '🏥 衞生署建議 · ' + milkRef.dhTitle;
+  milkDom.refDhSetBtn.hidden = Boolean(milkRef.hasBirthDate);
+  milkDom.refDhRange.textContent = milkRef.dhRangeText;
+  milkDom.refDhSub.textContent = milkRef.dhHint;
+}
+
+function buildSleepTempDom() {
+  const sleepBadge = el('span', { class: 'chart-badge badge-sleep' });
+  const sleepCanvasBox = el('div', { class: 'chart-canvas-box' });
+  const sleepCard = el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '每日總睡眠 (小時)' }),
+      sleepBadge
+    ]),
+    el('div', { class: 'chart-sub-legend' }, [
+      el('span', null, [el('span', { class: 'legend-dot dot-sleep', 'aria-hidden': 'true' }), ' 夜睡 (19:00–07:00)']),
+      el('span', null, [el('span', { class: 'legend-dot dot-sleep-day', 'aria-hidden': 'true' }), ' 日睡 (07:00–19:00)'])
+    ]),
+    sleepCanvasBox
+  ]);
+
+  const tempBadge = el('span', { class: 'chart-badge badge-health' });
+  const tempCanvasBox = el('div', { class: 'chart-canvas-box' });
+  const tempCard = el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '體溫走勢 (°C)' }),
+      tempBadge
+    ]),
+    el('p', { class: 'helper-text', text: '紅虛線標示 37.5°C 參考線' }),
+    tempCanvasBox
+  ]);
+
+  return {
+    cards: [sleepCard, tempCard],
+    sleepBadge,
+    sleepCanvasBox,
+    tempBadge,
+    tempCanvasBox
+  };
+}
+
+function updateSleepTempCards(series) {
+  if (!sleepDom || !series) return;
+  sleepDom.sleepBadge.textContent = '平均：' + series.avgSleepHrs + 'h/日';
+  clear(sleepDom.sleepCanvasBox);
+  sleepDom.sleepCanvasBox.appendChild(buildSleepStackedSvg(series.sleepByDay));
+
+  const latestTemp = series.tempPoints.length > 0 ? series.tempPoints[series.tempPoints.length - 1] : null;
+  sleepDom.tempBadge.textContent = latestTemp ? ('最新：' + latestTemp.value + '°C') : '未有記錄';
+  clear(sleepDom.tempCanvasBox);
+  sleepDom.tempCanvasBox.appendChild(buildLineChartSvg(series.tempPoints, {
+    color: 'var(--health)',
+    fixedMin: 36.0,
+    fixedMax: 38.2,
+    refLineValue: 37.5,
+    ariaLabel: '體溫走勢折線圖'
+  }));
+}
+
+function buildGrowthDom() {
+  const summaryEl = el('p', { class: 'helper-text' });
+  const card = el('div', { class: 'chart-card' }, [
+    el('div', { class: 'chart-head' }, [
+      el('h2', { text: '📈 生長百分位曲線 (0–36 個月)' }),
+      el('span', { class: 'chart-badge badge-diaper', text: 'WHO / 健康院標準' })
+    ]),
+    summaryEl,
+    el('button', {
+      type: 'button',
+      class: 'btn-primary btn-full',
+      text: '📈 查看百分位生長曲線 (P3 / P50 / P97) ›',
+      onClick: () => ctx.switchTab('growth-chart', { from: 'charts' })
+    })
+  ]);
+  return { cards: [card], summaryEl };
+}
+
+function updateGrowthCard(records, timers, nowMs) {
+  if (!growthDom) return;
+  const dash = ctx.utils.computeDashboardSummary(records, timers, nowMs);
+  const growthSummaryParts = [
+    dash.latestWeight ? ('體重 ' + dash.latestWeight.weightKg + ' kg') : '體重 --',
+    dash.latestHeight ? ('身高 ' + dash.latestHeight.heightCm + ' cm') : '身高 --',
+    dash.latestHead ? ('頭圍 ' + dash.latestHead.headCm + ' cm') : '頭圍 --'
+  ];
+  growthDom.summaryEl.textContent = '最新量度：' + growthSummaryParts.join(' · ');
+}
+
+function syncSubTabView({ resetScroll = false, force = false } = {}) {
+  if (!domShell || !ctx) return;
+  const { records, timers, babyProfile } = ctx.getState();
+  const nowMs = Date.now();
+  const todayKey = ctx.utils.toLocalDateKey(nowMs);
+  const sig = [todayKey, local.subTab, local.days, local.milkView].join('|');
+
+  // Update persistent top controls aria-pressed in-place
+  domShell.rangeBtns.forEach((btn, d) => {
+    btn.setAttribute('aria-pressed', String(local.days === d));
+  });
+  domShell.subTabBtns.forEach((btn, k) => {
+    btn.setAttribute('aria-pressed', String(local.subTab === k));
+  });
+
+  const subChanged = domShell.activeSubTab !== local.subTab;
+  if (subChanged) {
+    clear(domShell.stack);
+    if (local.subTab === 'milk_diaper') {
+      if (!milkDom) milkDom = buildMilkDiaperDom();
+      milkDom.cards.forEach((c) => domShell.stack.appendChild(c));
+    } else if (local.subTab === 'sleep_temp') {
+      if (!sleepDom) sleepDom = buildSleepTempDom();
+      sleepDom.cards.forEach((c) => domShell.stack.appendChild(c));
+    } else {
+      if (!growthDom) growthDom = buildGrowthDom();
+      growthDom.cards.forEach((c) => domShell.stack.appendChild(c));
+    }
+    domShell.activeSubTab = local.subTab;
   }
 
-  scrollBody.appendChild(stack);
-  panel.appendChild(scrollBody);
+  if (!force && !subChanged && sig === lastRenderedSig && records === lastRenderedRecordsRef && babyProfile === lastRenderedProfileRef) {
+    return;
+  }
+  lastRenderedSig = sig;
+  lastRenderedRecordsRef = records;
+  lastRenderedProfileRef = babyProfile;
+
+  if (local.subTab === 'milk_diaper') {
+    const series = getCachedChartSeries(records, local.days, nowMs);
+    updateMilkCardOnly(series);
+    updateDiaperCardOnly(series);
+    updateMilkRefCardOnly(records, babyProfile, nowMs, subChanged || force);
+  } else if (local.subTab === 'sleep_temp') {
+    const series = getCachedChartSeries(records, local.days, nowMs);
+    updateSleepTempCards(series);
+  } else {
+    updateGrowthCard(records, timers, nowMs);
+  }
+
+  if (resetScroll && domShell.scrollBody) {
+    domShell.scrollBody.scrollTop = 0;
+  }
+}
+
+function ensureShell() {
+  if (!rootEl || !ctx) return null;
+  if (domShell && domShell.panel && domShell.panel.parentNode === rootEl) return domShell;
+
+  clear(rootEl);
+  milkDom = null;
+  sleepDom = null;
+  growthDom = null;
+  lastMilkRefRecords = null;
+  lastMilkRefProfile = null;
+  lastMilkRefToday = '';
+  lastRenderedSig = '';
+  lastRenderedRecordsRef = null;
+  lastRenderedProfileRef = null;
+
+  const rangeBtns = new Map();
+  const rangeBar = el('div', { class: 'chart-range-bar', role: 'group', 'aria-label': '圖表統計天數' }, [
+    [7, '最近 7 日'],
+    [14, '最近 14 日'],
+    [30, '最近 30 日']
+  ].map(([d, lbl]) => {
+    const btn = el('button', {
+      type: 'button',
+      class: 'chart-range-pill',
+      'aria-pressed': String(local.days === d),
+      text: lbl,
+      onClick: () => {
+        if (local.days === d) return;
+        local.days = d;
+        syncSubTabView({ resetScroll: false });
+      }
+    });
+    rangeBtns.set(d, btn);
+    return btn;
+  }));
+
+  const subTabBtns = new Map();
+  const subTabBar = el('div', { class: 'rt-filter-row', role: 'group', 'aria-label': '圖表分類分頁' }, [
+    ['milk_diaper', '🍼 奶與換片'],
+    ['sleep_temp', '💤 睡眠與體溫'],
+    ['growth', '📈 生長']
+  ].map(([k, lbl]) => {
+    const btn = el('button', {
+      type: 'button',
+      class: 'rt-filter-btn',
+      'aria-pressed': String(local.subTab === k),
+      text: lbl,
+      onClick: () => {
+        if (local.subTab === k) return;
+        local.subTab = k;
+        syncSubTabView({ resetScroll: true });
+      }
+    });
+    subTabBtns.set(k, btn);
+    return btn;
+  }));
+
+  const fixedTop = el('div', { class: 'panel-fixed-top' }, [rangeBar, subTabBar]);
+  const stack = el('div', { class: 'charts-stack' });
+  const scrollBody = el('div', { class: 'panel-scroll-body' }, [stack]);
+  const panel = el('section', { class: 'tab-panel is-fixed-scroll' }, [fixedTop, scrollBody]);
   rootEl.appendChild(panel);
 
-  if (preserveScroll && local.savedScrollTop > 0) {
-    scrollBody.scrollTop = local.savedScrollTop;
-  }
+  domShell = { panel, fixedTop, rangeBtns, subTabBtns, scrollBody, stack, activeSubTab: '' };
+  return domShell;
 }
 
 export default {
@@ -753,12 +908,23 @@ export default {
   },
   mount(container) {
     rootEl = container;
-    render(false);
+    ensureShell();
+    syncSubTabView({ resetScroll: true, force: true });
   },
   unmount() {
+    domShell = null;
+    milkDom = null;
+    sleepDom = null;
+    growthDom = null;
+    lastMilkRefRecords = null;
+    lastMilkRefProfile = null;
+    lastMilkRefToday = '';
+    lastRenderedSig = '';
+    lastRenderedRecordsRef = null;
+    lastRenderedProfileRef = null;
     rootEl = null;
   },
   onDataChange() {
-    render(true);
+    syncSubTabView({ resetScroll: false });
   }
 };
