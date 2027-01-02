@@ -488,6 +488,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .doc-q-list { display: flex; flex-direction: column; gap: 6px }
 .doc-q-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 7px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface) }
 .doc-q-row.is-done { opacity: 0.76 }
+.doc-q-row.is-done .growth-check-btn { background: var(--ok); border-color: var(--ok) }
 .doc-q-left { display: flex; align-items: flex-start; gap: 8px; flex: 1; min-width: 0 }
 .doc-q-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 }
 .doc-q-title { font-size: 0.84rem; font-weight: 700; line-height: 1.35; word-break: break-word }

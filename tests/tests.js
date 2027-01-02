@@ -65,9 +65,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8e 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8e');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8e');
+test('01. 版本號必須正確為 v1.5.8f 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8f');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8f');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -4362,10 +4362,10 @@ test('v1.5.8a-3. mod-doctor 互動流程：加問題、打剔、記醫生回覆�
     assertEqual(rec2AfterCopy.doctorQuestions[0].checked, false);
 
     // 3. Record doctor reply on appt1's new question -> auto-checks it
-    const replyBtns = Array.from(host.querySelectorAll('.doc-q-row button')).filter((b) => b.textContent === '回覆');
-    assert(replyBtns.length >= 1, '未回覆問題應顯示「回覆」掣');
-    replyBtns[0].click();
-    assert(Boolean(activeModal && activeModal.content), '按回覆應開啟醫生回覆彈窗');
+    const replyBtns = Array.from(host.querySelectorAll('.doc-q-row button')).filter((b) => b.textContent === '編輯／回覆');
+    assert(replyBtns.length >= 2, '問題應顯示「編輯／回覆」掣');
+    replyBtns[1].click();
+    assert(Boolean(activeModal && activeModal.content), '按編輯／回覆應開啟編輯提問與醫生回覆彈窗');
     const ansInput = activeModal.content.querySelector('#doc-q-answer-input');
     ansInput.value = '滴生理鹽水觀察三日';
     ansInput.dispatchEvent(new Event('input', { bubbles: true }));

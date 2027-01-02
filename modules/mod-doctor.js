@@ -185,9 +185,9 @@ function openEditQuestionReplyModal(recordId, qItem) {
   ]);
 
   ctx.openDynamicModal({
-    title: '🩺 提問與醫生回覆',
+    title: '✏️ 編輯提問與醫生回覆',
     content: form,
-    focusEl: aInput
+    focusEl: qItem.checked ? aInput : qInput
   });
 }
 
@@ -289,8 +289,8 @@ function buildQuestionsDrawer(rec) {
           el('button', {
             type: 'button',
             class: 'btn-row-action',
-            'aria-label': '記錄醫生回覆：' + qItem.question,
-            text: qItem.answer ? '改回覆' : '回覆',
+            'aria-label': '編輯問題或記錄醫生回覆：' + qItem.question,
+            text: '編輯／回覆',
             onClick: () => openEditQuestionReplyModal(rec.id, qItem)
           }),
           el('button', {
