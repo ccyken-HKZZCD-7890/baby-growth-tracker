@@ -11,7 +11,6 @@ import {
   findCompletedSessionRecord,
   reconcileTimersWithRecords
 } from './sync.js';
-import * as WhiteNoise from './whitenoise-engine.js';
 import {
   SHELL_CONSTANTS,
   createUiRefs,
@@ -20,7 +19,6 @@ import {
   applyThemeToDocument,
   setupServiceWorkerUpdates
 } from './shell-ui.js';
-import { createShellModals } from './shell-modals.js';
 
 const MODULE_MAP = {
   record: '../modules/mod-record.js',
@@ -37,6 +35,19 @@ const MODULE_MAP = {
   'newborn-todo': '../modules/mod-newborn-todo.js',
   'quick-settings': '../modules/mod-quick-settings.js'
 };
+
+const IDLE_WN_STATE = Object.freeze({
+  isPlaying: false,
+  sourceType: '',
+  activeId: '',
+  activeLabel: '',
+  volume: 0.45,
+  timerMinutes: 30,
+  stopAtMs: 0,
+  remainingMs: 0,
+  isRecording: false,
+  recordingElapsedSec: 0
+});
 
 const { el, clearEl } = Utils;
 
@@ -61,8 +72,96 @@ function initAppShell() {
   let sync = null;
   let photo = null;
   let modalHub = null;
+  let modalHubPromise = null;
+  let wnEngine = null;
+  let wnEnginePromise = null;
+  const pendingWnSubs = new Set();
   let syncReady = false;
   let tickIntervalId = null;
+
+  function ensureWhiteNoise() {
+    if (wnEngine) return Promise.resolve(wnEngine);
+    if (!wnEnginePromise) {
+      wnEnginePromise = import('./whitenoise-engine.js').then((mod) => {
+        wnEngine = mod;
+        pendingWnSubs.forEach((entry) => {
+          if (entry.active && !entry.unsub) {
+            entry.unsub = wnEngine.subscribeWhiteNoise(entry.fn);
+          }
+        });
+        pendingWnSubs.clear();
+        return wnEngine;
+      }).catch((err) => {
+        wnEnginePromise = null;
+        throw err;
+      });
+    }
+    return wnEnginePromise;
+  }
+
+  const whiteNoiseFacade = {
+    getEngineState: () => (wnEngine ? wnEngine.getEngineState() : { ...IDLE_WN_STATE }),
+    subscribeWhiteNoise: (fn) => {
+      if (typeof fn !== 'function') return () => {};
+      if (wnEngine) return wnEngine.subscribeWhiteNoise(fn);
+      const entry = { fn, active: true, unsub: null };
+      pendingWnSubs.add(entry);
+      try { fn({ ...IDLE_WN_STATE }); } catch (_) {}
+      return () => {
+        entry.active = false;
+        pendingWnSubs.delete(entry);
+        if (typeof entry.unsub === 'function') {
+          try { entry.unsub(); } catch (_) {}
+          entry.unsub = null;
+        }
+      };
+    },
+    stopWhiteNoise: () => { if (wnEngine) wnEngine.stopWhiteNoise(); },
+    setWhiteNoiseVolume: (v) => { if (wnEngine) wnEngine.setWhiteNoiseVolume(v); },
+    setWhiteNoiseTimer: (m) => { if (wnEngine) wnEngine.setWhiteNoiseTimer(m); },
+    stopParentVoiceRecording: () => { if (wnEngine) wnEngine.stopParentVoiceRecording(); },
+    playCustomAudioClip: (opts) => ensureWhiteNoise().then((m) => m.playCustomAudioClip(opts)),
+    startParentVoiceRecording: (onCompleted, onError) => ensureWhiteNoise().then((m) => m.startParentVoiceRecording(onCompleted, onError)),
+    requestBlackoutWakeLock: () => ensureWhiteNoise().then((m) => m.requestBlackoutWakeLock()),
+    releaseBlackoutWakeLock: () => { if (wnEngine) wnEngine.releaseBlackoutWakeLock(); }
+  };
+
+  function ensureModalHub() {
+    if (modalHub) return Promise.resolve(modalHub);
+    if (!modalHubPromise) {
+      modalHubPromise = import('./shell-modals.js').then(({ createShellModals }) => {
+        modalHub = createShellModals({
+          ui,
+          modals,
+          db,
+          getSync: () => sync,
+          getPhoto: () => photo,
+          getState: () => appContext.getState(),
+          actions: {
+            getPermissions,
+            verifyAdminPassword,
+            lockAdminSession,
+            updateRoleConfig,
+            saveRecord,
+            deleteRecordWithUndo,
+            pickAndAttachDiaperPhoto,
+            updateCustomTypes,
+            updateHandover,
+            clearAllGrowth,
+            restoreFromBackupJson,
+            switchTab,
+            toast
+          }
+        });
+        modalHub.bindModalEvents({ skipCoreModalBindings: true });
+        return modalHub;
+      }).catch((err) => {
+        modalHubPromise = null;
+        throw err;
+      });
+    }
+    return modalHubPromise;
+  }
 
   const state = {
     records: [],
@@ -239,7 +338,7 @@ function initAppShell() {
   }
 
   function renderGlobalWhiteNoiseStrip(wnState) {
-    const wn = wnState || WhiteNoise.getEngineState();
+    const wn = wnState || whiteNoiseFacade.getEngineState();
 
     if (ui.globalWnStrip) {
       if (!wn.isPlaying || state.activeTab === 'whitenoise') {
@@ -265,7 +364,7 @@ function initAppShell() {
   }
 
   async function openWhiteNoiseBlackout() {
-    const wn = WhiteNoise.getEngineState();
+    const wn = whiteNoiseFacade.getEngineState();
     if (!wn.isPlaying) {
       toast('請先喺下方揀選並播放安撫音檔，再開啟純黑防誤觸模式');
       return;
@@ -275,14 +374,14 @@ function initAppShell() {
     if (ui.appShell) ui.appShell.inert = true;
     lastBlackoutTapMs = 0;
     renderGlobalWhiteNoiseStrip(wn);
-    await WhiteNoise.requestBlackoutWakeLock();
+    await whiteNoiseFacade.requestBlackoutWakeLock();
     announce('已進入純黑省電防誤觸模式，快速點兩下畫面即可解鎖返回');
   }
 
   function closeWhiteNoiseBlackout() {
     if (ui.wnBlackoutOverlay) ui.wnBlackoutOverlay.hidden = true;
     if (ui.appShell && !modals.hasOpenModals()) ui.appShell.inert = false;
-    WhiteNoise.releaseBlackoutWakeLock();
+    whiteNoiseFacade.releaseBlackoutWakeLock();
   }
 
   function notifyActiveModule(source) {
@@ -349,7 +448,7 @@ function initAppShell() {
   function pickAndAttachDiaperPhoto(targetRecord) {
     if (!targetRecord || !targetRecord.id) return;
     if (!ui.toastPhotoPicker || typeof ui.toastPhotoPicker.click !== 'function') {
-      modalHub?.openEditModal({ record: targetRecord, focusPhoto: true });
+      ensureModalHub().then((h) => h.openEditModal({ record: targetRecord, focusPhoto: true })).catch(() => {});
       return;
     }
     pendingToastPhotoRecord = targetRecord;
@@ -685,7 +784,7 @@ function initAppShell() {
   const appContext = {
     utils: Utils,
     db,
-    whitenoise: WhiteNoise,
+    get whitenoise() { return wnEngine || whiteNoiseFacade; },
     get sync() { return sync; },
     get photo() { return photo; },
     getPermissions,
@@ -724,15 +823,15 @@ function initAppShell() {
     buildSessionRecordId,
     findCompletedSessionRecord,
     fastSyncBeforeSave,
-    openEditModal: (opts) => modalHub?.openEditModal(opts),
-    openCustomManagerModal: () => modalHub?.openCustomManagerModal(),
+    openEditModal: (opts) => ensureModalHub().then((h) => h.openEditModal(opts)).catch(() => toast('⚠️ 載入編輯視窗失敗，請重試')),
+    openCustomManagerModal: () => ensureModalHub().then((h) => h.openCustomManagerModal()).catch(() => toast('⚠️ 載入管理視窗失敗，請重試')),
     openDynamicModal: (opts) => modals.openDynamic(opts),
     closeDynamicModal: () => modals.closeDynamic(),
     hasOpenModals: () => modals.hasOpenModals(),
-    openPhotoViewer: (opts) => modalHub?.openPhotoViewer(opts),
-    openDiaperGalleryModal: (dk) => modalHub?.openDiaperGalleryModal(dk),
+    openPhotoViewer: (opts) => ensureModalHub().then((h) => h.openPhotoViewer(opts)).catch(() => toast('⚠️ 載入相片檢視失敗，請重試')),
+    openDiaperGalleryModal: (dk) => ensureModalHub().then((h) => h.openDiaperGalleryModal(dk)).catch(() => toast('⚠️ 載入換片相簿失敗，請重試')),
     openConfirmModal: (opts) => modals.openConfirm(opts),
-    openCloudModal: () => modalHub?.openSyncModal(),
+    openCloudModal: () => ensureModalHub().then((h) => h.openSyncModal()).catch(() => toast('⚠️ 載入同步視窗失敗，請重試')),
     openWhiteNoiseBlackout,
     closeWhiteNoiseBlackout,
     pickAndAttachDiaperPhoto,
@@ -784,29 +883,35 @@ function initAppShell() {
     currentModule = null;
 
     let mod = loadedModules.get(tabId);
-    if (!mod) {
+    if (!mod || (tabId === 'whitenoise' && !wnEngine)) {
       clearEl(stage);
       stage.appendChild(el('div', { class: 'module-loading-state', text: '正在載入模組…' }));
       try {
-        let p = loadingModules.get(tabId);
-        if (!p) {
-          const modUrl = MODULE_MAP[tabId] + '?v=' + encodeURIComponent(Utils.APP_VERSION);
-          p = import(modUrl).then(async (imported) => {
-            const loaded = imported.default || imported;
-            if (typeof loaded.init === 'function') {
-              await loaded.init(appContext);
-            }
-            loadedModules.set(tabId, loaded);
-            loadingModules.delete(tabId);
-            return loaded;
-          }).catch((err) => {
-            loadingModules.delete(tabId);
-            throw err;
-          });
-          loadingModules.set(tabId, p);
+        if (tabId === 'whitenoise' && !wnEngine) {
+          await ensureWhiteNoise();
+          if (seq !== tabSwitchSeq) return;
         }
-        mod = await p;
-        if (seq !== tabSwitchSeq) return;
+        if (!mod) {
+          let p = loadingModules.get(tabId);
+          if (!p) {
+            const modUrl = MODULE_MAP[tabId] + '?v=' + encodeURIComponent(Utils.APP_VERSION);
+            p = import(modUrl).then(async (imported) => {
+              const loaded = imported.default || imported;
+              if (typeof loaded.init === 'function') {
+                await loaded.init(appContext);
+              }
+              loadedModules.set(tabId, loaded);
+              loadingModules.delete(tabId);
+              return loaded;
+            }).catch((err) => {
+              loadingModules.delete(tabId);
+              throw err;
+            });
+            loadingModules.set(tabId, p);
+          }
+          mod = await p;
+          if (seq !== tabSwitchSeq) return;
+        }
       } catch (_) {
         if (seq !== tabSwitchSeq) return;
         clearEl(stage);
@@ -872,8 +977,12 @@ function initAppShell() {
       });
     });
 
-    ui.btnOpenSync?.addEventListener('click', () => modalHub.openSyncModal());
-    ui.btnOpenShare?.addEventListener('click', () => modalHub.openShareModal());
+    ui.btnOpenSync?.addEventListener('click', () => {
+      ensureModalHub().then((h) => h.openSyncModal()).catch(() => toast('⚠️ 載入同步視窗失敗，請重試'));
+    });
+    ui.btnOpenShare?.addEventListener('click', () => {
+      ensureModalHub().then((h) => h.openShareModal()).catch(() => toast('⚠️ 載入分享視窗失敗，請重試'));
+    });
     ui.btnThemeToggle?.addEventListener('click', async () => {
       const next = state.theme === 'dark' ? 'light' : 'dark';
       state.theme = applyThemeToDocument(ui, next);
@@ -888,7 +997,7 @@ function initAppShell() {
 
     ui.btnGlobalWnGoto?.addEventListener('click', () => switchTab('whitenoise'));
     ui.btnGlobalWnStop?.addEventListener('click', () => {
-      WhiteNoise.stopWhiteNoise();
+      whiteNoiseFacade.stopWhiteNoise();
       toast('⏹ 已停止白噪音播放');
     });
 
@@ -904,13 +1013,17 @@ function initAppShell() {
 
     ui.btnBlackoutStop?.addEventListener('click', (e) => {
       e.stopPropagation();
-      WhiteNoise.stopWhiteNoise();
+      whiteNoiseFacade.stopWhiteNoise();
       closeWhiteNoiseBlackout();
       toast('⏹ 已停止安撫聲並退出純黑模式');
     });
 
-    ui.btnOpenHandover?.addEventListener('click', () => modalHub.openHandoverModal());
-    ui.btnEditHandover?.addEventListener('click', () => modalHub.openHandoverModal());
+    ui.btnOpenHandover?.addEventListener('click', () => {
+      ensureModalHub().then((h) => h.openHandoverModal()).catch(() => toast('⚠️ 載入交更視窗失敗，請重試'));
+    });
+    ui.btnEditHandover?.addEventListener('click', () => {
+      ensureModalHub().then((h) => h.openHandoverModal()).catch(() => toast('⚠️ 載入交更視窗失敗，請重試'));
+    });
     ui.btnHandoverDone?.addEventListener('click', async () => {
       if (!state.handover.text) return;
       await updateHandover({
@@ -967,7 +1080,10 @@ function initAppShell() {
       scheduleSync({ skipPhotos: true, delayMs: 1200 });
     });
 
-    modalHub.bindModalEvents();
+    ui.btnCloseDynamic?.addEventListener('click', () => modals.closeDynamic());
+    ui.btnCloseConfirm?.addEventListener('click', () => modals.resolveTopConfirm(false));
+    ui.btnConfirmCancel?.addEventListener('click', () => modals.resolveTopConfirm(false));
+    ui.btnConfirmOk?.addEventListener('click', () => modals.resolveTopConfirm(true));
   }
 
   /* ========================================================================
@@ -995,7 +1111,9 @@ function initAppShell() {
         const prevQs = state.quickSettings;
         const prevQsUpd = Number(prevQs && prevQs.updatedAt) || 0;
 
-        state.records = Utils.sortRecordsDesc((merged.records || []).map(Utils.normalizeRecord).filter(Boolean));
+        state.records = Utils.sortRecordsDesc(
+          (merged.records || []).map((r) => (Utils.isCleanStoredRecord(r) ? r : Utils.normalizeRecord(r))).filter(Boolean)
+        );
         state.growth = (merged.growth || []).map(Utils.normalizeGrowthItem).filter(Boolean);
         state.customTypes = (merged.customTypes || []).map(Utils.normalizeCustomType).filter(Boolean);
         state.handover = Utils.normalizeHandover(merged.handover);
@@ -1057,29 +1175,6 @@ function initAppShell() {
       }
     });
 
-    modalHub = createShellModals({
-      ui,
-      modals,
-      db,
-      getSync: () => sync,
-      getPhoto: () => photo,
-      getState: () => appContext.getState(),
-      actions: {
-        getPermissions,
-        verifyAdminPassword,
-        lockAdminSession,
-        updateRoleConfig,
-        saveRecord,
-        deleteRecordWithUndo,
-        pickAndAttachDiaperPhoto,
-        updateCustomTypes,
-        updateHandover,
-        clearAllGrowth,
-        restoreFromBackupJson,
-        switchTab,
-        toast
-      }
-    });
     syncReady = true;
   }
 
@@ -1194,7 +1289,7 @@ function initAppShell() {
 
     renderHeaderSummary(true);
     renderHandoverBar();
-    WhiteNoise.subscribeWhiteNoise(renderGlobalWhiteNoiseStrip);
+    whiteNoiseFacade.subscribeWhiteNoise(renderGlobalWhiteNoiseStrip);
 
     await switchTab('record');
 

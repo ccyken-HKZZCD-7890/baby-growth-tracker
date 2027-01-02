@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.8a';
-export const CORE_BUILD = 'v1.5.8a';
+export const APP_VERSION = 'v1.5.8b';
+export const CORE_BUILD = 'v1.5.8b';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -250,7 +250,6 @@ export const DEFAULT_QUICK_NOTE_TAGS = Object.freeze({
   'more:tooth': Object.freeze(['流口水多', '愛咬嘢', '牙肉紅腫', '扭計煩躁', '微燒']),
   'more:doctor': Object.freeze(['健康院', '兒科診所', '覆診', '冇發燒'])
 });
-export const CARE_TAGS = DEFAULT_QUICK_NOTE_TAGS['more:care:detail'];
 
 export const MORE_MULTI_SELECT_ITEMS = Object.freeze({
   care: Object.freeze({

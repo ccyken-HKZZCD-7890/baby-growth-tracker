@@ -1075,8 +1075,35 @@ export function getRecentVaccine48hAlerts(growthItems, nowMs) {
   return alerts;
 }
 
+const activeRecordsCache = new WeakMap();
+
 export function getActiveRecords(records) {
-  return (Array.isArray(records) ? records : []).filter((r) => r && !r.deletedAt);
+  if (!Array.isArray(records)) return [];
+  const len = records.length;
+  const first = len > 0 ? records[0] : undefined;
+  const last = len > 0 ? records[len - 1] : undefined;
+  const cached = activeRecordsCache.get(records);
+  if (cached && cached.len === len && cached.first === first && cached.last === last) {
+    return cached.value;
+  }
+  const active = records.filter((r) => r && !r.deletedAt);
+  activeRecordsCache.set(records, { len, first, last, value: active });
+  return active;
+}
+
+export function isCleanStoredRecord(r) {
+  return Boolean(
+    r &&
+    typeof r === 'object' &&
+    r.version === DATA_VERSION &&
+    typeof r.id === 'string' &&
+    r.id.length > 0 &&
+    hasKey(CATEGORIES, r.category) &&
+    Number.isFinite(r.timestamp) &&
+    r.timestamp > 0 &&
+    Number.isFinite(r.updatedAt) &&
+    r.updatedAt > 0
+  );
 }
 
 export function sortRecordsDesc(records) {

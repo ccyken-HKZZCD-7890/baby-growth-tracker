@@ -6,6 +6,12 @@
    ========================================================================== */
 
 import { copyTextSafe } from '../core/shell-ui.js';
+import {
+  findNextDoctorAppointment,
+  buildCopiedUncheckedQuestions,
+  buildDoctorReportData,
+  formatDoctorReportText
+} from '../core/utils-doctor.js';
 
 let ctx = null;
 let rootEl = null;
@@ -196,7 +202,7 @@ async function copyUncheckedToNextAppointment(sourceRec) {
   }
 
   const allRecords = ctx.getState().records || [];
-  const nextAppt = ctx.utils.findNextDoctorAppointment(allRecords, freshSource, Date.now());
+  const nextAppt = findNextDoctorAppointment(allRecords, freshSource, Date.now());
   if (!nextAppt) {
     const yes = await ctx.openConfirmModal({
       title: '尚未建立下一次覆診預約',
@@ -210,7 +216,7 @@ async function copyUncheckedToNextAppointment(sourceRec) {
     return;
   }
 
-  const res = ctx.utils.buildCopiedUncheckedQuestions(srcQuestions, nextAppt.doctorQuestions, Date.now());
+  const res = buildCopiedUncheckedQuestions(srcQuestions, nextAppt.doctorQuestions, Date.now());
   if (res.copiedCount === 0) {
     ctx.toast('下次覆診已有齊全部未問問題，無需重複複製');
     return;
@@ -543,7 +549,7 @@ function renderReportView(snap) {
     local.reportAppointmentId = '';
   }
 
-  const report = ctx.utils.buildDoctorReportData({
+  const report = buildDoctorReportData({
     records: st.records || [],
     growth: st.growth || [],
     babyProfile: st.babyProfile || null,
@@ -620,7 +626,7 @@ function renderReportView(snap) {
         class: 'btn-mini btn-accent',
         text: '📋 一鍵複製文字',
         onClick: async () => {
-          const text = ctx.utils.formatDoctorReportText(report);
+          const text = formatDoctorReportText(report);
           const ok = await copyTextSafe(text);
           ctx.toast(ok ? '📋 已複製覆診報告文字，可直接貼去 WhatsApp！' : '複製失敗，請重試');
         }

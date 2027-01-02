@@ -99,8 +99,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .helper-text { margin: 0; font-size: clamp(0.76rem,0.55rem + 0.65vw,0.86rem); color: var(--text-muted); line-height: 1.38 }
 .helper-pill { font-size: 0.68rem; font-weight: 800; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--surface-alt); color: var(--text-muted); border: 1px solid var(--border) }
 .field-error { margin: 0; padding: 6px 9px; border-radius: var(--radius-sm); background: var(--danger-soft); border: 1.5px solid var(--danger); color: var(--danger); font-size: 0.8rem; font-weight: 800 }
-.save-hint { margin: 0; font-size: 0.74rem; color: var(--text-muted); text-align: center }
-.save-hint:empty { display: none }
 .section-subtitle { display: block; font-size: 0.82rem; font-weight: 900; color: var(--text); margin-bottom: 4px }
 .form-field { display: flex; flex-direction: column; gap: 3px; min-width: 0 }
 .form-field label { font-size: clamp(0.76rem,0.52rem + 0.7vw,0.88rem); font-weight: 800; color: var(--text-muted) }
@@ -470,15 +468,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #modal-edit .quick-ml-grid { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 4px }
 #modal-edit .ml-chip { min-height: 32px; padding: 2px 0; font-size: 15px; font-weight: 800; border-width: 1.5px }
 .qml-wrap { display: flex; flex-direction: column; gap: 4px }
-.qml-meta-bar { display: flex; justify-content: flex-end }
-.qml-gear-btn { border: 0; background: transparent; padding: 2px 4px; font-size: 0.72rem; font-weight: 700; color: var(--text-muted) }
-.qml-editor { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border-radius: var(--radius-sm); border: 1.5px dashed var(--border); background: var(--surface-alt) }
-.qml-edit-chips { display: flex; flex-wrap: wrap; gap: 5px }
-.qml-del-chip { min-height: 28px; padding: 2px 9px; border-radius: var(--radius-pill); border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 800 }
-.qml-add-row { display: flex; align-items: center; gap: 5px }
-.qml-add-input { flex: 1; min-height: 32px; padding: 2px 8px; font-size: 16px }
-.appt-popup-backdrop { z-index: 120 }
-.appt-popup-card { max-width: 400px; border: 2px solid var(--more) }
 .appt-popup-body { display: flex; flex-direction: column; gap: 10px }
 .appt-popup-list { display: flex; flex-direction: column; gap: 6px }
 .appt-popup-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 4px }
@@ -490,7 +479,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .appt-upcoming-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface-alt) }
 .appt-upcoming-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 0.78rem; line-height: 1.2 }
 .appt-upcoming-summary { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.doc-top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0 }
 .doc-appt-list { margin-top: 8px; display: flex; flex-direction: column; gap: 8px }
 .doc-appt-card { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; border-radius: var(--radius-md); border: 1.5px solid var(--border); background: var(--surface-alt) }
 .doc-appt-head { display: flex; align-items: center; gap: 8px }
