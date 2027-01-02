@@ -3,8 +3,18 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8e`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8f`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.8f（2027-01-02）— 修復覆診問題打剔顯示＋按鈕改名「編輯／回覆」（免更新 `Code.gs`）
+- **修復覆診問題已問打剔框睇唔到問題（`base.css`）**：
+  - 補齊 `.doc-q-row.is-done .growth-check-btn { background: var(--ok); border-color: var(--ok) }`，解決日間白底白剔隱形同夜間深底黑剔睇唔清嘅問題。
+- **明確顯示編輯問題入口（`modules/mod-doctor.js`）**：
+  - 按鈕文字由「回覆／改回覆」改為 **「編輯／回覆」**（`編輯提問與醫生回覆` 彈窗標題同步更新）。
+  - 開啟未打剔問題時游標預設放喺「想問醫生嘅問題」欄，已打剔則放喺「醫生回覆」欄。
+- **版本與快取對齊 `v1.5.8f`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.8f`。
 
 ---
 
