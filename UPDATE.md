@@ -3,8 +3,24 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8a`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8b`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.8b（2027-01-02）— 低風險瘦身與效能優化（清死碼、`WeakMap` O(1) 快取、去 `JSON.stringify` 同步比對及懶加載開機模組・免更新 `Code.gs`）
+> **零破壞保證**：本版本**完全無修改**食奶快記（`modules/mod-record.js`）、編輯彈窗（`core/shell-modal-edit.js`）、`server/Code.gs` 及任何同步資料格式，確保與全家手機 100% 無縫兼容。
+- **清理 100% 廢棄死碼與冗餘 CSS（刪除 `modules/mod-lullaby.js`、`core/utils-constants.js`、`core/utils-views.js`、`base.css`、`charts-growth.css`）**：
+  - 移除從未被引用嘅舊版 `modules/mod-lullaby.js`（323 行）。
+  - 移除已於 `v1.5.7s` 退役嘅舊版「今日奶量進度／手動目標」函式（`computeTodayMilkProgress`、`getDailyMilkGoalOverride`、`saveDailyMilkGoalOverride`）及 `.milk-goal-*` CSS；清理無用常數 `CARE_TAGS` 及 11 行廢棄 CSS 樣式。
+- **開機首屏懶加載瘦身 117.7 KB（-21.9%）（`core/utils-doctor.js`、`core/utils-views.js`、`modules/mod-doctor.js`、`core/app-shell.js`、`core/shell-modals.js`）**：
+  - 將覆診報告與提問複製工具（~420 行／15 KB）由 `core/utils-views.js` 抽離至獨立 **`core/utils-doctor.js`**，僅於進入「覆診／睇醫生」頁時按需載入。
+  - 將 `core/whitenoise-engine.js`（16 KB）與 `core/shell-modals.js`（34 KB，連帶延後其相依嘅 `core/shell-modal-edit.js` 56 KB）由 `app-shell.js` 靜態預載改為按需動態 `import()`（外殼保留輕量 `whiteNoiseFacade` 及 4 粒核心彈窗關閉／確認掣預綁定，確保離線快取與所有彈窗正常運作）。
+- **核心熱路徑 O(1) 快取與零序列化比對（`core/utils-domain.js`、`core/utils-views.js`、`core/db.js`、`core/sync.js`、`core/app-shell.js`）**：
+  - `getActiveRecords()` 與 `buildDailySummaryIndex()` 加入 **`WeakMap` 參照快取**，同一份不可變 `records` 陣列於主頁總覽、圖表、時間線反覆計算時直接 O(1) 命中，資料更新換新陣列自動失效。
+  - 新增 `isCleanStoredRecord()` 快速檢查：`db.getAllRecords()` 及 `sync` `onMerged` 遇見已屬潔淨 v2 格式嘅記錄直接跳過重複 `normalizeRecord()`。
+  - `syncNow()` 移除 8 對（16 次）`JSON.stringify` 整包序列化比對，改為零配置輕量結構比對（`sameTimers`、`sameHandover`、`sameDiaperTracker`、`sameQuickSettings` 等）。
+- **版本、快取與測試對齊 `v1.5.8b`（`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.8b` 並把 `./core/utils-doctor.js` 加入 `PRECACHE_CORE`；更新與新增效能快取／懶加載測試（總數 95 組）。
 
 ---
 

@@ -15,12 +15,6 @@
 .legend-star { display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border: 1.2px dashed var(--milk); border-radius: 3px; color: var(--milk); font-size: 0.62rem; line-height: 1; vertical-align: -1px; background: transparent }
 .chart-canvas-box { width: 100%; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-alt); padding: 4px }
 .chart-canvas-box svg { width: 100%; height: auto; display: block }
-.milk-goal-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap }
-.milk-goal-value { font-size: 1.25rem; font-weight: 900; color: var(--milk); font-variant-numeric: tabular-nums }
-.milk-goal-track { width: 100%; height: 10px; border-radius: var(--radius-pill); background: var(--surface-alt); border: 1px solid var(--border); overflow: hidden }
-.milk-goal-fill { height: 100%; border-radius: var(--radius-pill); background: var(--milk); transition: width 0.2s ease }
-.milk-goal-fill.is-reached { background: var(--ok) }
-.milk-goal-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; color: var(--text-muted) }
 .milk-ref-list { display: flex; flex-direction: column; gap: 8px }
 .milk-ref-row { display: flex; flex-direction: column; gap: 3px; padding: 9px 10px; border-radius: var(--radius-md); background: var(--surface-alt); border: 1.5px solid var(--border) }
 .milk-ref-row.is-age-active { background: var(--milk-soft); border-color: var(--milk) }

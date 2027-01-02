@@ -523,16 +523,93 @@ export function createSyncEngine({ db, getState, onMerged, onStatusChange }) {
           }
         }
 
+        const sameTimerObj = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          return x.status === y.status && x.startTime === y.startTime && x.endTime === y.endTime && (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0);
+        };
+        const sameTimers = (a, b) => (
+          sameTimerObj(a && a.feed, b && b.feed) &&
+          sameTimerObj(a && a.sleep, b && b.sleep)
+        );
+        const sameCustomList = (a, b) => {
+          const la = Array.isArray(a) ? a : [];
+          const lb = Array.isArray(b) ? b : [];
+          if (la.length !== lb.length) return false;
+          for (let i = 0; i < la.length; i += 1) {
+            const x = la[i] || {};
+            const y = lb[i] || {};
+            if (x.id !== y.id || x.updatedAt !== y.updatedAt || x.deletedAt !== y.deletedAt || x.label !== y.label || x.emoji !== y.emoji) return false;
+          }
+          return true;
+        };
+        const sameHandover = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          return x.text === y.text && x.author === y.author && Boolean(x.done) === Boolean(y.done) && (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0);
+        };
+        const sameBabyProfile = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          return x.birthDate === y.birthDate && x.sex === y.sex && (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0);
+        };
+        const sameBagChecklist = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          const tx = Array.isArray(x.newbornTodos) ? x.newbornTodos : [];
+          const ty = Array.isArray(y.newbornTodos) ? y.newbornTodos : [];
+          return (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0) &&
+            x.activeScenario === y.activeScenario &&
+            Boolean(x.newbornTodosInitialized) === Boolean(y.newbornTodosInitialized) &&
+            tx.length === ty.length;
+        };
+        const sameDiaperTracker = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          const px = Array.isArray(x.prices) ? x.prices : [];
+          const py = Array.isArray(y.prices) ? y.prices : [];
+          const sx = Array.isArray(x.stocks) ? x.stocks : [];
+          const sy = Array.isArray(y.stocks) ? y.stocks : [];
+          return (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0) &&
+            Boolean(x.autoDeduct) === Boolean(y.autoDeduct) &&
+            (x.activeStockId || '') === (y.activeStockId || '') &&
+            px.length === py.length &&
+            sx.length === sy.length;
+        };
+        const sameRoleCfg = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          return x.enabled === y.enabled &&
+            x.lockSync === y.lockSync &&
+            x.hideQuickSettings === y.hideQuickSettings &&
+            x.diaperReadOnly === y.diaperReadOnly &&
+            x.hideNewbornTodo === y.hideNewbornTodo &&
+            (Number(x.updatedAt) || 0) === (Number(y.updatedAt) || 0);
+        };
+        const sameQuickSettings = (a, b) => {
+          const x = a || {};
+          const y = b || {};
+          const mx = Array.isArray(x.mlPresets) ? x.mlPresets : null;
+          const my = Array.isArray(y.mlPresets) ? y.mlPresets : null;
+          if ((Number(x.updatedAt) || 0) !== (Number(y.updatedAt) || 0)) return false;
+          if (x.pumpStep !== y.pumpStep) return false;
+          if (Boolean(mx) !== Boolean(my)) return false;
+          if (mx && my && (mx.length !== my.length || mx.some((v, idx) => v !== my[idx]))) return false;
+          const kx = x.noteTags && typeof x.noteTags === 'object' ? Object.keys(x.noteTags) : [];
+          const ky = y.noteTags && typeof y.noteTags === 'object' ? Object.keys(y.noteTags) : [];
+          return kx.length === ky.length;
+        };
+
         const stateChanged =
           authChanged ||
-          JSON.stringify(finalTimers) !== JSON.stringify(latestLocal.timers) ||
-          JSON.stringify(mergedCustom) !== JSON.stringify(latestLocal.customTypes) ||
-          JSON.stringify(mergedHandover) !== JSON.stringify(latestLocal.handover) ||
-          JSON.stringify(mergedBabyProfile) !== JSON.stringify(latestLocal.babyProfile) ||
-          JSON.stringify(mergedBagChecklist) !== JSON.stringify(latestLocal.bagChecklist) ||
-          JSON.stringify(mergedDiaperTracker) !== JSON.stringify(latestLocal.diaperTracker) ||
-          JSON.stringify(mergedRoleConfig) !== JSON.stringify(localRoleCfg) ||
-          JSON.stringify(mergedQuickSettings) !== JSON.stringify(localQs);
+          !sameTimers(finalTimers, latestLocal.timers) ||
+          !sameCustomList(mergedCustom, latestLocal.customTypes) ||
+          !sameHandover(mergedHandover, latestLocal.handover) ||
+          !sameBabyProfile(mergedBabyProfile, latestLocal.babyProfile) ||
+          !sameBagChecklist(mergedBagChecklist, latestLocal.bagChecklist) ||
+          !sameDiaperTracker(mergedDiaperTracker, latestLocal.diaperTracker) ||
+          !sameRoleCfg(mergedRoleConfig, localRoleCfg) ||
+          !sameQuickSettings(mergedQuickSettings, localQs);
 
         const recordsChanged = !serverUnchanged || purgedChangedLocal || mergedRecs.added > 0 || mergedRecs.updated > 0;
         const anythingChanged = recordsChanged || growthSynced || stateChanged || reconciled.clearedKinds.length > 0;

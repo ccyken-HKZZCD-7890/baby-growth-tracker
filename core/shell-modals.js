@@ -361,9 +361,11 @@ export function createShellModals({
      5. Bind All Modal Events Once
      ======================================================================== */
 
-  function bindModalEvents() {
+  function bindModalEvents({ skipCoreModalBindings = false } = {}) {
     // Dynamic Modal
-    ui.btnCloseDynamic?.addEventListener('click', () => modals.closeDynamic());
+    if (!skipCoreModalBindings) {
+      ui.btnCloseDynamic?.addEventListener('click', () => modals.closeDynamic());
+    }
 
     // Handover Modal
     document.querySelectorAll('.handover-preset-btn').forEach((btn) => {
@@ -796,9 +798,11 @@ export function createShellModals({
     });
 
     // Confirm Modal
-    ui.btnCloseConfirm?.addEventListener('click', () => modals.resolveTopConfirm(false));
-    ui.btnConfirmCancel?.addEventListener('click', () => modals.resolveTopConfirm(false));
-    ui.btnConfirmOk?.addEventListener('click', () => modals.resolveTopConfirm(true));
+    if (!skipCoreModalBindings) {
+      ui.btnCloseConfirm?.addEventListener('click', () => modals.resolveTopConfirm(false));
+      ui.btnConfirmCancel?.addEventListener('click', () => modals.resolveTopConfirm(false));
+      ui.btnConfirmOk?.addEventListener('click', () => modals.resolveTopConfirm(true));
+    }
   }
 
   return {

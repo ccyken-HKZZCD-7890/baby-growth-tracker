@@ -9,6 +9,7 @@ import {
   UNIFIED_DB_NAME,
   PHOTO_CACHE_LIMIT,
   normalizeRecord,
+  isCleanStoredRecord,
   normalizeGrowthItem,
   normalizeCustomType,
   normalizeHandover,
@@ -313,7 +314,13 @@ export function createUnifiedDB(customDbName) {
 
   async function getAllRecords() {
     const raw = await storeGetAll(STORES.records);
-    return sortRecordsDesc(raw.map(normalizeRecord).filter(Boolean));
+    const out = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      const r = raw[i];
+      const clean = isCleanStoredRecord(r) ? r : normalizeRecord(r);
+      if (clean) out.push(clean);
+    }
+    return sortRecordsDesc(out);
   }
 
   async function putRecord(rawRecord) {

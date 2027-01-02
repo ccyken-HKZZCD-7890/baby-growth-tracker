@@ -5,6 +5,12 @@
    ========================================================================== */
 
 import * as Utils from '../core/utils.js';
+import {
+  findNextDoctorAppointment,
+  buildCopiedUncheckedQuestions,
+  buildDoctorReportData,
+  formatDoctorReportText
+} from '../core/utils-doctor.js';
 import { createUnifiedDB } from '../core/db.js';
 import { createPhotoManager } from '../core/photo.js';
 import { makeSeamlessAudioBuffer } from '../core/whitenoise-engine.js';
@@ -50,9 +56,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8a 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8a');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8a');
+test('01. 版本號必須正確為 v1.5.8b 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8b');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8b');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -2324,58 +2330,26 @@ test('v1.5.7n-1. 補充品／食藥：補充內容與備註雙欄獨立快捷掣
   }
 });
 
-test('v1.5.7o-1. 今日奶量進度：按體重 120 ml/kg 估算、自訂目標覆蓋、驗證與還原', () => {
-  const goalKey = 'bb_daily_milk_goal_v1';
-  const prevGoal = localStorage.getItem(goalKey);
+test('v1.5.7o-1. 每日奶量參考範圍：按體重 120–150 ml/kg 上下限估算，並確認已退役手動目標死碼已移除', () => {
   const nowMs = new Date(2026, 11, 30, 15, 0, 0, 0).getTime();
   const yestMs = new Date(2026, 11, 29, 15, 0, 0, 0).getTime();
 
-  try {
-    localStorage.removeItem(goalKey);
-    const feedRecs = [
-      { id: 'f1', category: 'feed', milkType: 'formula', amountMl: 120, timestamp: nowMs - 7200000, deletedAt: null },
-      { id: 'f2', category: 'feed', milkType: 'breast_bottle', amountMl: 150, timestamp: nowMs - 3600000, deletedAt: null },
-      { id: 'f3', category: 'feed', milkType: 'direct', amountMl: 0, timestamp: nowMs - 1800000, deletedAt: null },
-      { id: 'f_y', category: 'feed', milkType: 'formula', amountMl: 200, timestamp: yestMs, deletedAt: null }
-    ];
+  assertEqual(Utils.computeTodayMilkProgress, undefined, '退役嘅 computeTodayMilkProgress 應已清理');
+  assertEqual(Utils.saveDailyMilkGoalOverride, undefined, '退役嘅 saveDailyMilkGoalOverride 應已清理');
 
-    const noGoal = Utils.computeTodayMilkProgress(feedRecs, nowMs);
-    assertEqual(noGoal.todayMl, 270);
-    assertEqual(noGoal.feedCount, 3);
-    assertEqual(noGoal.directCount, 1);
-    assertEqual(noGoal.goalMl, null);
-    assertEqual(noGoal.goalSource, 'none');
+  const noWeight = Utils.computeDailyMilkReference([], null, nowMs);
+  assertEqual(noWeight.weightKg, null);
+  assertEqual(noWeight.weightLowMl, null);
 
-    const withWeight = Utils.computeTodayMilkProgress(
-      feedRecs.concat([{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }]),
-      nowMs
-    );
-    assertEqual(withWeight.goalMl, 580, '4.8 kg × 120 ml/kg 四捨五入至 10 ml 應為 580 ml');
-    assertEqual(withWeight.goalSource, 'weight');
-    assertEqual(withWeight.remainingMl, 310);
-    assertEqual(withWeight.reached, false);
-
-    assertEqual(Utils.saveDailyMilkGoalOverride('99'), false, '少於 100 ml 應被拒絕');
-    assertEqual(Utils.saveDailyMilkGoalOverride('3000'), false, '多於 2500 ml 應被拒絕');
-    assertEqual(Utils.saveDailyMilkGoalOverride('abc'), false, '非數字應被拒絕');
-
-    assertEqual(Utils.saveDailyMilkGoalOverride('260'), 260);
-    assertEqual(Utils.getDailyMilkGoalOverride(), 260);
-    const manualProg = Utils.computeTodayMilkProgress(
-      feedRecs.concat([{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }]),
-      nowMs
-    );
-    assertEqual(manualProg.goalSource, 'manual');
-    assertEqual(manualProg.goalMl, 260);
-    assertEqual(manualProg.reached, true);
-    assertEqual(manualProg.barPct, 100);
-
-    assertEqual(Utils.saveDailyMilkGoalOverride(''), null);
-    assertEqual(Utils.getDailyMilkGoalOverride(), null);
-  } finally {
-    if (prevGoal === null) localStorage.removeItem(goalKey);
-    else localStorage.setItem(goalKey, prevGoal);
-  }
+  const withWeight = Utils.computeDailyMilkReference(
+    [{ id: 'h1', category: 'health', weightKg: 4.8, timestamp: yestMs, deletedAt: null }],
+    { birthDate: '2026-10-01', sex: 'boy' },
+    nowMs
+  );
+  assertEqual(withWeight.weightKg, 4.8);
+  assertEqual(withWeight.weightLowMl, 580, '4.8 kg × 120 ml/kg 四捨五入至 10 ml 應為 580 ml');
+  assertEqual(withWeight.weightHighMl, 720, '4.8 kg × 150 ml/kg 四捨五入至 10 ml 應為 720 ml');
+  assert(Boolean(withWeight.dhRangeText && withWeight.dhStage !== 'unknown'), '有出生日期應回傳衞生署月齡參考範圍');
 });
 
 test('v1.5.7o-2. 編輯彈窗刪除＋再記一筆（cloneFrom）清除舊相／重置時間，以及主頁備註預設摺疊', async () => {
@@ -4214,12 +4188,12 @@ test('v1.5.8a-1. 覆診提問正規化、保留於 normalizeRecord、搵下次�
   const nextDoc1 = { id: 'doc_next1', category: 'more', subType: 'doctor', timestamp: now + 2 * 86400000, deletedAt: null };
   const nextDoc2 = { id: 'doc_next2', category: 'more', subType: 'doctor', timestamp: now + 5 * 86400000, deletedAt: null };
   const all = [nextDoc2, pastDoc, rec, nextDoc1];
-  assertEqual(Utils.findNextDoctorAppointment(all, pastDoc, now).id, 'doc_1', '過往預約應搵到最近一個未來預約');
-  assertEqual(Utils.findNextDoctorAppointment(all, rec, now).id, 'doc_next1', '未來預約應搵到排喺自己之後最近嗰個預約');
-  assertEqual(Utils.findNextDoctorAppointment(all, nextDoc2, now), null, '最後一個預約之後無更新預約應回傳 null');
+  assertEqual(findNextDoctorAppointment(all, pastDoc, now).id, 'doc_1', '過往預約應搵到最近一個未來預約');
+  assertEqual(findNextDoctorAppointment(all, rec, now).id, 'doc_next1', '未來預約應搵到排喺自己之後最近嗰個預約');
+  assertEqual(findNextDoctorAppointment(all, nextDoc2, now), null, '最後一個預約之後無更新預約應回傳 null');
 
   // buildCopiedUncheckedQuestions: only copies !checked, deduplicates, resets checked & answer
-  const copyRes = Utils.buildCopiedUncheckedQuestions(
+  const copyRes = buildCopiedUncheckedQuestions(
     [
       { id: 'q1', question: '夜晚鼻塞點處理？', checked: false, answer: '舊草稿' },
       { id: 'q2', question: '已問完嘅問題', checked: true, answer: '醫生已覆' },
@@ -4265,7 +4239,7 @@ test('v1.5.8a-2. buildDoctorReportData 與 formatDoctorReportText 整合近 3/7/
       { id: 'q2', question: '每日 D3 劑量', checked: true, answer: '每日 400 IU' }
     ]
   };
-  const report = Utils.buildDoctorReportData({
+  const report = buildDoctorReportData({
     records: recs,
     growth,
     babyProfile: { birthDate: '2026-10-01', sex: 'boy', updatedAt: 1 },
@@ -4288,7 +4262,7 @@ test('v1.5.8a-2. buildDoctorReportData 與 formatDoctorReportText 整合近 3/7/
   assertEqual(report.questions.length, 2);
   assertEqual(report.uncheckedQuestionCount, 1);
 
-  const text = Utils.formatDoctorReportText(report);
+  const text = formatDoctorReportText(report);
   assert(text.includes('最近 7 日'), '文字報告應顯示日數範圍');
   assert(text.includes('38.2°C'), '文字報告應列出發燒紀錄');
   assert(text.includes('退燒藥'), '文字報告應列出期內用藥');
@@ -4331,9 +4305,11 @@ test('v1.5.8a-3. mod-doctor 互動流程：加問題、打剔、記醫生回覆�
     getState: () => state,
     saveRecord: async (payload, msg) => {
       const clean = Utils.normalizeRecord(payload);
-      const idx = state.records.findIndex((r) => r.id === clean.id);
-      if (idx >= 0) state.records[idx] = clean;
-      else state.records.push(clean);
+      const next = state.records.slice();
+      const idx = next.findIndex((r) => r.id === clean.id);
+      if (idx >= 0) next[idx] = clean;
+      else next.push(clean);
+      state.records = next;
       if (msg) toasts.push(msg);
       return clean;
     },
@@ -4450,6 +4426,76 @@ test('v1.5.8a-3. mod-doctor 互動流程：加問題、打剔、記醫生回覆�
     modDoctor.unmount();
     host.remove();
   }
+});
+
+test('v1.5.8b-1. WeakMap O(1) 快取（getActiveRecords／buildDailySummaryIndex）與 isCleanStoredRecord 快速路徑', () => {
+  const now = new Date(2027, 0, 2, 12, 0, 0, 0).getTime();
+  const r1 = Utils.normalizeRecord({ id: 'cache_f1', category: 'feed', milkType: 'formula', amountMl: 120, timestamp: now - 3600000 });
+  const r2 = Utils.normalizeRecord({ id: 'cache_del', category: 'diaper', diaperType: 'wet', timestamp: now - 1800000, deletedAt: now - 1000 });
+  const listA = [r1, r2];
+
+  const act1 = Utils.getActiveRecords(listA);
+  const act2 = Utils.getActiveRecords(listA);
+  assert(act1 === act2, '同一份 records 陣列參照應命中 WeakMap 快取回傳相同結果');
+  assertEqual(act1.length, 1);
+
+  const idx1 = Utils.buildDailySummaryIndex(listA);
+  const idx2 = Utils.buildDailySummaryIndex(listA);
+  assert(idx1 === idx2, '同一份 records 陣列參照嘅每日索引應命中 WeakMap 快取');
+
+  const r3 = Utils.normalizeRecord({ id: 'cache_f2', category: 'feed', milkType: 'formula', amountMl: 90, timestamp: now - 600000 });
+  const listB = [r3, r1, r2];
+  const actB = Utils.getActiveRecords(listB);
+  assert(actB !== act1 && actB.length === 2, '換上新陣列參照時 WeakMap 必須即時重算不殘留舊值');
+  const idxB = Utils.buildDailySummaryIndex(listB);
+  assert(idxB !== idx1, '換上新陣列參照時每日索引必須重新建立');
+
+  // isCleanStoredRecord fast-path checks
+  assertEqual(Utils.isCleanStoredRecord(r1), true, 'normalizeRecord 產出嘅 v2 記錄應通過 isCleanStoredRecord 快速驗證');
+  assertEqual(Utils.isCleanStoredRecord(r2), true, '軟刪除嘅正規 v2 記錄亦應通過 isCleanStoredRecord');
+  assertEqual(Utils.isCleanStoredRecord({ id: 'legacy', category: 'feed', timestamp: now }), false, '缺 schemaVersion／updatedAt 嘅舊資料不可走快速路徑');
+  assertEqual(Utils.isCleanStoredRecord({ ...r1, category: 'unknown_cat' }), false, '非法 category 不可走快速路徑');
+  assertEqual(Utils.isCleanStoredRecord(null), false);
+});
+
+test('v1.5.8b-2. 覆診工具已抽離首屏 Utils 且 shell-modals 支援 skipCoreModalBindings 防重複綁定', () => {
+  assertEqual(Utils.buildDoctorReportData, undefined, '覆診報告函式已抽離至 core/utils-doctor.js，不應留於首屏 Utils');
+  assertEqual(Utils.findNextDoctorAppointment, undefined, '覆診預約搜尋函式已抽離至 core/utils-doctor.js');
+  assertEqual(typeof buildDoctorReportData, 'function');
+  assertEqual(typeof findNextDoctorAppointment, 'function');
+
+  let closeDynamicClicks = 0;
+  let confirmCalls = 0;
+  const mkBtn = () => document.createElement('button');
+  const fakeUi = {
+    btnCloseDynamic: mkBtn(),
+    btnCloseConfirm: mkBtn(),
+    btnConfirmCancel: mkBtn(),
+    btnConfirmOk: mkBtn()
+  };
+  const modals = {
+    closeDynamic: () => { closeDynamicClicks += 1; },
+    resolveTopConfirm: () => { confirmCalls += 1; },
+    close: () => {},
+    push: () => {},
+    openDynamic: () => {},
+    openConfirm: async () => false
+  };
+  const hub = createShellModals({
+    ui: fakeUi,
+    modals,
+    db: {},
+    getSync: () => null,
+    getPhoto: () => null,
+    getState: () => ({ records: [], growth: [], customTypes: [], handover: Utils.createEmptyHandover(0) }),
+    actions: { toast: () => {}, getPermissions: () => Utils.computeEffectivePermissions({}) }
+  });
+  hub.bindModalEvents({ skipCoreModalBindings: true });
+  fakeUi.btnCloseDynamic.click();
+  fakeUi.btnConfirmOk.click();
+  fakeUi.btnConfirmCancel.click();
+  assertEqual(closeDynamicClicks, 0, 'skipCoreModalBindings=true 時不應重複綁定 btnCloseDynamic');
+  assertEqual(confirmCalls, 0, 'skipCoreModalBindings=true 時不應重複綁定確認掣');
 });
 
 runAll();
