@@ -1,11 +1,11 @@
 /* ==========================================================================
-   BB成長記錄表 v1.5.8f — sw.js（保留 ?v= 版本鍵＋弱網逾時快退＋防新舊混載 Service Worker）
+   BB成長記錄表 v1.5.9 — sw.js（保留 ?v= 版本鍵＋弱網逾時快退＋防新舊混載 Service Worker）
    1. 靜態資源保留 ?v= 版本參數作快取鍵，避免舊 SW 攔截新版 JS/CSS 派錯舊檔
    2. 拆開核心程式碼（嚴格齊備）與圖示資源（盡力快取），防止單一圖示偶發超時卡死升級
    3. 內置 Network Timeout 及 SKIP_WAITING 訊息接收，配合前端自動更新／提示刷新
    ========================================================================== */
 
-const APP_VER = '1.5.8f';
+const APP_VER = '1.5.9';
 const CACHE_NAME = 'baby-tracker-shell-v' + APP_VER;
 const NETWORK_TIMEOUT_MS = 3500;
 const PRECACHE_TIMEOUT_MS = 12000;

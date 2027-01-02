@@ -1,5 +1,5 @@
 /**
- * BB成長記錄表 v1.5.8 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
+ * BB成長記錄表 v1.5.9 — Google Sheets & Drive 多人免費同步後端 (Apps Script)
  *
  * 核心能力：
  * 1. 日常熱資料同步（Records 分頁）＋雙計時互斥＋交更便條（State 分頁）
@@ -11,11 +11,14 @@
  *    - roleConfig：總開關預設關閉（enabled: false），未設定 ADMIN_PASSWORD 前全屋維持全開
  *    - quickSettings：同步常用奶量（最多 6 粒）、泵奶拉桿每格 ml 及全部快捷項目／備註標籤
  *    - verifyAdmin / updateRoleConfig：管理員密碼只放 Apps Script「指令碼屬性」，切勿放上 GitHub！
+ * 7. [v1.5.9 新增・增量極速寫入] Records / Growth / State 全面改用增量更新：
+ *    - 同步只會就地更新有改動嘅列（相鄰列自動合併 batch setValues）及附加新列，不再整表 clearContents 重寫
+ *    - 舊版前端／舊版試算表欄位 100% 相容，無須重新授權或更換網址
  *
  * 無痛升級方法（沿用原試算表與 Drive 權限，免重新授權、免改網址、家人手機免重連）：
  * 1. 嚴格只使用原有服務：SpreadsheetApp / DriveApp / LockService / ContentService / Utilities / Session（另用 PropertiesService 讀寫指令碼屬性）
  * 2. 貼上本檔覆蓋程式碼.gs，務必將下方 FAMILY_SECRET 改回你原本設定好嘅家庭密碼（ADMIN_PASSWORD 請留空並改填於指令碼屬性）
- * 3. 儲存 →「專案設定 → 指令碼屬性」新增 ADMIN_PASSWORD（你同老婆共用嘅管理員密碼）
+ * 3. 儲存 → 確認「專案設定 → 指令碼屬性」已保留 ADMIN_PASSWORD（如已設定則無須改動）
  * 4. 「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀「新版本」→ 按「部署」
  * ⚠️ 安全提醒：切勿將已填入真實 FAMILY_SECRET 或 ADMIN_PASSWORD 嘅本檔上傳至公開 GitHub 專案！
  */
@@ -23,7 +26,7 @@
 const FAMILY_SECRET = '123456'; // ← 改成你哋家庭專用嘅 6–12 位密碼（切勿放上公開 GitHub）
 const ADMIN_PASSWORD = ''; // ← 留空！建議填於 Apps Script「專案設定 → 指令碼屬性 → ADMIN_PASSWORD」
 
-const APP_BACKEND_VERSION = 'v1.5.8';
+const APP_BACKEND_VERSION = 'v1.5.9';
 const SHEET_RECORDS = 'Records';
 const SHEET_STATE = 'State';
 const SHEET_GROWTH = 'Growth';
@@ -37,7 +40,7 @@ function doGet(e) {
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,
-    message: 'BB成長記錄表 v1.5.8 雙雲端同步服務運作中 (請透過 App POST 同步)'
+    message: 'BB成長記錄表 v1.5.9 雙雲端同步服務運作中 (請透過 App POST 同步)'
   });
 }
 
@@ -77,8 +80,10 @@ function doPost(e) {
     const stateSheet = ensureStateSheet_(ss);
 
     // 1. Read existing records & state (including purgeMeta to stop stale clients resurrecting purged rows)
-    const serverMap = readRecordsMap_(recSheet);
-    const serverState = readState_(stateSheet);
+    const recIndex = readRecordsIndex_(recSheet);
+    const serverMap = recIndex.map;
+    const stateIndex = readStateWithRaw_(stateSheet);
+    const serverState = stateIndex.state;
     const purgeMeta = serverState.purgeMeta || { purgedAt: 0, cutoffMs: 0 };
     const roleConfig = normalizeRoleConfig_(serverState.roleConfig);
     const adminConfigured = Boolean(getAdminPassword_());
@@ -91,7 +96,10 @@ function doPost(e) {
 
     // 2. Merge incoming records (Last-Write-Wins by updatedAt; skip items already purged by archivePurge)
     const incoming = Array.isArray(body.records) ? body.records : [];
+    const updatedIdsMap = {};
+    const addedIdsMap = {};
     let dirtyRecords = false;
+    let serverMaxUpdatedAt = recIndex.maxUpdatedAt;
 
     for (var i = 0; i < incoming.length; i++) {
       var item = incoming[i];
@@ -108,12 +116,18 @@ function doPost(e) {
       var existing = serverMap[item.id];
       if (!existing || incUpdated > (Number(existing.updatedAt) || 0)) {
         serverMap[item.id] = item;
+        if (incUpdated > serverMaxUpdatedAt) serverMaxUpdatedAt = incUpdated;
+        if (Object.prototype.hasOwnProperty.call(recIndex.rowById, item.id)) {
+          updatedIdsMap[item.id] = true;
+        } else {
+          addedIdsMap[item.id] = true;
+        }
         dirtyRecords = true;
       }
     }
 
     if (dirtyRecords) {
-      writeRecordsMap_(recSheet, serverMap);
+      applyRecordsPatch_(recSheet, recIndex, updatedIdsMap, addedIdsMap);
     }
 
     // 3. Merge timers, custom types, handover note, babyProfile, bagChecklist, diaperTracker, roleConfig & quickSettings
@@ -145,9 +159,8 @@ function doPost(e) {
       quickSettings: mergedQuickSettings
     };
 
-    if (!isStateEqual_(serverState, nextState)) {
-      writeState_(stateSheet, nextState);
-    }
+    const nextStateRows = serializeStateRows_(nextState);
+    writeStatePatch_(stateSheet, stateIndex, nextStateRows);
 
     const clientBagChecklist = filterBagChecklistForClient_(mergedBagChecklist, hideTodoRead);
     const serverAuth = {
@@ -156,13 +169,8 @@ function doPost(e) {
       isAdmin: isAdmin
     };
 
-    // 4. Compute authoritative record digest & return lightweight unchanged response when client is up-to-date
+    // 4. Authoritative record digest & lightweight unchanged response when client is up-to-date
     const allKeys = Object.keys(serverMap);
-    var serverMaxUpdatedAt = 0;
-    for (var kIdx = 0; kIdx < allKeys.length; kIdx++) {
-      var rUpd = Number(serverMap[allKeys[kIdx]].updatedAt) || 0;
-      if (rUpd > serverMaxUpdatedAt) serverMaxUpdatedAt = rUpd;
-    }
 
     var clientHasKnownDigest = body.knownMaxUpdatedAt !== undefined && body.knownRecordCount !== undefined;
     var isRecordsUnchanged = !dirtyRecords &&
@@ -717,8 +725,11 @@ function handleGetArchive_(body) {
 function handleSyncGrowth_(body) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureGrowthSheet_(ss);
-  var serverMap = readGrowthMap_(sheet);
+  var index = readGrowthIndex_(sheet);
+  var serverMap = index.map;
   var incoming = Array.isArray(body.items) ? body.items : [];
+  var updatedIdsMap = {};
+  var addedIdsMap = {};
   var dirty = false;
 
   for (var i = 0; i < incoming.length; i++) {
@@ -728,12 +739,17 @@ function handleSyncGrowth_(body) {
     var prev = serverMap[item.id];
     if (!prev || incUpd > (Number(prev.updatedAt) || 0)) {
       serverMap[item.id] = item;
+      if (Object.prototype.hasOwnProperty.call(index.rowById, item.id)) {
+        updatedIdsMap[item.id] = true;
+      } else {
+        addedIdsMap[item.id] = true;
+      }
       dirty = true;
     }
   }
 
   if (dirty) {
-    writeGrowthMap_(sheet, serverMap);
+    applyGrowthPatch_(sheet, index, updatedIdsMap, addedIdsMap);
   }
 
   var allItems = Object.keys(serverMap).map(function (k) { return serverMap[k]; });
@@ -778,20 +794,111 @@ function ensureGrowthSheet_(ss) {
   return sheet;
 }
 
-function readRecordsMap_(sheet) {
+function writeRowPatches_(sheet, updates, newRows, colCount, lastRow, headerRow) {
+  var safeLastRow = Number(lastRow) || 0;
+  if ((updates.length > 0 || newRows.length > 0) && safeLastRow < 1 && headerRow) {
+    sheet.getRange(1, 1, 1, colCount).setValues([headerRow]);
+    safeLastRow = 1;
+  }
+
+  if (updates.length > 0) {
+    updates.sort(function (a, b) { return a.row - b.row; });
+    var runStart = updates[0].row;
+    var runRows = [updates[0].values];
+
+    for (var i = 1; i < updates.length; i++) {
+      if (updates[i].row === runStart + runRows.length) {
+        runRows.push(updates[i].values);
+      } else {
+        sheet.getRange(runStart, 1, runRows.length, colCount).setValues(runRows);
+        runStart = updates[i].row;
+        runRows = [updates[i].values];
+      }
+    }
+    sheet.getRange(runStart, 1, runRows.length, colCount).setValues(runRows);
+  }
+
+  if (newRows.length > 0) {
+    sheet.getRange(safeLastRow + 1, 1, newRows.length, colCount).setValues(newRows);
+  }
+}
+
+function formatRecordRow_(rec, tz) {
+  var d = new Date(Number(rec.timestamp) || Date.now());
+  var dateStr = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  var timeStr = Utilities.formatDate(d, tz, 'HH:mm');
+  var summary = buildRowSummary_(rec);
+  return [
+    rec.id,
+    rec.category || '',
+    dateStr,
+    timeStr,
+    summary,
+    Number(rec.updatedAt) || 0,
+    rec.deletedAt ? Number(rec.deletedAt) : '',
+    JSON.stringify(rec)
+  ];
+}
+
+function readRecordsIndex_(sheet) {
   var map = {};
+  var rowById = {};
+  var maxUpdatedAt = 0;
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return map;
+  if (lastRow < 2) {
+    return { map: map, rowById: rowById, lastRow: lastRow, maxUpdatedAt: 0 };
+  }
   var values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
   for (var i = 0; i < values.length; i++) {
     var jsonStr = values[i][7];
     if (!jsonStr) continue;
     try {
       var rec = JSON.parse(jsonStr);
-      if (rec && rec.id) map[rec.id] = rec;
+      if (rec && rec.id) {
+        var upd = Number(rec.updatedAt) || 0;
+        var prev = map[rec.id];
+        if (!prev || upd >= (Number(prev.updatedAt) || 0)) {
+          map[rec.id] = rec;
+          rowById[rec.id] = i + 2;
+        }
+        if (upd > maxUpdatedAt) maxUpdatedAt = upd;
+      }
     } catch (_) {}
   }
-  return map;
+  return { map: map, rowById: rowById, lastRow: lastRow, maxUpdatedAt: maxUpdatedAt };
+}
+
+function readRecordsMap_(sheet) {
+  return readRecordsIndex_(sheet).map;
+}
+
+function applyRecordsPatch_(sheet, index, updatedIdsMap, addedIdsMap) {
+  var tz = Session.getScriptTimeZone() || 'Asia/Hong_Kong';
+  var updates = [];
+  var newRows = [];
+  var updatedKeys = Object.keys(updatedIdsMap);
+  var addedKeys = Object.keys(addedIdsMap);
+
+  for (var i = 0; i < updatedKeys.length; i++) {
+    var uid = updatedKeys[i];
+    var rowNum = index.rowById[uid];
+    if (rowNum) {
+      updates.push({ row: rowNum, values: formatRecordRow_(index.map[uid], tz) });
+    }
+  }
+  for (var j = 0; j < addedKeys.length; j++) {
+    var aid = addedKeys[j];
+    newRows.push(formatRecordRow_(index.map[aid], tz));
+  }
+
+  writeRowPatches_(
+    sheet,
+    updates,
+    newRows,
+    8,
+    index.lastRow,
+    ['id', 'category', 'localDate', 'localTime', 'summary', 'updatedAt', 'deletedAt', 'json']
+  );
 }
 
 function writeRecordsMap_(sheet, map) {
@@ -799,22 +906,7 @@ function writeRecordsMap_(sheet, map) {
   list.sort(function (a, b) { return (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0); });
 
   var tz = Session.getScriptTimeZone() || 'Asia/Hong_Kong';
-  var rows = list.map(function (rec) {
-    var d = new Date(Number(rec.timestamp) || Date.now());
-    var dateStr = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
-    var timeStr = Utilities.formatDate(d, tz, 'HH:mm');
-    var summary = buildRowSummary_(rec);
-    return [
-      rec.id,
-      rec.category || '',
-      dateStr,
-      timeStr,
-      summary,
-      Number(rec.updatedAt) || 0,
-      rec.deletedAt ? Number(rec.deletedAt) : '',
-      JSON.stringify(rec)
-    ];
-  });
+  var rows = list.map(function (rec) { return formatRecordRow_(rec, tz); });
 
   sheet.clearContents();
   sheet.appendRow(['id', 'category', 'localDate', 'localTime', 'summary', 'updatedAt', 'deletedAt', 'json']);
@@ -823,38 +915,82 @@ function writeRecordsMap_(sheet, map) {
   }
 }
 
-function readGrowthMap_(sheet) {
+function formatGrowthRow_(it) {
+  return [
+    it.id,
+    it.kind || '',
+    it.date || '',
+    it.title || it.foodName || '',
+    it.deletedAt ? '[已刪除]' : (it.status || it.reaction || ''),
+    Number(it.updatedAt) || 0,
+    it.deletedAt ? Number(it.deletedAt) : '',
+    JSON.stringify(it)
+  ];
+}
+
+function readGrowthIndex_(sheet) {
   var map = {};
+  var rowById = {};
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return map;
+  if (lastRow < 2) {
+    return { map: map, rowById: rowById, lastRow: lastRow };
+  }
   var values = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
   for (var i = 0; i < values.length; i++) {
     var jsonStr = values[i][7];
     if (!jsonStr) continue;
     try {
       var item = JSON.parse(jsonStr);
-      if (item && item.id) map[item.id] = item;
+      if (item && item.id) {
+        var upd = Number(item.updatedAt) || 0;
+        var prev = map[item.id];
+        if (!prev || upd >= (Number(prev.updatedAt) || 0)) {
+          map[item.id] = item;
+          rowById[item.id] = i + 2;
+        }
+      }
     } catch (_) {}
   }
-  return map;
+  return { map: map, rowById: rowById, lastRow: lastRow };
+}
+
+function readGrowthMap_(sheet) {
+  return readGrowthIndex_(sheet).map;
+}
+
+function applyGrowthPatch_(sheet, index, updatedIdsMap, addedIdsMap) {
+  var updates = [];
+  var newRows = [];
+  var updatedKeys = Object.keys(updatedIdsMap);
+  var addedKeys = Object.keys(addedIdsMap);
+
+  for (var i = 0; i < updatedKeys.length; i++) {
+    var uid = updatedKeys[i];
+    var rowNum = index.rowById[uid];
+    if (rowNum) {
+      updates.push({ row: rowNum, values: formatGrowthRow_(index.map[uid]) });
+    }
+  }
+  for (var j = 0; j < addedKeys.length; j++) {
+    var aid = addedKeys[j];
+    newRows.push(formatGrowthRow_(index.map[aid]));
+  }
+
+  writeRowPatches_(
+    sheet,
+    updates,
+    newRows,
+    8,
+    index.lastRow,
+    ['id', 'kind', 'date', 'title', 'status', 'updatedAt', 'deletedAt', 'json']
+  );
 }
 
 function writeGrowthMap_(sheet, map) {
   var list = Object.keys(map).map(function (k) { return map[k]; });
   list.sort(function (a, b) { return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0); });
 
-  var rows = list.map(function (it) {
-    return [
-      it.id,
-      it.kind || '',
-      it.date || '',
-      it.title || it.foodName || '',
-      it.deletedAt ? '[已刪除]' : (it.status || it.reaction || ''),
-      Number(it.updatedAt) || 0,
-      it.deletedAt ? Number(it.deletedAt) : '',
-      JSON.stringify(it)
-    ];
-  });
+  var rows = list.map(formatGrowthRow_);
 
   sheet.clearContents();
   sheet.appendRow(['id', 'kind', 'date', 'title', 'status', 'updatedAt', 'deletedAt', 'json']);
@@ -879,7 +1015,7 @@ function buildRowSummary_(r) {
   return (r.subLabel || r.subType || '更多') + (r.detailText ? ' ' + r.detailText : '');
 }
 
-function readState_(sheet) {
+function readStateWithRaw_(sheet) {
   var result = {
     timers: {},
     customTypes: [],
@@ -891,23 +1027,37 @@ function readState_(sheet) {
     roleConfig: normalizeRoleConfig_(null),
     quickSettings: null
   };
+  var rowByKey = {};
+  var rawByKey = {};
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return result;
+  if (lastRow < 2) {
+    return { state: result, rowByKey: rowByKey, rawByKey: rawByKey, lastRow: lastRow };
+  }
   var vals = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
   for (var i = 0; i < vals.length; i++) {
+    var key = vals[i][0];
+    var raw = vals[i][1];
+    if (typeof key === 'string' && key) {
+      rowByKey[key] = i + 2;
+      rawByKey[key] = raw === undefined || raw === null ? '' : String(raw);
+    }
     try {
-      if (vals[i][0] === 'timers' && vals[i][1]) result.timers = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'customTypes' && vals[i][1]) result.customTypes = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'handover' && vals[i][1]) result.handover = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'purgeMeta' && vals[i][1]) result.purgeMeta = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'babyProfile' && vals[i][1]) result.babyProfile = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'bagChecklist' && vals[i][1]) result.bagChecklist = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'diaperTracker' && vals[i][1]) result.diaperTracker = JSON.parse(vals[i][1]);
-      if (vals[i][0] === 'roleConfig' && vals[i][1]) result.roleConfig = normalizeRoleConfig_(JSON.parse(vals[i][1]));
-      if (vals[i][0] === 'quickSettings' && vals[i][1]) result.quickSettings = JSON.parse(vals[i][1]);
+      if (key === 'timers' && raw) result.timers = JSON.parse(raw);
+      if (key === 'customTypes' && raw) result.customTypes = JSON.parse(raw);
+      if (key === 'handover' && raw) result.handover = JSON.parse(raw);
+      if (key === 'purgeMeta' && raw) result.purgeMeta = JSON.parse(raw);
+      if (key === 'babyProfile' && raw) result.babyProfile = JSON.parse(raw);
+      if (key === 'bagChecklist' && raw) result.bagChecklist = JSON.parse(raw);
+      if (key === 'diaperTracker' && raw) result.diaperTracker = JSON.parse(raw);
+      if (key === 'roleConfig' && raw) result.roleConfig = normalizeRoleConfig_(JSON.parse(raw));
+      if (key === 'quickSettings' && raw) result.quickSettings = JSON.parse(raw);
     } catch (_) {}
   }
-  return result;
+  return { state: result, rowByKey: rowByKey, rawByKey: rawByKey, lastRow: lastRow };
+}
+
+function readState_(sheet) {
+  return readStateWithRaw_(sheet).state;
 }
 
 function serializeStateRows_(state) {
@@ -931,6 +1081,27 @@ function isStateEqual_(prev, next) {
     if (a[i][1] !== b[i][1]) return false;
   }
   return true;
+}
+
+function writeStatePatch_(sheet, index, nextRows) {
+  var updates = [];
+  var newRows = [];
+  for (var i = 0; i < nextRows.length; i++) {
+    var key = nextRows[i][0];
+    var val = nextRows[i][1];
+    if (Object.prototype.hasOwnProperty.call(index.rowByKey, key)) {
+      if (index.rawByKey[key] !== val) {
+        updates.push({ row: index.rowByKey[key], values: [key, val] });
+      }
+    } else {
+      newRows.push([key, val]);
+    }
+  }
+  if (updates.length > 0 || newRows.length > 0) {
+    writeRowPatches_(sheet, updates, newRows, 2, index.lastRow, ['key', 'json']);
+    return true;
+  }
+  return false;
 }
 
 function writeState_(sheet, state) {
@@ -1085,7 +1256,8 @@ function handleUpdateRoleConfig_(body) {
   }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var stateSheet = ensureStateSheet_(ss);
-  var serverState = readState_(stateSheet);
+  var stateIndex = readStateWithRaw_(stateSheet);
+  var serverState = stateIndex.state;
   var prevCfg = normalizeRoleConfig_(serverState.roleConfig);
   var incoming = normalizeRoleConfig_(body.roleConfig);
   var nextCfg = {
@@ -1097,7 +1269,7 @@ function handleUpdateRoleConfig_(body) {
     updatedAt: Math.max(Date.now(), prevCfg.updatedAt + 1)
   };
   serverState.roleConfig = nextCfg;
-  writeState_(stateSheet, serverState);
+  writeStatePatch_(stateSheet, stateIndex, [['roleConfig', JSON.stringify(nextCfg)]]);
   return jsonOut({
     ok: true,
     version: APP_BACKEND_VERSION,

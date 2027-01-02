@@ -1,6 +1,6 @@
-# 🍼 BB成長記錄表 v1.5.8f（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
+# 🍼 BB成長記錄表 v1.5.9（香港新手爸媽全模組化離線＋Google 雙雲端免費同步 PWA）
 
-> **目前版本**：`v1.5.8f`（2027-01-02｜覆診問題打剔框修復與編輯按鈕改名：補齊 `.doc-q-row.is-done .growth-check-btn` 綠底打剔樣式（解決日間白底白剔、夜間深底黑剔問題），並將問題按鈕改名為 **「編輯／回覆」**、未問問題預設聚焦問題輸入框，免改 `Code.gs`）  
+> **目前版本**：`v1.5.9`（2027-01-02｜Phase 3 後端極速增量同步：`server/Code.gs` 改用就地更新＋相鄰列批次 `setValues`＋單次附加新列，覆蓋 `Records`／`Growth`／`State` 三大分頁；免重新授權、免改 `/exec` 網址，未更新後端前亦完全相容）  
 > **更新紀錄**：[`UPDATE.md`](./UPDATE.md) ｜ **實測除錯紀錄**：[`BUGFIX.md`](./BUGFIX.md) ｜ **授權條款**：[`LICENSE`](./LICENSE)
 >
 > **給日後接手維護嘅 AI 提示**：開始修改前請先閱讀本檔 `README.md`、`UPDATE.md` 及 `BUGFIX.md`，嚴守兩層模組隔離架構、零 `innerHTML` 安全鐵則及免重新授權 `Code.gs` 原則。

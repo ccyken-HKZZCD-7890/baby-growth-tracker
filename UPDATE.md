@@ -3,8 +3,24 @@
 > **版本號規則**：
 > - `v0.x`：正式發佈前嘅測試及微調版本
 > - `v1.0`：正式完成發佈版本（全模組化統一 IndexedDB＋Google 雙雲端架構）
-> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.8f`**）
+> - `v1.x`：正式版後嘅功能擴充、微調或修復 Bug（目前為 **`v1.5.9`**）
 > - `v2.0`+：未來重大跨代架構升級
+
+---
+
+## v1.5.9（2027-01-02）— Phase 3 `server/Code.gs` 增量極速寫入（可選升級・免重新授權・免改網址）
+- **`Records` / `Growth` 分頁增量更新（`server/Code.gs`）**：
+  - 新增 `readRecordsIndex_`、`readGrowthIndex_`、`writeRowPatches_` 共用批次寫入 helper，同步時只會就地更新有改動嘅列（相鄰列自動合併成單次 `setValues`），並以單次 `setValues` 附加所有新列；唔再每次有 1 條改動就 `clearContents()` 整表重寫幾百至幾千行同重複計 `Utilities.formatDate`。
+  - `doPost` 同步階段直接重用讀取時已計算嘅 `maxUpdatedAt`，免額外全表掃描；`handleArchivePurge_` 封存瘦身仍保留完整重排寫入以縮細試算表。
+- **`State` 分頁差異寫入（`server/Code.gs`）**：
+  - 新增 `readStateWithRaw_` 與 `writeStatePatch_`，`doPost` 及 `handleUpdateRoleConfig_` 只寫入真正有變動嘅設定列（例如只撳咗計時器或只改咗交更便條，只寫 1 列，唔再清空成張 `State` 分頁及重複序列化兩次）。
+- **100% 向前相容與安全性不變**：沿用原有試算表欄位與 Apps Script 服務，**無須重新授權、無須更換 `/exec` 網址**；`FAMILY_SECRET` 與 `ADMIN_PASSWORD`（指令碼屬性）機制保持不變，舊版 `Code.gs` 亦繼續正常運作。
+- **版本與快取對齊 `v1.5.9`（`core/utils-constants.js`、`sw.js`、`index.html`、`tests.html`、`tests/tests.js`、`README.md`）**：遞增 `CACHE_NAME` 至 `baby-tracker-shell-v1.5.9`。
+
+> **電腦更新 `Code.gs` 三步（無須重新授權、家人手機免重連）**：
+> 1. 複製 `server/Code.gs` 貼上覆蓋 Apps Script 嘅 `程式碼.gs`，**將 `FAMILY_SECRET` 改回你原本家庭密碼**（`ADMIN_PASSWORD` 繼續留空）。
+> 2. 儲存，確認「專案設定 → 指令碼屬性」仍保留原有 `ADMIN_PASSWORD`（未改過則不用動）。
+> 3. 「部署」→「管理部署作業」→ 鉛筆編輯 →「版本」揀 **「新版本」** → 按「部署」。
 
 ---
 

@@ -65,9 +65,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8f 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8f');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8f');
+test('01. 版本號必須正確為 v1.5.9 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.9');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.9');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
