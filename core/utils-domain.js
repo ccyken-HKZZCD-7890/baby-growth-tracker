@@ -681,7 +681,45 @@ export function normalizeRecord(raw) {
       base.durationSec = ds;
     }
   }
+  if (subType === 'doctor' && Array.isArray(raw.doctorQuestions)) {
+    base.doctorQuestions = normalizeDoctorQuestions(raw.doctorQuestions);
+  }
   return base;
+}
+
+/**
+ * 覆診「想問醫生嘅問題」清單正規化（每單預約獨立保存並經 Records 自動雲端同步）
+ * @param {any} rawList
+ */
+export function normalizeDoctorQuestions(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const cap = LIMITS.maxDoctorQuestions || 30;
+  const qLen = LIMITS.maxDoctorQuestionLen || 120;
+  const aLen = LIMITS.maxDoctorAnswerLen || 300;
+  const seenIds = new Set();
+  const out = [];
+  for (let i = 0; i < rawList.length && out.length < cap; i += 1) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object') continue;
+    const question = sanitizeText(item.question || '', qLen);
+    if (!question) continue;
+    let id = typeof item.id === 'string' && item.id.trim()
+      ? sanitizeText(item.id, LIMITS.maxIdLen)
+      : generateId('dq');
+    if (!id || seenIds.has(id)) id = generateId('dq');
+    seenIds.add(id);
+    const createdAt = parseOptionalPositiveNum(item.createdAt) || Date.now();
+    const updatedAt = parseOptionalPositiveNum(item.updatedAt) || createdAt;
+    out.push({
+      id,
+      question,
+      checked: Boolean(item.checked),
+      answer: sanitizeText(item.answer || '', aLen),
+      createdAt,
+      updatedAt
+    });
+  }
+  return out;
 }
 
 /**
