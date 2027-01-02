@@ -8,6 +8,7 @@
 
 import { createDiaperOcrUi } from './mod-diaper-ocr-ui.js';
 import { createDiaperStockController } from './mod-diaper-stock.js';
+import { createDiaperProductSelectors } from '../core/form-widgets.js';
 
 let ctx = null;
 let rootEl = null;
@@ -424,16 +425,24 @@ function buildPriceEntryFormCard(tracker) {
     renderLiveVerdictInto(liveVerdictBox, tracker);
   };
 
-  const brandInput = el('input', {
-    id: 'dp-form-brand',
-    type: 'text',
-    maxlength: '36',
-    placeholder: '例：Merries 花王、Pampers 幫寶適…',
-    value: f.brand,
-    onInput: (e) => {
-      f.brand = e.target.value;
-      refreshLivePreviewOnly();
-    }
+  const productSel = createDiaperProductSelectors({
+    brandPresets: ctx.utils.DIAPER_BRAND_PRESETS,
+    sizes: ctx.utils.DIAPER_SIZES,
+    brand: f.brand,
+    series: f.series,
+    size: f.size,
+    diaperKind: f.diaperKind,
+    idPrefix: 'dp-form',
+    brandLabel: '牌子（撳一下快選，或直接打字）',
+    brandPlaceholder: '例：Merries 花王、Pampers 幫寶適…',
+    seriesPlaceholder: '系列（選填：例 一級幫、奢寵幫、皇家版）',
+    sizeLabel: '尿片尺碼 Size',
+    kindLabel: '款式（貼片同褲仔片數唔同）',
+    onSelectBrand: (b) => { f.brand = b; render(true); },
+    onInputBrand: (v) => { f.brand = v; refreshLivePreviewOnly(); },
+    onInputSeries: (v) => { f.series = v; },
+    onSelectSize: (sz) => { f.size = sz; render(true); },
+    onSelectKind: (k) => { f.diaperKind = k; render(true); }
   });
 
   const storeInput = el('input', {
@@ -464,71 +473,8 @@ function buildPriceEntryFormCard(tracker) {
       ? el('div', { class: 'dp-ocr-filled-banner', text: local.ocrFilledBanner })
       : null,
 
-    // Brand quick chips + input
-    el('div', { class: 'form-field' }, [
-      el('label', { for: 'dp-form-brand', text: '牌子（撳一下快選，或直接打字）' }),
-      el('div', { class: 'dp-chip-row', role: 'group', 'aria-label': '常用尿片牌子' },
-        ctx.utils.DIAPER_BRAND_PRESETS.map((b) => el('button', {
-          type: 'button',
-          class: 'milk-chip',
-          'aria-pressed': String(f.brand === b),
-          text: b,
-          onClick: () => {
-            f.brand = b;
-            render(true);
-          }
-        }))
-      ),
-      el('div', { class: 'modal-grid-2' }, [
-        brandInput,
-        el('input', {
-          id: 'dp-form-series',
-          type: 'text',
-          maxlength: '32',
-          placeholder: '系列（選填：例 一級幫、奢寵幫、皇家版）',
-          value: f.series,
-          onInput: (e) => { f.series = e.target.value; }
-        })
-      ])
-    ]),
-
-    // Size & Tape/Pant row
-    el('div', { class: 'dp-size-kind-grid' }, [
-      el('div', { class: 'form-field' }, [
-        el('span', { class: 'dp-sub-label', text: '尿片尺碼 Size' }),
-        el('div', { class: 'dp-size-pills', role: 'group', 'aria-label': '選擇尺碼' },
-          ctx.utils.DIAPER_SIZES.map((sz) => el('button', {
-            type: 'button',
-            class: 'dp-size-btn',
-            'aria-pressed': String(f.size === sz),
-            text: sz,
-            onClick: () => {
-              f.size = sz;
-              render(true);
-            }
-          }))
-        )
-      ]),
-      el('div', { class: 'form-field' }, [
-        el('span', { class: 'dp-sub-label', text: '款式（貼片同褲仔片數唔同）' }),
-        el('div', { class: 'feed-mode-toggle', role: 'group', 'aria-label': '選擇貼片或學習褲' }, [
-          el('button', {
-            type: 'button',
-            class: 'feed-mode-btn',
-            'aria-pressed': String(f.diaperKind === 'tape'),
-            text: '🧷 貼片',
-            onClick: () => { f.diaperKind = 'tape'; render(true); }
-          }),
-          el('button', {
-            type: 'button',
-            class: 'feed-mode-btn',
-            'aria-pressed': String(f.diaperKind === 'pant'),
-            text: '🩲 學習褲／褲仔',
-            onClick: () => { f.diaperKind = 'pant'; render(true); }
-          })
-        ])
-      ])
-    ]),
+    productSel.brandBlock,
+    productSel.sizeKindGrid,
 
     // Price, Pieces per pack, Pack count
     el('div', { class: 'form-field' }, [

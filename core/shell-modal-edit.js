@@ -10,6 +10,14 @@ import {
   runAction,
   syncStaticDateDisplay
 } from './shell-ui.js';
+import {
+  createDiaperConditionFields,
+  createPumpEntryFields,
+  validateHealthMetrics,
+  createHealthMetricFields,
+  createMoreDetailField,
+  notifyDiaperSavedWithPhotoPrompt
+} from './form-widgets.js';
 
 const { el, clearEl } = Utils;
 
@@ -768,60 +776,15 @@ export function createEditRecordModal({
     }
 
     if (category === 'diaper') {
-      box.appendChild(el('div', { class: 'diaper-type-grid', role: 'group', 'aria-label': '尿片類型' }, [
-        ['wet', '💧 尿 (濕片)'],
-        ['dirty', '💩 大便'],
-        ['both', '💧💩 尿＋屎']
-      ].map(([k, lbl]) => el('button', {
-        type: 'button',
-        class: 'diaper-type-btn',
-        'aria-pressed': String(editState.diaperType === k),
-        text: lbl,
-        onClick: () => { editState.diaperType = k; renderEditDynamicFields('diaper', record); }
-      }))));
-
-      if (editState.diaperType === 'wet' || editState.diaperType === 'both') {
-        box.appendChild(el('span', { class: 'field-label', text: '小便顏色' }));
-        box.appendChild(el('div', { class: 'urine-color-grid', role: 'group', 'aria-label': '小便顏色' }, [
-          ['clear', '透明', 'swatch-clear'],
-          ['pale_yellow', '淡黃', 'swatch-pale-yellow'],
-          ['dark_yellow', '深黃 🚨', 'swatch-dark-yellow']
-        ].map(([k, lbl, sw]) => el('button', {
-          type: 'button',
-          class: 'urine-color-btn',
-          'data-urine': k,
-          'aria-pressed': String(editState.urineColor === k),
-          onClick: () => { editState.urineColor = k; renderEditDynamicFields('diaper', record); }
-        }, [
-          el('span', { class: 'swatch ' + sw, 'aria-hidden': 'true' }),
-          el('span', { text: lbl })
-        ]))));
-        if (editState.urineColor === 'dark_yellow') {
-          box.appendChild(el('div', { class: 'alert-banner', role: 'alert', text: '🚨 小便深黃：請留意水份或奶量是否足夠。' }));
-        }
-      }
-
-      if (editState.diaperType === 'dirty' || editState.diaperType === 'both') {
-        box.appendChild(el('span', { class: 'field-label', text: '大便顏色' }));
-        box.appendChild(el('div', { class: 'poop-color-grid', role: 'group', 'aria-label': '大便顏色' }, [
-          ['yellow', '黃色 (正常)', 'swatch-yellow'],
-          ['green', '綠色 (正常)', 'swatch-green'],
-          ['brown', '啡色 (正常)', 'swatch-brown'],
-          ['abnormal', '淺白/紅 🚨', 'swatch-pale']
-        ].map(([k, lbl, sw]) => el('button', {
-          type: 'button',
-          class: 'poop-color-btn',
-          'data-color': k,
-          'aria-pressed': String(editState.poopColor === k),
-          onClick: () => { editState.poopColor = k; renderEditDynamicFields('diaper', record); }
-        }, [
-          el('span', { class: 'swatch ' + sw, 'aria-hidden': 'true' }),
-          el('span', { text: lbl })
-        ]))));
-        if (editState.poopColor === 'abnormal') {
-          box.appendChild(el('div', { class: 'alert-banner', role: 'alert', text: '🚨 便便顏色異常（淺白／帶紅）：請對照衞生署便便卡並盡早諮詢醫護。' }));
-        }
-      }
+      createDiaperConditionFields({
+        diaperType: editState.diaperType,
+        urineColor: editState.urineColor,
+        poopColor: editState.poopColor,
+        detailedHints: false,
+        onChangeType: (k) => { editState.diaperType = k; renderEditDynamicFields('diaper', record); },
+        onChangeUrine: (k) => { editState.urineColor = k; renderEditDynamicFields('diaper', record); },
+        onChangePoop: (k) => { editState.poopColor = k; renderEditDynamicFields('diaper', record); }
+      }).forEach((node) => box.appendChild(node));
 
       const hasPhoto = diaperPhotoActions.hasPhoto();
       const fileInput = el('input', {
@@ -877,24 +840,15 @@ export function createEditRecordModal({
     }
 
     if (category === 'health') {
-      box.appendChild(el('div', { class: 'health-grid' }, [
-        el('div', { class: 'health-box' }, [
-          el('label', { for: 'edit-temp', text: '體溫 (°C)' }),
-          el('input', { id: 'edit-temp', type: 'text', inputmode: 'decimal', value: record && record.tempC != null ? String(record.tempC) : '' })
-        ]),
-        el('div', { class: 'health-box' }, [
-          el('label', { for: 'edit-weight', text: '體重 (kg)' }),
-          el('input', { id: 'edit-weight', type: 'text', inputmode: 'decimal', value: record && record.weightKg != null ? String(record.weightKg) : '' })
-        ]),
-        el('div', { class: 'health-box' }, [
-          el('label', { for: 'edit-height', text: '身高 (cm)' }),
-          el('input', { id: 'edit-height', type: 'text', inputmode: 'decimal', value: record && record.heightCm != null ? String(record.heightCm) : '' })
-        ]),
-        el('div', { class: 'health-box' }, [
-          el('label', { for: 'edit-head', text: '頭圍 (cm)' }),
-          el('input', { id: 'edit-head', type: 'text', inputmode: 'decimal', value: record && record.headCm != null ? String(record.headCm) : '' })
-        ])
-      ]));
+      box.appendChild(createHealthMetricFields({
+        idPrefix: 'edit',
+        values: {
+          temp: record && record.tempC != null ? record.tempC : '',
+          weight: record && record.weightKg != null ? record.weightKg : '',
+          height: record && record.heightCm != null ? record.heightCm : '',
+          head: record && record.headCm != null ? record.headCm : ''
+        }
+      }));
       return;
     }
 
@@ -917,140 +871,28 @@ export function createEditRecordModal({
         sel
       ]));
       if (editState.moreSubType === 'pump') {
-        const leftField = Utils.createPumpMlSliderField({
-          id: 'edit-pump-left',
-          label: '左邊泵奶 (ml)',
-          value: editState.pumpLeftMl,
-          onChange: (v) => { editState.pumpLeftMl = v; }
-        });
-        const rightField = Utils.createPumpMlSliderField({
-          id: 'edit-pump-right',
-          label: '右邊泵奶 (ml)',
-          value: editState.pumpRightMl,
-          onChange: (v) => { editState.pumpRightMl = v; }
-        });
-        const mlStack = el('div', { class: 'pump-ml-stack' }, [leftField, rightField]);
-
-        const sideBtns = [];
-        const syncPumpSideUI = () => {
-          leftField.hidden = editState.pumpSide === 'right';
-          rightField.hidden = editState.pumpSide === 'left';
-          sideBtns.forEach(([sId, btn]) => {
-            btn.setAttribute('aria-pressed', String(editState.pumpSide === sId));
-          });
-        };
-        const sideGrid = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '選擇泵奶邊側' },
-          [['left', '左邊'], ['right', '右邊'], ['both', '雙邊']].map(([sId, label]) => {
-            const btn = el('button', {
-              type: 'button',
-              class: 'breast-side-btn',
-              'data-edit-pump-side': sId,
-              'aria-pressed': String(editState.pumpSide === sId),
-              text: label,
-              onClick: () => {
-                editState.pumpSide = sId;
-                syncPumpSideUI();
-              }
-            });
-            sideBtns.push([sId, btn]);
-            return btn;
-          })
-        );
-        syncPumpSideUI();
-
-        const minInput = el('input', {
-          id: 'edit-pump-min',
-          type: 'text',
-          inputmode: 'numeric',
-          placeholder: '其他分鐘（選填）',
-          value: editState.pumpMin,
-          onInput: (e) => {
-            editState.pumpMin = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
-            if (e.target.value !== editState.pumpMin) e.target.value = editState.pumpMin;
-            syncPumpMinChips();
-          }
-        });
-        const minChips = [];
-        const syncPumpMinChips = () => {
-          const cur = String(editState.pumpMin || '').trim();
-          minChips.forEach(([val, btn]) => {
-            btn.setAttribute('aria-pressed', String(cur === String(val)));
-          });
-        };
-        const minChipRow = el('div', { class: 'preset-chips', role: 'group', 'aria-label': '泵奶時間快捷掣' },
-          Utils.PUMP_DURATION_PRESETS.map((mins) => {
-            const btn = el('button', {
-              type: 'button',
-              class: 'preset-chip',
-              'data-edit-pump-min': String(mins),
-              'aria-pressed': String(String(editState.pumpMin || '').trim() === String(mins)),
-              text: mins + '分鐘',
-              onClick: () => {
-                editState.pumpMin = String(editState.pumpMin || '').trim() === String(mins) ? '' : String(mins);
-                minInput.value = editState.pumpMin;
-                syncPumpMinChips();
-              }
-            });
-            minChips.push([mins, btn]);
-            return btn;
-          })
-        );
-
-        box.appendChild(el('span', { class: 'field-label', text: '邊側' }));
-        box.appendChild(sideGrid);
-        box.appendChild(mlStack);
-        box.appendChild(Utils.createPumpStepControl({ toast: actions.toast }));
-        box.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'edit-pump-min', text: '泵咗幾耐（選填）' }),
-          minChipRow,
-          minInput
-        ]));
+        createPumpEntryFields({
+          idPrefix: 'edit-pump',
+          dataAttrPrefix: 'edit-pump',
+          pumpSide: editState.pumpSide,
+          leftMl: editState.pumpLeftMl,
+          rightMl: editState.pumpRightMl,
+          pumpMin: editState.pumpMin,
+          toast: actions.toast,
+          onChangeSide: (v) => { editState.pumpSide = v; },
+          onChangeLeft: (v) => { editState.pumpLeftMl = v; },
+          onChangeRight: (v) => { editState.pumpRightMl = v; },
+          onChangeMin: (v) => { editState.pumpMin = v; }
+        }).forEach((node) => box.appendChild(node));
       } else {
-        const isMed = editState.moreSubType === 'med';
-        const multiCfg = Utils.MORE_MULTI_SELECT_ITEMS[editState.moreSubType];
-        const detailInput = el('input', {
-          id: 'edit-more-detail',
-          type: 'text',
-          maxlength: '80',
-          value: record && record.detailText ? record.detailText : ''
+        const { fieldEl } = createMoreDetailField({
+          inputId: 'edit-more-detail',
+          subType: editState.moreSubType,
+          value: record && record.detailText ? record.detailText : '',
+          allowMultiSelectWithInput: true,
+          toast: actions.toast
         });
-        let detailTagsWidget = null;
-        if (multiCfg) {
-          detailTagsWidget = Utils.createMultiSelectItemsWidget({
-            category: multiCfg.category,
-            getValue: () => detailInput.value,
-            setValue: (v) => { detailInput.value = v; },
-            maxLen: Utils.LIMITS.maxDetailLen,
-            ariaLabel: multiCfg.ariaLabel,
-            toast: actions.toast
-          });
-        } else if (isMed) {
-          detailTagsWidget = Utils.createQuickNoteTagsWidget({
-            category: 'more:med:detail',
-            getValue: () => detailInput.value,
-            setValue: (v) => { detailInput.value = v; },
-            maxLen: 80,
-            ariaLabel: '常用補充品／藥名',
-            placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
-            toast: actions.toast
-          });
-        }
-        if (detailTagsWidget) {
-          detailInput.addEventListener('input', () => {
-            if (typeof detailTagsWidget.syncActive === 'function') detailTagsWidget.syncActive();
-          });
-        }
-        const detailLabelText = multiCfg
-          ? multiCfg.label + '（可點選或自填）'
-          : (isMed ? '補充內容（藥名／補充品，最多 80 字）' : '補充內容（例：藥名／食物／奶量 ml）');
-        box.appendChild(el('div', { class: 'form-field' }, [
-          el('label', {
-            for: 'edit-more-detail',
-            text: detailLabelText
-          }),
-          detailInput,
-          detailTagsWidget
-        ]));
+        box.appendChild(fieldEl);
       }
       if (record && record.growthId) {
         box.appendChild(el('button', {
@@ -1252,19 +1094,14 @@ export function createEditRecordModal({
         const nextPhotoId = await diaperPhotoActions.commitForSave(ts);
         if (nextPhotoId) payload.photoId = nextPhotoId;
       } else if (cat === 'health') {
-        const tChk = Utils.validateDecimalRange(q('edit-temp')?.value, 34, 42.5, '體溫');
-        const wChk = Utils.validateDecimalRange(q('edit-weight')?.value, 0.5, 30, '體重');
-        const hChk = Utils.validateDecimalRange(q('edit-height')?.value, 25, 130, '身高');
-        const hdChk = Utils.validateDecimalRange(q('edit-head')?.value, 20, 65, '頭圍');
-        const firstErr = [tChk, wChk, hChk, hdChk].find((c) => !c.valid);
-        if (firstErr) throw new AppError(firstErr.error, 'VALIDATION');
-        if (tChk.value == null && wChk.value == null && hChk.value == null && hdChk.value == null) {
-          throw new AppError('請至少輸入體溫、體重、身高或頭圍其中一項', 'VALIDATION');
-        }
-        payload.tempC = tChk.value;
-        payload.weightKg = wChk.value;
-        payload.heightCm = hChk.value;
-        payload.headCm = hdChk.value;
+        const chk = validateHealthMetrics({
+          temp: q('edit-temp')?.value,
+          weight: q('edit-weight')?.value,
+          height: q('edit-height')?.value,
+          head: q('edit-head')?.value
+        });
+        if (!chk.valid) throw new AppError(chk.error, 'VALIDATION');
+        Object.assign(payload, chk.fields);
       } else if (cat === 'more') {
         const subId = q('edit-more-sub')?.value || 'care';
         const allMore = Utils.BUILTIN_MORE_TYPES.concat(customTypes.filter((c) => !c.deletedAt));
@@ -1296,29 +1133,21 @@ export function createEditRecordModal({
       const savedRec = saveRes || payload;
       await modals.close(ui.modalEdit);
       const baseMsg = existingRec ? '✅ 已儲存修改' : '✅ 已補錄記錄';
-      const isPoopWithoutPhoto = savedRec.category === 'diaper' &&
-        (savedRec.diaperType === 'dirty' || savedRec.diaperType === 'both') &&
-        !savedRec.photoId &&
-        !photoWasRemoved;
-      if (isPoopWithoutPhoto) {
-        actions.toast(baseMsg, {
-          label: '📷 補相',
-          onClick: () => {
-            const latest = getState().records.find((r) => r.id === savedRec.id && !r.deletedAt) || savedRec;
-            if (typeof actions.pickAndAttachDiaperPhoto === 'function') {
-              actions.pickAndAttachDiaperPhoto(latest);
-            } else {
-              openEditModal({ record: latest, focusPhoto: true });
-            }
-          }
-        });
-      } else if (!existingRec && savedRec.category === 'more' && savedRec.subType === 'doctor' && Number(savedRec.timestamp) > Date.now() + 60000) {
+      if (!existingRec && savedRec.category === 'more' && savedRec.subType === 'doctor' && Number(savedRec.timestamp) > Date.now() + 60000) {
         actions.toast('📅 已預約', {
           label: '睇覆診日程',
           onClick: () => actions.switchTab('doctor')
         });
       } else {
-        actions.toast(baseMsg);
+        notifyDiaperSavedWithPhotoPrompt({
+          savedRec,
+          baseMsg,
+          photoWasRemoved,
+          toast: actions.toast,
+          getRecords: () => getState().records,
+          pickAndAttachDiaperPhoto: actions.pickAndAttachDiaperPhoto,
+          openEditModal
+        });
       }
     }, {
       silentError: true,

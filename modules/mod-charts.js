@@ -56,33 +56,51 @@ function getCachedChartSeries(records, days, nowMs) {
   return cachedSeriesVal;
 }
 
+function drawSvgYGrid(svg, { W, padL, padR, padT, plotH, yMax, suffix = '' }) {
+  [0, 0.5, 1].forEach((ratio) => {
+    const y = padT + plotH * (1 - ratio);
+    svg.appendChild(svgEl('line', {
+      x1: padL,
+      y1: y,
+      x2: W - padR,
+      y2: y,
+      stroke: 'var(--border)',
+      'stroke-dasharray': ratio === 0 ? '' : '3 3'
+    }));
+    svg.appendChild(svgEl('text', {
+      x: padL - 5,
+      y: y + 3,
+      'text-anchor': 'end',
+      'font-size': 9,
+      fill: 'var(--text-muted)'
+    }, Math.round(yMax * ratio) + suffix));
+  });
+}
+
+function drawSvgXLabel(svg, x, H, label, fontSize = 8.5) {
+  svg.appendChild(svgEl('text', {
+    x: x.toFixed(1),
+    y: H - 8,
+    'text-anchor': 'middle',
+    'font-size': fontSize,
+    fill: 'var(--text-muted)'
+  }, label));
+}
+
 function buildMilkBarSvg(points) {
-  const W = 360;
-  const H = 208;
-  const padL = 34;
-  const padR = 10;
-  const padT = 26;
-  const padB = 26;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 360, H = 208, padL = 34, padR = 10, padT = 26, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
   const DIRECT_BLOCK_H = 14;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日總奶量堆疊柱狀圖' });
   const maxVal = Math.max(300, ...points.map((p) => p.value));
   let yMax = Math.ceil(maxVal / 100) * 100;
   for (let guard = 0; guard < 5; guard += 1) {
-    const overflow = points.some((p) => (
-      ((p.value || 0) / yMax) * plotH + (p.directCount || 0) * DIRECT_BLOCK_H > plotH
-    ));
-    if (!overflow) break;
+    if (!points.some((p) => ((p.value || 0) / yMax) * plotH + (p.directCount || 0) * DIRECT_BLOCK_H > plotH)) break;
     yMax += 100;
   }
 
-  [0, 0.5, 1].forEach((ratio) => {
-    const y = padT + plotH * (1 - ratio);
-    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
-    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio)));
-  });
+  drawSvgYGrid(svg, { W, padL, padR, padT, plotH, yMax });
 
   const step = plotW / Math.max(1, points.length);
   const barW = Math.max(5, Math.min(24, step * 0.65));
@@ -90,10 +108,6 @@ function buildMilkBarSvg(points) {
 
   points.forEach((p, idx) => {
     const x = padL + idx * step + (step - barW) / 2;
-    const formulaMl = p.formulaMl != null ? p.formulaMl : (p.value || 0);
-    const breastMl = p.breastMl || 0;
-    const mixedMl = p.mixedMl || 0;
-
     let yCursor = padT + plotH;
     const mealSegs = Array.isArray(p.meals) && p.meals.length > 0
       ? p.meals.map((m) => [
@@ -101,100 +115,45 @@ function buildMilkBarSvg(points) {
           m.milkType === 'breast_bottle' ? 'var(--sleep-day)' : (m.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)')
         ])
       : [
-          [formulaMl, 'var(--milk)'],
-          [breastMl, 'var(--sleep-day)'],
-          [mixedMl, 'var(--warn)']
+          [p.formulaMl != null ? p.formulaMl : (p.value || 0), 'var(--milk)'],
+          [p.breastMl || 0, 'var(--sleep-day)'],
+          [p.mixedMl || 0, 'var(--warn)']
         ];
     mealSegs.forEach(([val, fill]) => {
       if (val <= 0 || yMax <= 0) return;
       const segH = Math.max(1, (val / yMax) * plotH);
       yCursor -= segH;
-      svg.appendChild(svgEl('rect', {
-        x: x.toFixed(1),
-        y: yCursor.toFixed(1),
-        width: barW.toFixed(1),
-        height: segH.toFixed(1),
-        rx: 1.5,
-        fill,
-        stroke: 'var(--surface)',
-        'stroke-width': 1.2
-      }));
+      svg.appendChild(svgEl('rect', { x: x.toFixed(1), y: yCursor.toFixed(1), width: barW.toFixed(1), height: segH.toFixed(1), rx: 1.5, fill, stroke: 'var(--surface)', 'stroke-width': 1.2 }));
     });
 
     const directCount = p.directCount || 0;
-    if (directCount > 0) {
-      for (let d = 0; d < directCount; d += 1) {
-        const avail = Math.max(0, yCursor - padT);
-        if (avail <= 0) break;
-        let blockH = Math.min(DIRECT_BLOCK_H, avail / (directCount - d));
-        if (blockH < 4) blockH = Math.min(4, avail);
-        yCursor -= blockH;
-        svg.appendChild(svgEl('rect', {
-          x: x.toFixed(1),
-          y: yCursor.toFixed(1),
-          width: barW.toFixed(1),
-          height: blockH.toFixed(1),
-          rx: 1.5,
-          fill: 'transparent',
-          stroke: 'var(--milk)',
-          'stroke-width': 1.2,
-          'stroke-dasharray': '2.5 1.8'
-        }));
-        svg.appendChild(svgEl('text', {
-          x: (x + barW / 2).toFixed(1),
-          y: (yCursor + blockH / 2 + 0.5).toFixed(1),
-          'text-anchor': 'middle',
-          'dominant-baseline': 'central',
-          'font-size': Math.min(9.5, Math.max(5.5, Math.min(barW * 0.72, blockH * 0.75))).toFixed(1),
-          fill: 'var(--milk)'
-        }, '★'));
-      }
+    for (let d = 0; d < directCount; d += 1) {
+      const avail = Math.max(0, yCursor - padT);
+      if (avail <= 0) break;
+      let blockH = Math.min(DIRECT_BLOCK_H, avail / (directCount - d));
+      if (blockH < 4) blockH = Math.min(4, avail);
+      yCursor -= blockH;
+      svg.appendChild(svgEl('rect', { x: x.toFixed(1), y: yCursor.toFixed(1), width: barW.toFixed(1), height: blockH.toFixed(1), rx: 1.5, fill: 'transparent', stroke: 'var(--milk)', 'stroke-width': 1.2, 'stroke-dasharray': '2.5 1.8' }));
+      svg.appendChild(svgEl('text', { x: (x + barW / 2).toFixed(1), y: (yCursor + blockH / 2 + 0.5).toFixed(1), 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.min(9.5, Math.max(5.5, Math.min(barW * 0.72, blockH * 0.75))).toFixed(1), fill: 'var(--milk)' }, '★'));
     }
 
     if (points.length <= 7 && (p.value > 0 || p.feedCount > 0)) {
       const topY = Math.max(18, yCursor - 3);
-      svg.appendChild(svgEl('text', {
-        x: (x + barW / 2).toFixed(1),
-        y: (topY - 9).toFixed(1),
-        'text-anchor': 'middle',
-        'font-size': 8.2,
-        'font-weight': 700,
-        fill: 'var(--text)'
-      }, p.value > 0 ? String(p.value) : '親餵'));
+      svg.appendChild(svgEl('text', { x: (x + barW / 2).toFixed(1), y: (topY - 9).toFixed(1), 'text-anchor': 'middle', 'font-size': 8.2, 'font-weight': 700, fill: 'var(--text)' }, p.value > 0 ? String(p.value) : '親餵'));
       if (p.feedCount > 0) {
-        svg.appendChild(svgEl('text', {
-          x: (x + barW / 2).toFixed(1),
-          y: topY.toFixed(1),
-          'text-anchor': 'middle',
-          'font-size': 7.5,
-          fill: 'var(--text-muted)'
-        }, p.feedCount + '次'));
+        svg.appendChild(svgEl('text', { x: (x + barW / 2).toFixed(1), y: topY.toFixed(1), 'text-anchor': 'middle', 'font-size': 7.5, fill: 'var(--text-muted)' }, p.feedCount + '次'));
       }
     }
 
-    if (idx % labelStride === 0 || idx === points.length - 1) {
-      svg.appendChild(svgEl('text', {
-        x: (x + barW / 2).toFixed(1),
-        y: H - 8,
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        fill: 'var(--text-muted)'
-      }, p.label));
-    }
+    if (idx % labelStride === 0 || idx === points.length - 1) drawSvgXLabel(svg, x + barW / 2, H, p.label);
   });
 
   return svg;
 }
 
 function buildMilkCumulativeSvg(points) {
-  const W = 360;
-  const H = 208;
-  const padL = 36;
-  const padR = 14;
-  const padT = 22;
-  const padB = 28;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 360, H = 208, padL = 36, padR = 14, padT = 22, padB = 28;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '當日每次累計奶量折線圖' });
   if (!points || points.length === 0) {
@@ -202,75 +161,32 @@ function buildMilkCumulativeSvg(points) {
     return svg;
   }
 
-  const maxVal = Math.max(200, ...points.map((p) => p.cumulativeMl));
-  const yMax = Math.ceil(maxVal / 100) * 100;
+  const yMax = Math.ceil(Math.max(200, ...points.map((p) => p.cumulativeMl)) / 100) * 100;
+  drawSvgYGrid(svg, { W, padL, padR, padT, plotH, yMax });
 
-  [0, 0.5, 1].forEach((ratio) => {
-    const y = padT + plotH * (1 - ratio);
-    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
-    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio)));
-  });
-
-  const coords = points.map((p, idx) => {
-    const x = points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW;
-    const y = padT + plotH - (p.cumulativeMl / yMax) * plotH;
-    return { x, y, p };
-  });
+  const coords = points.map((p, idx) => ({
+    x: points.length === 1 ? padL + plotW / 2 : padL + (idx / (points.length - 1)) * plotW,
+    y: padT + plotH - (p.cumulativeMl / yMax) * plotH,
+    p
+  }));
 
   if (coords.length > 1) {
-    svg.appendChild(svgEl('polyline', {
-      fill: 'none',
-      stroke: 'var(--milk)',
-      'stroke-width': 2.5,
-      'stroke-linejoin': 'round',
-      'stroke-linecap': 'round',
-      points: coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' ')
-    }));
+    svg.appendChild(svgEl('polyline', { fill: 'none', stroke: 'var(--milk)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', points: coords.map((c) => c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' ') }));
   }
 
   const stride = coords.length > 8 ? 2 : 1;
   coords.forEach((c, idx) => {
     const isDirect = Boolean(c.p.isDirect || c.p.amountMl <= 0);
     if (isDirect) {
-      svg.appendChild(svgEl('circle', {
-        cx: c.x.toFixed(1),
-        cy: c.y.toFixed(1),
-        r: 5,
-        fill: 'var(--surface)',
-        stroke: 'var(--milk)',
-        'stroke-width': 1.2,
-        'stroke-dasharray': '2 1.5'
-      }));
-      svg.appendChild(svgEl('text', {
-        x: c.x.toFixed(1),
-        y: (c.y + 0.5).toFixed(1),
-        'text-anchor': 'middle',
-        'dominant-baseline': 'central',
-        'font-size': 7.5,
-        fill: 'var(--milk)'
-      }, '★'));
+      svg.appendChild(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 5, fill: 'var(--surface)', stroke: 'var(--milk)', 'stroke-width': 1.2, 'stroke-dasharray': '2 1.5' }));
+      svg.appendChild(svgEl('text', { x: c.x.toFixed(1), y: (c.y + 0.5).toFixed(1), 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 7.5, fill: 'var(--milk)' }, '★'));
     } else {
-      const dotColor = c.p.milkType === 'breast_bottle'
-        ? 'var(--sleep-day)'
-        : (c.p.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)');
+      const dotColor = c.p.milkType === 'breast_bottle' ? 'var(--sleep-day)' : (c.p.milkType === 'mixed' ? 'var(--warn)' : 'var(--milk)');
       svg.appendChild(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: 3.5, fill: dotColor, stroke: 'var(--surface)', 'stroke-width': 1 }));
     }
     if (idx % stride === 0 || idx === coords.length - 1) {
-      svg.appendChild(svgEl('text', {
-        x: c.x.toFixed(1),
-        y: Math.max(12, c.y - 6).toFixed(1),
-        'text-anchor': 'middle',
-        'font-size': 8,
-        'font-weight': 700,
-        fill: 'var(--text)'
-      }, c.p.cumulativeMl));
-      svg.appendChild(svgEl('text', {
-        x: c.x.toFixed(1),
-        y: H - 8,
-        'text-anchor': 'middle',
-        'font-size': 8,
-        fill: 'var(--text-muted)'
-      }, c.p.timeLabel));
+      svg.appendChild(svgEl('text', { x: c.x.toFixed(1), y: Math.max(12, c.y - 6).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, c.p.cumulativeMl));
+      drawSvgXLabel(svg, c.x, H, c.p.timeLabel, 8);
     }
   });
 
@@ -278,24 +194,12 @@ function buildMilkCumulativeSvg(points) {
 }
 
 function buildDiaperBarSvg(points) {
-  const W = 360;
-  const H = 152;
-  const padL = 26;
-  const padR = 10;
-  const padT = 18;
-  const padB = 26;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 360, H = 152, padL = 26, padR = 10, padT = 18, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日濕片與大便次數柱狀圖' });
-  const maxVal = Math.max(6, ...points.map((p) => Math.max(p.wet || 0, p.dirty || 0)));
-  const yMax = Math.ceil(maxVal / 2) * 2;
-
-  [0, 0.5, 1].forEach((ratio) => {
-    const y = padT + plotH * (1 - ratio);
-    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
-    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio)));
-  });
+  const yMax = Math.ceil(Math.max(6, ...points.map((p) => Math.max(p.wet || 0, p.dirty || 0))) / 2) * 2;
+  drawSvgYGrid(svg, { W, padL, padR, padT, plotH, yMax });
 
   const step = plotW / Math.max(1, points.length);
   const pairW = Math.max(4, Math.min(24, step * 0.72));
@@ -307,69 +211,27 @@ function buildDiaperBarSvg(points) {
     const wetH = yMax > 0 ? ((p.wet || 0) / yMax) * plotH : 0;
     const dirtyH = yMax > 0 ? ((p.dirty || 0) / yMax) * plotH : 0;
 
-    if (wetH > 0) {
-      svg.appendChild(svgEl('rect', {
-        x: baseX.toFixed(1),
-        y: (padT + plotH - wetH).toFixed(1),
-        width: barW.toFixed(1),
-        height: wetH.toFixed(1),
-        rx: 2,
-        fill: 'var(--diaper)'
-      }));
-    }
-    if (dirtyH > 0) {
-      svg.appendChild(svgEl('rect', {
-        x: (baseX + barW + 2).toFixed(1),
-        y: (padT + plotH - dirtyH).toFixed(1),
-        width: barW.toFixed(1),
-        height: dirtyH.toFixed(1),
-        rx: 2,
-        fill: 'var(--warn)'
-      }));
-    }
+    if (wetH > 0) svg.appendChild(svgEl('rect', { x: baseX.toFixed(1), y: (padT + plotH - wetH).toFixed(1), width: barW.toFixed(1), height: wetH.toFixed(1), rx: 2, fill: 'var(--diaper)' }));
+    if (dirtyH > 0) svg.appendChild(svgEl('rect', { x: (baseX + barW + 2).toFixed(1), y: (padT + plotH - dirtyH).toFixed(1), width: barW.toFixed(1), height: dirtyH.toFixed(1), rx: 2, fill: 'var(--warn)' }));
 
     if (points.length <= 7) {
-      if (p.wet > 0) {
-        svg.appendChild(svgEl('text', { x: (baseX + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - wetH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.wet));
-      }
-      if (p.dirty > 0) {
-        svg.appendChild(svgEl('text', { x: (baseX + barW + 2 + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - dirtyH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.dirty));
-      }
+      if (p.wet > 0) svg.appendChild(svgEl('text', { x: (baseX + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - wetH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.wet));
+      if (p.dirty > 0) svg.appendChild(svgEl('text', { x: (baseX + barW + 2 + barW / 2).toFixed(1), y: Math.max(10, padT + plotH - dirtyH - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: 'var(--text)' }, p.dirty));
     }
 
-    if (idx % labelStride === 0 || idx === points.length - 1) {
-      svg.appendChild(svgEl('text', {
-        x: (baseX + pairW / 2).toFixed(1),
-        y: H - 8,
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        fill: 'var(--text-muted)'
-      }, p.label));
-    }
+    if (idx % labelStride === 0 || idx === points.length - 1) drawSvgXLabel(svg, baseX + pairW / 2, H, p.label);
   });
 
   return svg;
 }
 
 function buildSleepStackedSvg(points) {
-  const W = 360;
-  const H = 156;
-  const padL = 30;
-  const padR = 10;
-  const padT = 18;
-  const padB = 26;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 360, H = 156, padL = 30, padR = 10, padT = 18, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': '每日總睡眠堆疊柱狀圖' });
-  const maxVal = Math.max(12, ...points.map((p) => p.totalH));
-  const yMax = Math.ceil(maxVal / 4) * 4;
-
-  [0, 0.5, 1].forEach((ratio) => {
-    const y = padT + plotH * (1 - ratio);
-    svg.appendChild(svgEl('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'var(--border)', 'stroke-dasharray': ratio === 0 ? '' : '3 3' }));
-    svg.appendChild(svgEl('text', { x: padL - 5, y: y + 3, 'text-anchor': 'end', 'font-size': 9, fill: 'var(--text-muted)' }, Math.round(yMax * ratio) + 'h'));
-  });
+  const yMax = Math.ceil(Math.max(12, ...points.map((p) => p.totalH)) / 4) * 4;
+  drawSvgYGrid(svg, { W, padL, padR, padT, plotH, yMax, suffix: 'h' });
 
   const step = plotW / Math.max(1, points.length);
   const barW = Math.max(5, Math.min(24, step * 0.65));
@@ -382,61 +244,22 @@ function buildSleepStackedSvg(points) {
     const nightY = padT + plotH - nightPx;
     const dayY = nightY - dayPx;
 
-    if (nightPx > 0) {
-      svg.appendChild(svgEl('rect', {
-        x: x.toFixed(1),
-        y: nightY.toFixed(1),
-        width: barW.toFixed(1),
-        height: nightPx.toFixed(1),
-        rx: 2,
-        fill: 'var(--sleep)'
-      }));
-    }
-    if (dayPx > 0) {
-      svg.appendChild(svgEl('rect', {
-        x: x.toFixed(1),
-        y: dayY.toFixed(1),
-        width: barW.toFixed(1),
-        height: dayPx.toFixed(1),
-        rx: 2,
-        fill: 'var(--sleep-day)'
-      }));
-    }
+    if (nightPx > 0) svg.appendChild(svgEl('rect', { x: x.toFixed(1), y: nightY.toFixed(1), width: barW.toFixed(1), height: nightPx.toFixed(1), rx: 2, fill: 'var(--sleep)' }));
+    if (dayPx > 0) svg.appendChild(svgEl('rect', { x: x.toFixed(1), y: dayY.toFixed(1), width: barW.toFixed(1), height: dayPx.toFixed(1), rx: 2, fill: 'var(--sleep-day)' }));
 
     if (points.length <= 7 && p.totalH > 0) {
-      svg.appendChild(svgEl('text', {
-        x: (x + barW / 2).toFixed(1),
-        y: Math.max(11, dayY - 3).toFixed(1),
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        'font-weight': 700,
-        fill: 'var(--text)'
-      }, p.totalH));
+      svg.appendChild(svgEl('text', { x: (x + barW / 2).toFixed(1), y: Math.max(11, dayY - 3).toFixed(1), 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700, fill: 'var(--text)' }, p.totalH));
     }
 
-    if (idx % labelStride === 0 || idx === points.length - 1) {
-      svg.appendChild(svgEl('text', {
-        x: (x + barW / 2).toFixed(1),
-        y: H - 8,
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        fill: 'var(--text-muted)'
-      }, p.label));
-    }
+    if (idx % labelStride === 0 || idx === points.length - 1) drawSvgXLabel(svg, x + barW / 2, H, p.label);
   });
 
   return svg;
 }
 
 function buildLineChartSvg(points, opts) {
-  const W = 360;
-  const H = 148;
-  const padL = 38;
-  const padR = 14;
-  const padT = 18;
-  const padB = 26;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const W = 360, H = 148, padL = 38, padR = 14, padT = 18, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': opts.ariaLabel || '趨勢折線圖' });
   if (!points || points.length === 0) {
@@ -467,60 +290,21 @@ function buildLineChartSvg(points, opts) {
 
   if (opts.refLineValue != null && opts.refLineValue >= minY && opts.refLineValue <= maxY) {
     const ry = toY(opts.refLineValue);
-    svg.appendChild(svgEl('line', {
-      x1: padL,
-      y1: ry,
-      x2: W - padR,
-      y2: ry,
-      stroke: 'var(--danger)',
-      'stroke-width': 1.5,
-      'stroke-dasharray': '4 3'
-    }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: ry, x2: W - padR, y2: ry, stroke: 'var(--danger)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }));
   }
 
-  const polyPts = points.map((p, idx) => toX(idx).toFixed(1) + ',' + toY(p.value).toFixed(1)).join(' ');
   if (points.length > 1) {
-    svg.appendChild(svgEl('polyline', {
-      fill: 'none',
-      stroke: opts.color || 'var(--diaper)',
-      'stroke-width': 2.5,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      points: polyPts
-    }));
+    svg.appendChild(svgEl('polyline', { fill: 'none', stroke: opts.color || 'var(--diaper)', 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', points: points.map((p, idx) => toX(idx).toFixed(1) + ',' + toY(p.value).toFixed(1)).join(' ') }));
   }
 
   const labelStride = points.length > 8 ? 2 : 1;
   points.forEach((p, idx) => {
-    const cx = toX(idx);
-    const cy = toY(p.value);
+    const cx = toX(idx), cy = toY(p.value);
     const isFever = opts.refLineValue != null && p.value >= opts.refLineValue;
-
-    svg.appendChild(svgEl('circle', {
-      cx: cx.toFixed(1),
-      cy: cy.toFixed(1),
-      r: 4,
-      fill: isFever ? 'var(--danger)' : (opts.color || 'var(--diaper)'),
-      stroke: 'var(--surface)',
-      'stroke-width': 1.5
-    }));
-
+    svg.appendChild(svgEl('circle', { cx: cx.toFixed(1), cy: cy.toFixed(1), r: 4, fill: isFever ? 'var(--danger)' : (opts.color || 'var(--diaper)'), stroke: 'var(--surface)', 'stroke-width': 1.5 }));
     if (idx % labelStride === 0 || idx === points.length - 1) {
-      svg.appendChild(svgEl('text', {
-        x: cx.toFixed(1),
-        y: Math.max(11, cy - 7).toFixed(1),
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        'font-weight': 700,
-        fill: isFever ? 'var(--danger)' : 'var(--text)'
-      }, p.value));
-      svg.appendChild(svgEl('text', {
-        x: cx.toFixed(1),
-        y: H - 8,
-        'text-anchor': 'middle',
-        'font-size': 8.5,
-        fill: 'var(--text-muted)'
-      }, p.label));
+      svg.appendChild(svgEl('text', { x: cx.toFixed(1), y: Math.max(11, cy - 7).toFixed(1), 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700, fill: isFever ? 'var(--danger)' : 'var(--text)' }, p.value));
+      drawSvgXLabel(svg, cx, H, p.label);
     }
   });
 

@@ -39,6 +39,13 @@ import modDiaper from '../modules/mod-diaper.js';
 import modDoctor from '../modules/mod-doctor.js';
 import { createShellModals } from '../core/shell-modals.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
+import {
+  validateHealthMetrics,
+  createDiaperConditionFields,
+  createPumpEntryFields,
+  createDiaperProductSelectors,
+  notifyDiaperSavedWithPhotoPrompt
+} from '../core/form-widgets.js';
 
 const tests = [];
 
@@ -58,9 +65,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8c 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8c');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8c');
+test('01. 版本號必須正確為 v1.5.8d 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8d');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8d');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -4675,6 +4682,82 @@ test('v1.5.8c-3. 離線圖表（mod-charts）卡片級局部更新：切總奶�
     modCharts.unmount();
     host.remove();
   }
+});
+
+test('v1.5.8d-1. 共用表單庫（core/form-widgets.js）：體溫驗證、換片顏色、泵奶邊側時長、尿片選擇器與補相提示', () => {
+  // 1. validateHealthMetrics
+  assertEqual(validateHealthMetrics({}).valid, false, '全空應拒絕');
+  assertEqual(validateHealthMetrics({ temp: '45' }).valid, false, '超高體溫應拒絕');
+  const hOk = validateHealthMetrics({ temp: '36.8', weight: '6.2', height: '', head: '' });
+  assertEqual(hOk.valid, true);
+  assertEqual(hOk.fields.tempC, 36.8);
+  assertEqual(hOk.fields.weightKg, 6.2);
+  assertEqual(hOk.fields.heightCm, null);
+
+  // 2. createDiaperConditionFields
+  let pickedType = '';
+  const dWrap = document.createElement('div');
+  createDiaperConditionFields({
+    diaperType: 'both',
+    urineColor: 'dark_yellow',
+    poopColor: 'abnormal',
+    detailedHints: true,
+    onChangeType: (k) => { pickedType = k; }
+  }).forEach((n) => dWrap.appendChild(n));
+  assertEqual(dWrap.querySelectorAll('.alert-banner').length, 2, '深黃尿＋異常便應同時顯示兩個警示橫幅');
+  dWrap.querySelectorAll('.diaper-type-btn')[1].click();
+  assertEqual(pickedType, 'dirty');
+
+  // 3. createPumpEntryFields
+  let side = 'both';
+  let min = '';
+  const pWrap = document.createElement('div');
+  createPumpEntryFields({
+    idPrefix: 'test-pump',
+    dataAttrPrefix: 'test-pump',
+    pumpSide: side,
+    leftMl: '60',
+    rightMl: '50',
+    pumpMin: min,
+    onChangeSide: (v) => { side = v; },
+    onChangeMin: (v) => { min = v; }
+  }).forEach((n) => pWrap.appendChild(n));
+  pWrap.querySelector('[data-test-pump-side="left"]').click();
+  assertEqual(side, 'left');
+  pWrap.querySelector('[data-test-pump-min="15"]').click();
+  assertEqual(min, '15');
+
+  // 4. createDiaperProductSelectors
+  let chosenSize = 'M';
+  let chosenKind = 'tape';
+  const dpSel = createDiaperProductSelectors({
+    brandPresets: Utils.DIAPER_BRAND_PRESETS,
+    sizes: Utils.DIAPER_SIZES,
+    brand: 'Merries',
+    size: chosenSize,
+    diaperKind: chosenKind,
+    idPrefix: 'dp-test',
+    onSelectSize: (s) => { chosenSize = s; },
+    onSelectKind: (k) => { chosenKind = k; }
+  });
+  dpSel.sizeKindGrid.querySelectorAll('.dp-size-btn')[3].click();
+  dpSel.sizeKindGrid.querySelectorAll('.feed-mode-btn')[1].click();
+  assertEqual(chosenSize, Utils.DIAPER_SIZES[3]);
+  assertEqual(chosenKind, 'pant');
+
+  // 5. notifyDiaperSavedWithPhotoPrompt
+  let capturedAction = null;
+  let pickedRec = null;
+  notifyDiaperSavedWithPhotoPrompt({
+    savedRec: { id: 'd_test', category: 'diaper', diaperType: 'both', photoId: null },
+    baseMsg: '✅ 已記錄',
+    toast: (_, act) => { capturedAction = act; },
+    getRecords: () => [{ id: 'd_test', category: 'diaper', diaperType: 'both', deletedAt: null }],
+    pickAndAttachDiaperPhoto: (r) => { pickedRec = r; }
+  });
+  assert(Boolean(capturedAction && capturedAction.label.includes('補相')), '大便無附相應觸發 📷 補相 捷徑');
+  capturedAction.onClick();
+  assertEqual(pickedRec.id, 'd_test');
 });
 
 runAll();

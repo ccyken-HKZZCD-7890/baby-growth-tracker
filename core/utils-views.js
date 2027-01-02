@@ -254,133 +254,21 @@ export function buildDailySummaryIndex(allRecords) {
 }
 
 export function getTimelineDataForDate(allRecords, dateKey) {
-  const active = getActiveRecords(allRecords);
-  const bounds = getLocalDayBounds(dateKey);
-  const startMs = bounds ? bounds.start : -Infinity;
-  const endMs = bounds ? bounds.end : Infinity;
-  const sleepSegments = [];
-  const events = [];
-
-  let totalMilkMl = 0;
-  let feedCount = 0;
-  let totalSleepSec = 0;
-  let nightSleepSec = 0;
-  let daySleepSec = 0;
-  let wetCount = 0;
-  let dirtyCount = 0;
-  let latestTemp = null;
-  let latestWeight = null;
-
-  for (let i = 0; i < active.length; i += 1) {
-    const r = active[i];
-    if (r.category === 'sleep') {
-      const sStart = Number.isFinite(r.startTime) ? r.startTime : r.timestamp;
-      const sEnd = Number.isFinite(r.endTime) ? r.endTime : r.timestamp;
-      if (sEnd <= startMs || sStart >= endMs) continue;
-      const segs = splitSleepByLocalDay(r);
-      for (let s = 0; s < segs.length; s += 1) {
-        if (segs[s].dateKey === dateKey) {
-          const seg = segs[s];
-          sleepSegments.push(seg);
-          totalSleepSec += seg.durationSec;
-          nightSleepSec += seg.nightSec;
-          daySleepSec += seg.daySec;
-
-          const sleepTag = seg.isCrossFromPrev
-            ? '跨夜續瞓'
-            : (seg.isCrossToNext ? '入夜拆段' : (seg.sleepKind === 'night' ? '夜睡' : '小睡'));
-          events.push({
-            record: r,
-            isSleep: true,
-            sleepKind: seg.sleepKind,
-            hasDuration: true,
-            startHour: seg.startHour,
-            endHour: seg.endHour,
-            hourFloat: seg.startHour,
-            durationSec: seg.durationSec,
-            timeLabel: seg.startLabel + '–' + seg.endLabel,
-            isCrossFromPrev: seg.isCrossFromPrev,
-            isCrossToNext: seg.isCrossToNext,
-            shortText: sleepTag + ' · ' + formatDurationLabel(seg.durationSec)
-          });
-        }
-      }
-    } else if (r.category === 'feed' && Number.isFinite(r.startTime) && Number.isFinite(r.endTime) && r.endTime > r.startTime) {
-      const inDayTs = r.timestamp >= startMs && r.timestamp < endMs;
-      const overlaps = r.endTime > startMs && r.startTime < endMs;
-      if (!inDayTs && !overlaps) continue;
-      if (inDayTs) {
-        feedCount += 1;
-        totalMilkMl += r.amountMl || 0;
-      }
-      if (overlaps) {
-        const fSegs = getCachedRecordIntervalSplits(r);
-        for (let s = 0; s < fSegs.length; s += 1) {
-          if (fSegs[s].dateKey === dateKey) {
-            const seg = fSegs[s];
-            events.push({
-              record: r,
-              hasDuration: true,
-              startHour: seg.startHour,
-              endHour: seg.endHour,
-              hourFloat: seg.startHour,
-              durationSec: seg.durationSec,
-              timeLabel: seg.startLabel + '–' + seg.endLabel,
-              isCrossFromPrev: seg.isCrossFromPrev,
-              isCrossToNext: seg.isCrossToNext,
-              shortText: formatRecordShortSummary(r)
-            });
-          }
-        }
-      }
-    } else if (r.timestamp >= startMs && r.timestamp < endMs) {
-      const hourFloat = bounds ? Math.max(0, Math.min(23.98, (r.timestamp - bounds.start) / 3600000)) : 0;
-      events.push({
-        record: r,
-        hasDuration: false,
-        startHour: hourFloat,
-        endHour: hourFloat,
-        hourFloat,
-        durationSec: 0,
-        timeLabel: formatTimeHM(r.timestamp),
-        isCrossFromPrev: false,
-        isCrossToNext: false,
-        shortText: formatRecordShortSummary(r)
-      });
-
-      if (r.category === 'feed') {
-        feedCount += 1;
-        totalMilkMl += r.amountMl || 0;
-      } else if (r.category === 'diaper') {
-        if (r.diaperType === 'wet' || r.diaperType === 'both') wetCount += 1;
-        if (r.diaperType === 'dirty' || r.diaperType === 'both') dirtyCount += 1;
-      } else if (r.category === 'health') {
-        if (r.tempC != null && (!latestTemp || r.timestamp > latestTemp.timestamp)) latestTemp = r;
-        if (r.weightKg != null && (!latestWeight || r.timestamp > latestWeight.timestamp)) latestWeight = r;
-      }
-    }
-  }
-
-  sleepSegments.sort((a, b) => a.segStart - b.segStart);
-  events.sort((a, b) => {
-    if (a.startHour !== b.startHour) return a.startHour - b.startHour;
-    return (b.endHour - b.startHour) - (a.endHour - a.startHour);
-  });
-
-  return {
+  const map = getMultiDayTimelineData(allRecords, [dateKey]);
+  return map.get(dateKey) || {
     dateKey,
-    sleepSegments,
-    events,
+    sleepSegments: [],
+    events: [],
     summary: {
-      totalMilkMl,
-      feedCount,
-      totalSleepSec,
-      nightSleepSec,
-      daySleepSec,
-      wetCount,
-      dirtyCount,
-      latestTempC: latestTemp ? latestTemp.tempC : null,
-      latestWeightKg: latestWeight ? latestWeight.weightKg : null
+      totalMilkMl: 0,
+      feedCount: 0,
+      totalSleepSec: 0,
+      nightSleepSec: 0,
+      daySleepSec: 0,
+      wetCount: 0,
+      dirtyCount: 0,
+      latestTempC: null,
+      latestWeightKg: null
     }
   };
 }
@@ -2072,36 +1960,43 @@ export function toggleQuickNoteTagInText(currentText, tag, maxLen = LIMITS.maxNo
   return sanitizeText(combined, maxLen);
 }
 
-export function createQuickNoteTagsWidget({
+function createLiveTagChipWidget({
   category,
-  getValue,
-  setValue,
-  maxLen = LIMITS.maxNoteLen,
-  ariaLabel = '常用備註標籤'
+  stripClass,
+  btnClass,
+  ariaLabel,
+  emptyHintText = '',
+  isSelected,
+  onToggle
 }) {
   const wrap = el('div', { class: 'qnote-wrap' });
-  const strip = el('div', { class: 'qnote-strip', role: 'group', 'aria-label': ariaLabel });
+  const strip = el('div', { class: stripClass, role: 'group', 'aria-label': ariaLabel });
+  const emptyHint = emptyHintText ? el('p', { class: 'helper-text', text: emptyHintText, hidden: true }) : null;
 
   function renderStrip() {
     clearEl(strip);
-    const tags = getQuickNoteTags(category);
-    if (tags.length === 0) {
-      wrap.hidden = true;
+    const items = getQuickNoteTags(category);
+    if (items.length === 0) {
+      if (emptyHint) {
+        strip.hidden = true;
+        emptyHint.hidden = false;
+      } else {
+        wrap.hidden = true;
+      }
       return;
     }
     wrap.hidden = false;
-    const curText = typeof getValue === 'function' ? String(getValue() || '') : '';
-
-    for (let i = 0; i < tags.length; i += 1) {
-      const tag = tags[i];
+    strip.hidden = false;
+    if (emptyHint) emptyHint.hidden = true;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
       strip.appendChild(el('button', {
         type: 'button',
-        class: 'quick-tag-btn',
-        'aria-pressed': String(curText.includes(tag)),
-        text: tag,
+        class: btnClass,
+        'aria-pressed': String(Boolean(isSelected(item))),
+        text: item,
         onClick: () => {
-          const next = toggleQuickNoteTagInText(getValue ? getValue() : '', tag, maxLen);
-          if (typeof setValue === 'function') setValue(next);
+          onToggle(item);
           renderStrip();
         }
       }));
@@ -2109,9 +2004,8 @@ export function createQuickNoteTagsWidget({
   }
 
   wrap.appendChild(strip);
-  wrap.syncActive = () => {
-    renderStrip();
-  };
+  if (emptyHint) wrap.appendChild(emptyHint);
+  wrap.syncActive = renderStrip;
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     const onExternalChange = (e) => {
       if (!wrap.isConnected) {
@@ -2119,14 +2013,32 @@ export function createQuickNoteTagsWidget({
         return;
       }
       const targetCat = e && e.detail ? e.detail.category : '';
-      if (!targetCat || targetCat === category) {
-        renderStrip();
-      }
+      if (!targetCat || targetCat === category) renderStrip();
     };
     window.addEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
   }
   renderStrip();
   return wrap;
+}
+
+export function createQuickNoteTagsWidget({
+  category,
+  getValue,
+  setValue,
+  maxLen = LIMITS.maxNoteLen,
+  ariaLabel = '常用備註標籤'
+}) {
+  return createLiveTagChipWidget({
+    category,
+    stripClass: 'qnote-strip',
+    btnClass: 'quick-tag-btn',
+    ariaLabel,
+    isSelected: (tag) => (typeof getValue === 'function' ? String(getValue() || '') : '').includes(tag),
+    onToggle: (tag) => {
+      const next = toggleQuickNoteTagInText(getValue ? getValue() : '', tag, maxLen);
+      if (typeof setValue === 'function') setValue(next);
+    }
+  });
 }
 
 export function parseMultiSelectTokens(rawText) {
@@ -2168,67 +2080,23 @@ export function createMultiSelectItemsWidget({
   ariaLabel = '快捷項目',
   toast = null
 }) {
-  const wrap = el('div', { class: 'qnote-wrap' });
-  const chipsWrap = el('div', { class: 'preset-chips', role: 'group', 'aria-label': ariaLabel });
-  const emptyHint = el('p', {
-    class: 'helper-text',
-    text: '尚未設定快捷項目，可到「更多 → 快捷備註與常用設定」新增',
-    hidden: true
-  });
-
-  function renderChips() {
-    clearEl(chipsWrap);
-    const items = getQuickNoteTags(category);
-    if (items.length === 0) {
-      chipsWrap.hidden = true;
-      emptyHint.hidden = false;
-      return;
-    }
-    chipsWrap.hidden = false;
-    emptyHint.hidden = true;
-    const selectedSet = new Set(parseMultiSelectTokens(typeof getValue === 'function' ? getValue() : ''));
-
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      chipsWrap.appendChild(el('button', {
-        type: 'button',
-        class: 'preset-chip',
-        'aria-pressed': String(selectedSet.has(item)),
-        text: item,
-        onClick: () => {
-          const curVal = typeof getValue === 'function' ? getValue() : '';
-          const res = toggleMultiSelectItemInText(curVal, item, maxLen);
-          if (res.overflow) {
-            if (typeof toast === 'function') toast('項目字數已達上限（最多 ' + maxLen + ' 字）');
-            return;
-          }
-          if (typeof setValue === 'function') setValue(res.text);
-          renderChips();
-        }
-      }));
-    }
-  }
-
-  wrap.appendChild(chipsWrap);
-  wrap.appendChild(emptyHint);
-  wrap.syncActive = () => {
-    renderChips();
-  };
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    const onExternalChange = (e) => {
-      if (!wrap.isConnected) {
-        window.removeEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
+  return createLiveTagChipWidget({
+    category,
+    stripClass: 'preset-chips',
+    btnClass: 'preset-chip',
+    ariaLabel,
+    emptyHintText: '尚未設定快捷項目，可到「更多 → 快捷備註與常用設定」新增',
+    isSelected: (item) => parseMultiSelectTokens(typeof getValue === 'function' ? getValue() : '').includes(item),
+    onToggle: (item) => {
+      const curVal = typeof getValue === 'function' ? getValue() : '';
+      const res = toggleMultiSelectItemInText(curVal, item, maxLen);
+      if (res.overflow) {
+        if (typeof toast === 'function') toast('項目字數已達上限（最多 ' + maxLen + ' 字）');
         return;
       }
-      const targetCat = e && e.detail ? e.detail.category : '';
-      if (!targetCat || targetCat === category) {
-        renderChips();
-      }
-    };
-    window.addEventListener(QUICK_NOTE_TAGS_EVENT, onExternalChange);
-  }
-  renderChips();
-  return wrap;
+      if (typeof setValue === 'function') setValue(res.text);
+    }
+  });
 }
 
 /* ==========================================================================

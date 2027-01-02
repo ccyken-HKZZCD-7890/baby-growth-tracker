@@ -3,6 +3,8 @@
    由 modules/mod-diaper.js 拆出：買入加倉彈窗、現存片數調整、換片自動扣數管理
    ========================================================================== */
 
+import { createDiaperProductSelectors } from '../core/form-widgets.js';
+
 export function createDiaperStockController({ getCtx, local, el, clear, render }) {
   function isReadOnly() {
     const ctx = getCtx();
@@ -492,53 +494,22 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
 
         !readOnly
           ? el('div', { class: 'dp-stock-quick-btns' }, [
-              el('button', {
-                type: 'button',
-                class: 'btn-secondary dp-adj-btn',
-                text: '+1 包 (+' + stItem.piecesPerPack + ')',
-                onClick: async () => {
-                  const st = ctx.getState();
-                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, stItem.piecesPerPack, st.records, Date.now());
-                  await ctx.updateDiaperTracker(next, '📦 已加 1 包（+' + stItem.piecesPerPack + ' 片）');
-                  render(true);
-                }
-              }),
-              el('button', {
-                type: 'button',
-                class: 'btn-secondary dp-adj-btn',
-                disabled: stItem.remainingPieces === 0,
-                text: '-1 包 (-' + stItem.piecesPerPack + ')',
-                onClick: async () => {
-                  const st = ctx.getState();
-                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -stItem.piecesPerPack, st.records, Date.now());
-                  await ctx.updateDiaperTracker(next, '已扣減 1 包');
-                  render(true);
-                }
-              }),
-              el('button', {
-                type: 'button',
-                class: 'btn-secondary dp-adj-btn',
-                text: '+1 片',
-                onClick: async () => {
-                  const st = ctx.getState();
-                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, 1, st.records, Date.now());
-                  await ctx.updateDiaperTracker(next);
-                  render(true);
-                }
-              }),
-              el('button', {
-                type: 'button',
-                class: 'btn-secondary dp-adj-btn',
-                disabled: stItem.remainingPieces === 0,
-                text: '-1 片',
-                onClick: async () => {
-                  const st = ctx.getState();
-                  const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, -1, st.records, Date.now());
-                  await ctx.updateDiaperTracker(next);
-                  render(true);
-                }
-              })
-            ])
+              ['+1 包 (+' + stItem.piecesPerPack + ')', stItem.piecesPerPack, false, '📦 已加 1 包（+' + stItem.piecesPerPack + ' 片）'],
+              ['-1 包 (-' + stItem.piecesPerPack + ')', -stItem.piecesPerPack, stItem.remainingPieces === 0, '已扣減 1 包'],
+              ['+1 片', 1, false, undefined],
+              ['-1 片', -1, stItem.remainingPieces === 0, undefined]
+            ].map(([lbl, delta, isDis, msg]) => el('button', {
+              type: 'button',
+              class: 'btn-secondary dp-adj-btn',
+              disabled: isDis,
+              text: lbl,
+              onClick: async () => {
+                const st = ctx.getState();
+                const next = ctx.utils.adjustDiaperStock(st.diaperTracker, stItem.id, delta, st.records, Date.now());
+                await ctx.updateDiaperTracker(next, msg);
+                render(true);
+              }
+            })))
           : null,
 
         !readOnly
@@ -574,6 +545,22 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
       stockCalcHint.textContent = '合共 ' + tot + ' 片';
     };
 
+    const stockSel = createDiaperProductSelectors({
+      brandPresets: ctx.utils.DIAPER_BRAND_PRESETS,
+      sizes: ctx.utils.DIAPER_SIZES,
+      brand: sf.brand,
+      series: sf.series,
+      size: sf.size,
+      diaperKind: sf.diaperKind,
+      idPrefix: 'dp-st',
+      showInputLabels: true,
+      onSelectBrand: (b) => { sf.brand = b; render(true); },
+      onInputBrand: (v) => { sf.brand = v; },
+      onInputSeries: (v) => { sf.series = v; },
+      onSelectSize: (sz) => { sf.size = sz; render(true); },
+      onSelectKind: (k) => { sf.diaperKind = k; render(true); }
+    });
+
     const addStockDetails = el('details', {
       class: 'card-block dp-add-stock-details',
       open: local.stockFormOpen || snap.items.length === 0,
@@ -588,71 +575,9 @@ export function createDiaperStockController({ getCtx, local, el, clear, render }
         novalidate: 'novalidate',
         onSubmit: addManualStockItem
       }, [
-        el('div', { class: 'dp-chip-row', role: 'group', 'aria-label': '常用牌子' },
-          ctx.utils.DIAPER_BRAND_PRESETS.map((b) => el('button', {
-            type: 'button',
-            class: 'milk-chip',
-            'aria-pressed': String(sf.brand === b),
-            text: b,
-            onClick: () => { sf.brand = b; render(true); }
-          }))
-        ),
-        el('div', { class: 'modal-grid-2' }, [
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'dp-st-brand', text: '牌子' }),
-            el('input', {
-              id: 'dp-st-brand',
-              type: 'text',
-              maxlength: '36',
-              value: sf.brand,
-              onInput: (e) => { sf.brand = e.target.value; }
-            })
-          ]),
-          el('div', { class: 'form-field' }, [
-            el('label', { for: 'dp-st-series', text: '系列（選填）' }),
-            el('input', {
-              id: 'dp-st-series',
-              type: 'text',
-              maxlength: '32',
-              placeholder: '例：一級幫、皇家版',
-              value: sf.series,
-              onInput: (e) => { sf.series = e.target.value; }
-            })
-          ])
-        ]),
-        el('div', { class: 'dp-size-kind-grid' }, [
-          el('div', { class: 'form-field' }, [
-            el('span', { class: 'dp-sub-label', text: '尺碼 Size' }),
-            el('div', { class: 'dp-size-pills' },
-              ctx.utils.DIAPER_SIZES.map((sz) => el('button', {
-                type: 'button',
-                class: 'dp-size-btn',
-                'aria-pressed': String(sf.size === sz),
-                text: sz,
-                onClick: () => { sf.size = sz; render(true); }
-              }))
-            )
-          ]),
-          el('div', { class: 'form-field' }, [
-            el('span', { class: 'dp-sub-label', text: '款式' }),
-            el('div', { class: 'feed-mode-toggle' }, [
-              el('button', {
-                type: 'button',
-                class: 'feed-mode-btn',
-                'aria-pressed': String(sf.diaperKind === 'tape'),
-                text: '🧷 貼片',
-                onClick: () => { sf.diaperKind = 'tape'; render(true); }
-              }),
-              el('button', {
-                type: 'button',
-                class: 'feed-mode-btn',
-                'aria-pressed': String(sf.diaperKind === 'pant'),
-                text: '🩲 學習褲／褲仔',
-                onClick: () => { sf.diaperKind = 'pant'; render(true); }
-              })
-            ])
-          ])
-        ]),
+        stockSel.brandChips,
+        stockSel.brandSeriesRow,
+        stockSel.sizeKindGrid,
         el('div', { class: 'amount-header' }, [
           el('span', { class: 'dp-sub-label', text: '清點屋企現有數量' }),
           stockCalcHint

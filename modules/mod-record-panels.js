@@ -3,6 +3,15 @@
    由 modules/mod-record.js 拆出：換片、體溫生長、更多記錄面板（延後載入加速首屏）
    ========================================================================== */
 
+import {
+  createDiaperConditionFields,
+  createPumpEntryFields,
+  validateHealthMetrics,
+  createHealthMetricFields,
+  createMoreDetailField,
+  notifyDiaperSavedWithPhotoPrompt
+} from '../core/form-widgets.js';
+
 const MORE_DRAFT_STORAGE_KEY = 'bb_more_drafts_v1';
 
 export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
@@ -147,22 +156,15 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           if (!savedRec) {
             throw new Error('儲存換片記錄失敗，請再試一次');
           }
-          const isPoopWithoutPhoto = (savedRec.diaperType === 'dirty' || savedRec.diaperType === 'both') && !savedRec.photoId;
-          if (isPoopWithoutPhoto) {
-            ctx.toast('✅ 已即時記錄換片', {
-              label: '📷 補相',
-              onClick: () => {
-                const latest = ctx.getState().records.find((r) => r.id === savedRec.id && !r.deletedAt) || savedRec;
-                if (typeof ctx.pickAndAttachDiaperPhoto === 'function') {
-                  ctx.pickAndAttachDiaperPhoto(latest);
-                } else {
-                  ctx.openEditModal({ record: latest, focusPhoto: true });
-                }
-              }
-            });
-          } else {
-            ctx.toast('✅ 已即時記錄換片' + (photoId ? '（附相片）' : ''));
-          }
+          notifyDiaperSavedWithPhotoPrompt({
+            savedRec,
+            baseMsg: '✅ 已即時記錄換片',
+            withPhotoSuffix: '（附相片）',
+            toast: ctx.toast,
+            getRecords: () => ctx.getState().records,
+            pickAndAttachDiaperPhoto: ctx.pickAndAttachDiaperPhoto,
+            openEditModal: ctx.openEditModal
+          });
           local.pendingPhotoCompressed = null;
           local.pendingPhotoThumbUrl = '';
           local.diaperNoteText = '';
@@ -180,68 +182,15 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
     }, [
       el('div', { class: 'card-block' }, [
         el('span', { class: 'field-label', text: '選擇尿片狀況（即時寫入目前時間）' }),
-        el('div', { class: 'diaper-type-grid', role: 'group', 'aria-label': '尿片類型' }, [
-          ['wet', '💧 尿 (濕片)'],
-          ['dirty', '💩 大便'],
-          ['both', '💧💩 尿＋屎']
-        ].map(([k, lbl]) => el('button', {
-          type: 'button',
-          class: 'diaper-type-btn',
-          'aria-pressed': String(local.diaperType === k),
-          text: lbl,
-          onClick: () => { local.diaperType = k; render(); }
-        }))),
-
-        hasUrine ? el('div', { class: 'poop-section' }, [
-          el('span', { class: 'field-label', text: '小便顏色' }),
-          el('div', { class: 'urine-color-grid', role: 'group', 'aria-label': '小便顏色' }, [
-            ['clear', '透明', 'swatch-clear'],
-            ['pale_yellow', '淡黃', 'swatch-pale-yellow'],
-            ['dark_yellow', '深黃 🚨', 'swatch-dark-yellow']
-          ].map(([k, lbl, sw]) => el('button', {
-            type: 'button',
-            class: 'urine-color-btn',
-            'data-urine': k,
-            'aria-pressed': String(local.urineColor === k),
-            onClick: () => { local.urineColor = k; render(); }
-          }, [
-            el('span', { class: 'swatch ' + sw, 'aria-hidden': 'true' }),
-            el('span', { text: lbl })
-          ]))),
-          local.urineColor === 'dark_yellow'
-            ? el('div', {
-                class: 'alert-banner',
-                role: 'alert',
-                text: '🚨 小便深黃：可能水份或奶量不足，請留意全日濕片有冇達標（參考每日 ≥6 片）及 BB 精神。'
-              })
-            : null
-        ]) : null,
-
-        hasPoop ? el('div', { class: 'poop-section' }, [
-          el('span', { class: 'field-label', text: '大便顏色（參考母嬰健康院便便卡）' }),
-          el('div', { class: 'poop-color-grid', role: 'group', 'aria-label': '大便顏色' }, [
-            ['yellow', '黃色 (正常)', 'swatch-yellow'],
-            ['green', '綠色 (正常)', 'swatch-green'],
-            ['brown', '啡色 (正常)', 'swatch-brown'],
-            ['abnormal', '淺白/紅 🚨', 'swatch-pale']
-          ].map(([k, lbl, sw]) => el('button', {
-            type: 'button',
-            class: 'poop-color-btn',
-            'data-color': k,
-            'aria-pressed': String(local.poopColor === k),
-            onClick: () => { local.poopColor = k; render(); }
-          }, [
-            el('span', { class: 'swatch ' + sw, 'aria-hidden': 'true' }),
-            el('span', { text: lbl })
-          ]))),
-          local.poopColor === 'abnormal'
-            ? el('div', {
-                class: 'alert-banner',
-                role: 'alert',
-                text: '🚨 便便顏色異常（淺白／灰白／帶紅）：請對照衞生署嬰兒大便顏色卡，及早向母嬰健康院或醫生查詢。'
-              })
-            : null
-        ]) : null,
+        ...createDiaperConditionFields({
+          diaperType: local.diaperType,
+          urineColor: local.urineColor,
+          poopColor: local.poopColor,
+          detailedHints: true,
+          onChangeType: (k) => { local.diaperType = k; render(); },
+          onChangeUrine: (k) => { local.urineColor = k; render(); },
+          onChangePoop: (k) => { local.poopColor = k; render(); }
+        }),
 
         el('div', { class: 'photo-attach-box' }, [
           el('label', { for: 'input-diaper-photo', class: 'btn-secondary photo-pick-label', text: '📷 影相／揀相存入 Google Drive' }),
@@ -336,19 +285,9 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         if (!local.submitGuard.tryAcquire()) return;
 
         try {
-          const tChk = ctx.utils.validateDecimalRange(local.healthInputs.temp, 34, 42.5, '體溫');
-          const wChk = ctx.utils.validateDecimalRange(local.healthInputs.weight, 0.5, 30, '體重');
-          const hChk = ctx.utils.validateDecimalRange(local.healthInputs.height, 25, 130, '身高');
-          const hdChk = ctx.utils.validateDecimalRange(local.healthInputs.head, 20, 65, '頭圍');
-
-          const firstErr = [tChk, wChk, hChk, hdChk].find((c) => !c.valid);
-          if (firstErr) {
-            errEl.textContent = firstErr.error;
-            errEl.hidden = false;
-            return;
-          }
-          if (tChk.value == null && wChk.value == null && hChk.value == null && hdChk.value == null) {
-            errEl.textContent = '請至少輸入體溫、體重、身高或頭圍其中一項';
+          const chk = validateHealthMetrics(local.healthInputs);
+          if (!chk.valid) {
+            errEl.textContent = chk.error;
             errEl.hidden = false;
             return;
           }
@@ -357,10 +296,7 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           await ctx.saveRecord({
             id: ctx.utils.generateId('bt'),
             category: 'health',
-            tempC: tChk.value,
-            weightKg: wChk.value,
-            heightCm: hChk.value,
-            headCm: hdChk.value,
+            ...chk.fields,
             timestamp: now,
             note: local.healthInputs.note,
             createdAt: now,
@@ -380,66 +316,21 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           el('span', { class: 'field-label', text: '體溫與生長量度' }),
           el('span', { class: 'field-hint', text: '可單獨填其中 1 項儲存' })
         ]),
-        el('div', { class: 'health-grid' }, [
-          el('div', { class: 'health-box' }, [
-            el('label', { for: 'input-temp', text: '體溫 (°C)' }),
-            el('input', {
-              id: 'input-temp',
-              type: 'text',
-              inputmode: 'decimal',
-              autocomplete: 'off',
-              placeholder: '例：36.8',
-              value: local.healthInputs.temp,
-              onInput: (e) => { local.healthInputs.temp = e.target.value; updateTempHint(e.target.value); }
-            }),
-            tempHint
-          ]),
-          el('div', { class: 'health-box' }, [
-            el('label', { for: 'input-weight', text: '體重 (kg)' }),
-            el('input', {
-              id: 'input-weight',
-              type: 'text',
-              inputmode: 'decimal',
-              autocomplete: 'off',
-              placeholder: '例：4.35',
-              value: local.healthInputs.weight,
-              onInput: (e) => { local.healthInputs.weight = e.target.value; }
-            }),
-            el('span', {
-              class: 'health-sub',
-              text: dash.latestWeight ? ('上次：' + dash.latestWeight.weightKg + ' kg') : '尚未有體重記錄'
-            })
-          ]),
-          el('div', { class: 'health-box' }, [
-            el('label', { for: 'input-height', text: '身高 (cm)' }),
-            el('input', {
-              id: 'input-height',
-              type: 'text',
-              inputmode: 'decimal',
-              autocomplete: 'off',
-              placeholder: '例：54.5',
-              value: local.healthInputs.height,
-              onInput: (e) => { local.healthInputs.height = e.target.value; }
-            }),
-            el('span', {
-              class: 'health-sub',
-              text: dash.latestHeight ? ('上次：' + dash.latestHeight.heightCm + ' cm') : '尚未有身高記錄'
-            })
-          ]),
-          el('div', { class: 'health-box' }, [
-            el('label', { for: 'input-head', text: '頭圍 (cm)' }),
-            el('input', {
-              id: 'input-head',
-              type: 'text',
-              inputmode: 'decimal',
-              autocomplete: 'off',
-              placeholder: '例：37.2',
-              value: local.healthInputs.head,
-              onInput: (e) => { local.healthInputs.head = e.target.value; }
-            }),
-            el('span', { class: 'health-sub', text: '母嬰健康院覆診用' })
-          ])
-        ]),
+        createHealthMetricFields({
+          idPrefix: 'input',
+          values: local.healthInputs,
+          showPlaceholders: true,
+          hints: {
+            temp: tempHint,
+            weight: dash.latestWeight ? ('上次：' + dash.latestWeight.weightKg + ' kg') : '尚未有體重記錄',
+            height: dash.latestHeight ? ('上次：' + dash.latestHeight.heightCm + ' cm') : '尚未有身高記錄',
+            head: '母嬰健康院覆診用'
+          },
+          onInput: (key, val) => {
+            local.healthInputs[key] = val;
+            if (key === 'temp') updateTempHint(val);
+          }
+        }),
         el('div', { class: 'form-field' }, [
           el('label', { for: 'input-health-note', text: '備註（選填）' }),
           el('input', {
@@ -535,111 +426,19 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
           toast: ctx.toast
         }));
       } else if (selectedItem.id === 'pump') {
-        const leftField = ctx.utils.createPumpMlSliderField({
-          id: 'more-pump-left',
-          label: '左邊泵奶 (ml)',
-          value: leftMlVal,
-          onChange: (v) => {
-            leftMlVal = v;
-            saveMoreDraft(selectedItem.id, { leftMl: leftMlVal });
-          }
-        });
-        const rightField = ctx.utils.createPumpMlSliderField({
-          id: 'more-pump-right',
-          label: '右邊泵奶 (ml)',
-          value: rightMlVal,
-          onChange: (v) => {
-            rightMlVal = v;
-            saveMoreDraft(selectedItem.id, { rightMl: rightMlVal });
-          }
-        });
-        const mlStack = el('div', { class: 'pump-ml-stack' }, [leftField, rightField]);
-
-        const syncPumpSideUI = () => {
-          leftField.hidden = pumpSideVal === 'right';
-          rightField.hidden = pumpSideVal === 'left';
-          sideBtns.forEach(([sId, btn]) => {
-            btn.setAttribute('aria-pressed', String(pumpSideVal === sId));
-          });
-        };
-
-        const sideOptions = [
-          ['left', '左邊'],
-          ['right', '右邊'],
-          ['both', '雙邊']
-        ];
-        const sideBtns = [];
-        const sideGrid = el('div', { class: 'breast-side-grid', role: 'group', 'aria-label': '選擇泵奶邊側' },
-          sideOptions.map(([sId, label]) => {
-            const btn = el('button', {
-              type: 'button',
-              class: 'breast-side-btn',
-              'data-pump-side': sId,
-              'aria-pressed': String(pumpSideVal === sId),
-              text: label,
-              onClick: () => {
-                pumpSideVal = sId;
-                saveMoreDraft(selectedItem.id, { pumpSide: pumpSideVal });
-                syncPumpSideUI();
-              }
-            });
-            sideBtns.push([sId, btn]);
-            return btn;
-          })
-        );
-        syncPumpSideUI();
-
-        const minInput = el('input', {
-          id: 'more-pump-min',
-          type: 'text',
-          inputmode: 'numeric',
-          placeholder: '其他分鐘（選填）',
-          value: pumpMinVal,
-          onInput: (e) => {
-            pumpMinVal = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
-            if (e.target.value !== pumpMinVal) e.target.value = pumpMinVal;
-            saveMoreDraft(selectedItem.id, { pumpMin: pumpMinVal });
-            syncPumpMinChips();
-          }
-        });
-
-        const minPresetValues = ctx.utils.PUMP_DURATION_PRESETS;
-        const minChips = [];
-        const syncPumpMinChips = () => {
-          const cur = pumpMinVal.trim();
-          minChips.forEach(([val, btn]) => {
-            btn.setAttribute('aria-pressed', String(cur === String(val)));
-          });
-        };
-        const minChipRow = el('div', { class: 'preset-chips', role: 'group', 'aria-label': '泵奶時間快捷掣' },
-          minPresetValues.map((mins) => {
-            const btn = el('button', {
-              type: 'button',
-              class: 'preset-chip',
-              'data-pump-min': String(mins),
-              'aria-pressed': String(pumpMinVal.trim() === String(mins)),
-              text: mins + '分鐘',
-              onClick: () => {
-                pumpMinVal = pumpMinVal.trim() === String(mins) ? '' : String(mins);
-                minInput.value = pumpMinVal;
-                saveMoreDraft(selectedItem.id, { pumpMin: pumpMinVal });
-                syncPumpMinChips();
-              }
-            });
-            minChips.push([mins, btn]);
-            return btn;
-          })
-        );
-
-        dynamicBox.appendChild(el('span', { class: 'field-label', text: '邊側' }));
-        dynamicBox.appendChild(sideGrid);
-        dynamicBox.appendChild(mlStack);
-        dynamicBox.appendChild(ctx.utils.createPumpStepControl({ toast: ctx.toast }));
-        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'more-pump-min', text: '泵咗幾耐（選填）' }),
-          minChipRow,
-          minInput
-        ]));
+        createPumpEntryFields({
+          idPrefix: 'more-pump',
+          dataAttrPrefix: 'pump',
+          pumpSide: pumpSideVal,
+          leftMl: leftMlVal,
+          rightMl: rightMlVal,
+          pumpMin: pumpMinVal,
+          toast: ctx.toast,
+          onChangeSide: (v) => { pumpSideVal = v; saveMoreDraft(selectedItem.id, { pumpSide: v }); },
+          onChangeLeft: (v) => { leftMlVal = v; saveMoreDraft(selectedItem.id, { leftMl: v }); },
+          onChangeRight: (v) => { rightMlVal = v; saveMoreDraft(selectedItem.id, { rightMl: v }); },
+          onChangeMin: (v) => { pumpMinVal = v; saveMoreDraft(selectedItem.id, { pumpMin: v }); }
+        }).forEach((node) => dynamicBox.appendChild(node));
       } else if (selectedItem.id === 'note_entry') {
         const counter = el('span', { class: 'note-counter', text: noteVal.length + '/500' });
         dynamicBox.appendChild(el('div', { class: 'form-field' }, [
@@ -709,45 +508,19 @@ export function createSecondaryRecordPanels({ getCtx, local, el, render }) {
         }));
       } else {
         const isMed = selectedItem.id === 'med';
-        const placeholders = {
-          med: '例：維他命 D3 1 滴、退燒藥 2.5ml…'
-        };
-        let detailTagsWidget = null;
-        const detailInput = el('input', {
-          id: 'more-detail-input',
-          type: 'text',
-          maxlength: '80',
-          autocomplete: 'off',
-          placeholder: placeholders[selectedItem.id] || '輸入補充資料（選填）',
+        const { fieldEl } = createMoreDetailField({
+          inputId: 'more-detail-input',
+          subType: selectedItem.id,
           value: detailVal,
-          onInput: (e) => {
-            detailVal = e.target.value;
+          label: isMed ? '項目詳情（藥名／補充品，選填）' : '項目詳情（選填）',
+          placeholder: isMed ? '例：維他命 D3 1 滴、退燒藥 2.5ml…' : '輸入補充資料（選填）',
+          toast: ctx.toast,
+          onChange: (v) => {
+            detailVal = v;
             saveMoreDraft(selectedItem.id, { detail: detailVal });
-            if (detailTagsWidget && typeof detailTagsWidget.syncActive === 'function') {
-              detailTagsWidget.syncActive();
-            }
           }
         });
-        if (isMed) {
-          detailTagsWidget = ctx.utils.createQuickNoteTagsWidget({
-            category: 'more:med:detail',
-            getValue: () => detailVal,
-            setValue: (v) => {
-              detailVal = v;
-              saveMoreDraft(selectedItem.id, { detail: detailVal });
-              detailInput.value = v;
-            },
-            maxLen: 80,
-            ariaLabel: '常用補充品／藥名',
-            placeholder: '新增常用藥名／補充品（例：鐵劑、維他命C…）',
-            toast: ctx.toast
-          });
-        }
-        dynamicBox.appendChild(el('div', { class: 'form-field' }, [
-          el('label', { for: 'more-detail-input', text: isMed ? '項目詳情（藥名／補充品，選填）' : '項目詳情（選填）' }),
-          detailInput,
-          detailTagsWidget
-        ]));
+        dynamicBox.appendChild(fieldEl);
       }
 
       let noteTagsWidget = null;
