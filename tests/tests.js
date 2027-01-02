@@ -28,6 +28,7 @@ import modNewbornTodo from '../modules/mod-newborn-todo.js';
 import modQuickSettings from '../modules/mod-quick-settings.js';
 import modMore from '../modules/mod-more.js';
 import modDiaper from '../modules/mod-diaper.js';
+import modDoctor from '../modules/mod-doctor.js';
 import { createShellModals } from '../core/shell-modals.js';
 import { createEditRecordModal } from '../core/shell-modal-edit.js';
 
@@ -49,9 +50,9 @@ function assertEqual(actual, expected, msg) {
 
 /* ==================== 1. Core Version & Validation ==================== */
 
-test('01. 版本號必須正確為 v1.5.8 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
-  assertEqual(Utils.APP_VERSION, 'v1.5.8');
-  assertEqual(Utils.CORE_BUILD, 'v1.5.8');
+test('01. 版本號必須正確為 v1.5.8a 且資料庫名稱鎖定 baby-tracker-unified.v1', () => {
+  assertEqual(Utils.APP_VERSION, 'v1.5.8a');
+  assertEqual(Utils.CORE_BUILD, 'v1.5.8a');
   assertEqual(Utils.UNIFIED_DB_NAME, 'baby-tracker-unified.v1');
 });
 
@@ -4175,6 +4176,278 @@ test('v1.5.8-4. shell-modals：鎖定同步開解鎖彈窗、驗證解鎖並切�
     assertEqual(shareBackupSection.hidden, false, '管理員模式分享窗應顯示全庫 JSON 備份區');
     await stack.close(modalShare);
   } finally {
+    host.remove();
+  }
+});
+
+test('v1.5.8a-1. 覆診提問正規化、保留於 normalizeRecord、搵下次預約及只複製未打剔問題（自動去重）', () => {
+  const now = new Date(2027, 0, 2, 10, 0, 0, 0).getTime();
+  const rec = Utils.normalizeRecord({
+    id: 'doc_1',
+    category: 'more',
+    subType: 'doctor',
+    detailText: '健康院覆診',
+    timestamp: now + 86400000,
+    doctorQuestions: [
+      { id: 'q1', question: '  夜晚鼻塞點處理？  ', checked: false, answer: '' },
+      { id: 'q2', question: '係咪可以轉 2 號奶粉？', checked: true, answer: '滿 6 個月再轉' },
+      { id: 'q_empty', question: '   ', checked: false, answer: '' }
+    ]
+  });
+  assertEqual(rec.doctorQuestions.length, 2, '空白問題應被過濾');
+  assertEqual(rec.doctorQuestions[0].question, '夜晚鼻塞點處理？');
+  assertEqual(rec.doctorQuestions[1].checked, true);
+  assertEqual(rec.doctorQuestions[1].answer, '滿 6 個月再轉');
+
+  // Non-doctor more record should NOT keep doctorQuestions
+  const nonDoc = Utils.normalizeRecord({
+    id: 'care_1',
+    category: 'more',
+    subType: 'care',
+    timestamp: now,
+    doctorQuestions: [{ id: 'q1', question: '不應存在' }]
+  });
+  assertEqual(nonDoc.doctorQuestions, undefined);
+
+  // findNextDoctorAppointment picks earliest future appointment strictly after source
+  const pastDoc = { id: 'doc_past', category: 'more', subType: 'doctor', timestamp: now - 86400000, deletedAt: null };
+  const nextDoc1 = { id: 'doc_next1', category: 'more', subType: 'doctor', timestamp: now + 2 * 86400000, deletedAt: null };
+  const nextDoc2 = { id: 'doc_next2', category: 'more', subType: 'doctor', timestamp: now + 5 * 86400000, deletedAt: null };
+  const all = [nextDoc2, pastDoc, rec, nextDoc1];
+  assertEqual(Utils.findNextDoctorAppointment(all, pastDoc, now).id, 'doc_1', '過往預約應搵到最近一個未來預約');
+  assertEqual(Utils.findNextDoctorAppointment(all, rec, now).id, 'doc_next1', '未來預約應搵到排喺自己之後最近嗰個預約');
+  assertEqual(Utils.findNextDoctorAppointment(all, nextDoc2, now), null, '最後一個預約之後無更新預約應回傳 null');
+
+  // buildCopiedUncheckedQuestions: only copies !checked, deduplicates, resets checked & answer
+  const copyRes = Utils.buildCopiedUncheckedQuestions(
+    [
+      { id: 'q1', question: '夜晚鼻塞點處理？', checked: false, answer: '舊草稿' },
+      { id: 'q2', question: '已問完嘅問題', checked: true, answer: '醫生已覆' },
+      { id: 'q3', question: '皮膚少少紅點', checked: false, answer: '' }
+    ],
+    [
+      { id: 't1', question: '皮膚少少紅點', checked: false, answer: '' }
+    ],
+    now
+  );
+  assertEqual(copyRes.sourceUncheckedCount, 2);
+  assertEqual(copyRes.copiedCount, 1, '只應複製未打剔且唔重複嘅 1 條問題');
+  assertEqual(copyRes.skippedDupCount, 1, '應略過目標預約已有嘅重複問題');
+  assertEqual(copyRes.nextQuestions.length, 2);
+  assertEqual(copyRes.nextQuestions[1].question, '夜晚鼻塞點處理？');
+  assertEqual(copyRes.nextQuestions[1].checked, false);
+  assertEqual(copyRes.nextQuestions[1].answer, '', '複製去下次時應清空舊回覆');
+});
+
+test('v1.5.8a-2. buildDoctorReportData 與 formatDoctorReportText 整合近 3/7/14/30 日數據、發燒、WHO 及提問', () => {
+  const now = new Date(2027, 0, 2, 14, 0, 0, 0).getTime();
+  const h = (hrsAgo) => now - hrsAgo * 3600000;
+  const recs = [
+    { id: 'r_f1', category: 'feed', feedMode: 'bottle', milkType: 'formula', amountMl: 150, timestamp: h(3), updatedAt: h(3), deletedAt: null },
+    { id: 'r_f2', category: 'feed', feedMode: 'breast', milkType: 'direct', amountMl: 0, breastSide: 'both', timestamp: h(6), updatedAt: h(6), deletedAt: null },
+    { id: 'r_s1', category: 'sleep', startTime: h(10), endTime: h(8), timestamp: h(8), durationSec: 7200, sleepKind: 'nap', updatedAt: h(8), deletedAt: null },
+    { id: 'r_d1', category: 'diaper', diaperType: 'both', urineColor: 'pale_yellow', poopColor: 'abnormal', timestamp: h(4), updatedAt: h(4), deletedAt: null },
+    { id: 'r_h1', category: 'health', tempC: 38.2, weightKg: 6.2, heightCm: 62.5, headCm: 40.5, note: '輕微發燒', timestamp: h(2), updatedAt: h(2), deletedAt: null },
+    { id: 'r_m1', category: 'more', subType: 'med', detailText: '退燒藥', note: '2.5ml', timestamp: h(1), updatedAt: h(1), deletedAt: null }
+  ];
+  const growth = [
+    { id: 'v_done', kind: 'vaccine', title: '卡介苗 (BCG)', date: '2026-10-05', done: true, updatedAt: h(100), deletedAt: null },
+    { id: 'v_next', kind: 'vaccine', title: '四合一混合疫苗', date: '2027-01-15', done: false, updatedAt: h(10), deletedAt: null }
+  ];
+  const appt = {
+    id: 'doc_rep_1',
+    category: 'more',
+    subType: 'doctor',
+    detailText: '4個月健康院檢查',
+    timestamp: now + 3 * 86400000,
+    doctorQuestions: [
+      { id: 'q1', question: '出牙痕點紓緩？', checked: false, answer: '' },
+      { id: 'q2', question: '每日 D3 劑量', checked: true, answer: '每日 400 IU' }
+    ]
+  };
+  const report = Utils.buildDoctorReportData({
+    records: recs,
+    growth,
+    babyProfile: { birthDate: '2026-10-01', sex: 'boy', updatedAt: 1 },
+    days: 7,
+    appointmentRecord: appt,
+    nowMs: now
+  });
+
+  assertEqual(report.rangeDays, 7);
+  assertEqual(report.milk.totalMilkMl, 150);
+  assertEqual(report.milk.totalDirectFeeds, 1);
+  assertEqual(report.diaper.abnormalPoopCount, 1);
+  assertEqual(report.health.feverCount, 1);
+  assertEqual(report.health.maxTempC, 38.2);
+  assertEqual(report.health.medEvents.length, 1);
+  assertEqual(report.health.growthLatest.weightKg.value, 6.2);
+  assert(Boolean(report.health.growthLatest.weightKg.band && report.health.growthLatest.weightKg.band.zoneLabel), '應計算 WHO 百分位區間');
+  assertEqual(report.vaccines.recentDone.length, 1);
+  assertEqual(report.vaccines.upcoming.length, 1);
+  assertEqual(report.questions.length, 2);
+  assertEqual(report.uncheckedQuestionCount, 1);
+
+  const text = Utils.formatDoctorReportText(report);
+  assert(text.includes('最近 7 日'), '文字報告應顯示日數範圍');
+  assert(text.includes('38.2°C'), '文字報告應列出發燒紀錄');
+  assert(text.includes('退燒藥'), '文字報告應列出期內用藥');
+  assert(text.includes('出牙痕點紓緩？'), '文字報告應附帶未問問題');
+  assert(text.includes('每日 400 IU'), '文字報告應附帶醫生回覆');
+});
+
+test('v1.5.8a-3. mod-doctor 互動流程：加問題、打剔、記醫生回覆、複製未問去下次、報告切換及改期保留問題', async () => {
+  const now = Date.now();
+  const appt1 = Utils.normalizeRecord({
+    id: 'doc_ui_1',
+    category: 'more',
+    subType: 'doctor',
+    detailText: '今次兒科覆診',
+    timestamp: now + 2 * 86400000,
+    doctorQuestions: [
+      { id: 'q_done', question: '已問完問題', checked: true, answer: '正常' }
+    ]
+  });
+  const appt2 = Utils.normalizeRecord({
+    id: 'doc_ui_2',
+    category: 'more',
+    subType: 'doctor',
+    detailText: '下月健康院覆診',
+    timestamp: now + 10 * 86400000,
+    doctorQuestions: []
+  });
+  const state = {
+    records: [appt1, appt2],
+    growth: [],
+    babyProfile: { birthDate: '2026-10-01', sex: 'girl', updatedAt: 1 },
+    customTypes: []
+  };
+  let activeModal = null;
+  const toasts = [];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  const mockCtx = {
+    utils: Utils,
+    getState: () => state,
+    saveRecord: async (payload, msg) => {
+      const clean = Utils.normalizeRecord(payload);
+      const idx = state.records.findIndex((r) => r.id === clean.id);
+      if (idx >= 0) state.records[idx] = clean;
+      else state.records.push(clean);
+      if (msg) toasts.push(msg);
+      return clean;
+    },
+    switchTab: () => {},
+    openEditModal: () => {},
+    openConfirmModal: async () => false,
+    openDynamicModal: (opts) => { activeModal = opts; return true; },
+    closeDynamicModal: () => { activeModal = null; },
+    toast: (m) => toasts.push(m)
+  };
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+
+  try {
+    modDoctor.init(mockCtx);
+    modDoctor.mount(host);
+
+    // 1. Add new unchecked question to appt1 (nearest upcoming is auto-expanded)
+    const addInp = host.querySelector('.doc-q-add-input[data-rec-id="doc_ui_1"]');
+    assert(Boolean(addInp), '最近一次即將覆診應預設展開提問抽屜');
+    addInp.value = '夜晚有少少流鼻水';
+    addInp.dispatchEvent(new Event('input', { bubbles: true }));
+    addInp.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+
+    const rec1AfterAdd = state.records.find((r) => r.id === 'doc_ui_1');
+    assertEqual(rec1AfterAdd.doctorQuestions.length, 2);
+    assertEqual(rec1AfterAdd.doctorQuestions[1].question, '夜晚有少少流鼻水');
+    assertEqual(rec1AfterAdd.doctorQuestions[1].checked, false);
+
+    // 2. Copy ONLY unchecked question to appt2
+    const copyBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent.includes('複製未問問題去下次'));
+    assert(Boolean(copyBtn), '有未問問題時應顯示「複製未問問題去下次」按鈕');
+    copyBtn.click();
+    await tick();
+
+    const rec2AfterCopy = state.records.find((r) => r.id === 'doc_ui_2');
+    assertEqual(rec2AfterCopy.doctorQuestions.length, 1, '只應帶走未打剔嘅 1 條問題到下次預約');
+    assertEqual(rec2AfterCopy.doctorQuestions[0].question, '夜晚有少少流鼻水');
+    assertEqual(rec2AfterCopy.doctorQuestions[0].checked, false);
+
+    // 3. Record doctor reply on appt1's new question -> auto-checks it
+    const replyBtns = Array.from(host.querySelectorAll('.doc-q-row button')).filter((b) => b.textContent === '回覆');
+    assert(replyBtns.length >= 1, '未回覆問題應顯示「回覆」掣');
+    replyBtns[0].click();
+    assert(Boolean(activeModal && activeModal.content), '按回覆應開啟醫生回覆彈窗');
+    const ansInput = activeModal.content.querySelector('#doc-q-answer-input');
+    ansInput.value = '滴生理鹽水觀察三日';
+    ansInput.dispatchEvent(new Event('input', { bubbles: true }));
+    activeModal.content.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+
+    const rec1AfterReply = state.records.find((r) => r.id === 'doc_ui_1');
+    const repliedQ = rec1AfterReply.doctorQuestions.find((q) => q.question === '夜晚有少少流鼻水');
+    assertEqual(repliedQ.answer, '滴生理鹽水觀察三日');
+    assertEqual(repliedQ.checked, true, '首次填寫醫生回覆應自動標記為已問');
+
+    // 4. Switch to one-page report view & change range to 30 days
+    const reportBtn = host.querySelector('.doc-report-banner-btn');
+    reportBtn.click();
+    assert(Boolean(host.querySelector('.doc-report-sheet')), '應顯示一頁式覆診報告');
+    assert(host.textContent.includes('滴生理鹽水觀察三日'), '覆診報告應顯示該預約嘅醫生回覆');
+    const btn30 = Array.from(host.querySelectorAll('.milk-chip')).find((b) => b.textContent === '最近 30 日');
+    btn30.click();
+    assert(host.textContent.includes('最近 30 日'), '切換 30 日範圍應即時更新報告');
+
+    // 5. Editing appointment via shell-modal-edit preserves existing doctorQuestions
+    const editHost = document.createElement('div');
+    editHost.hidden = true;
+    const mk = (tag, id) => { const n = document.createElement(tag); if (id) n.id = id; editHost.appendChild(n); return n; };
+    const editCat = mk('select', 'edit-category');
+    ['feed', 'sleep', 'diaper', 'health', 'more'].forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v; editCat.appendChild(o); });
+    const editUi = {
+      modalEdit: mk('div', 'modal-edit'),
+      modalEditTitle: mk('h2', 'modal-edit-title'),
+      editForm: mk('form', 'edit-form'),
+      editId: mk('input', 'edit-id'),
+      editCategory: editCat,
+      editTimeField: mk('div', 'edit-time-field'),
+      editTimeLabel: mk('label', 'edit-time-label'),
+      editTime: (() => { const i = mk('input', 'edit-time'); i.type = 'time'; return i; })(),
+      editDateLabel: mk('label', 'edit-date-label'),
+      editDateDisplay: mk('span', 'edit-date-display'),
+      editDate: (() => { const i = mk('input', 'edit-date'); i.type = 'date'; return i; })(),
+      editDynamicFields: mk('div', 'edit-dynamic-fields'),
+      editNoteLabel: mk('label', 'edit-note-label'),
+      editNote: mk('textarea', 'edit-note'),
+      editNoteTagsHost: mk('div', 'edit-note-tags-host'),
+      editError: mk('p', 'edit-error'),
+      btnCloseEdit: mk('button', 'btn-close-edit'),
+      btnCancelEdit: mk('button', 'btn-cancel-edit'),
+      btnDeleteEdit: mk('button', 'btn-delete-edit')
+    };
+    document.body.appendChild(editHost);
+    try {
+      const editModal = createEditRecordModal({
+        ui: editUi,
+        modals: { push: () => {}, close: async () => {}, openConfirm: async () => false },
+        getPhoto: () => null,
+        getState: () => state,
+        actions: { toast: () => {}, saveRecord: mockCtx.saveRecord, deleteRecordWithUndo: async () => {}, switchTab: () => {} }
+      });
+      editModal.bindEditEvents();
+      editModal.openEditModal({ record: state.records.find((r) => r.id === 'doc_ui_1') });
+      editUi.editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await tick();
+      const rec1AfterEdit = state.records.find((r) => r.id === 'doc_ui_1');
+      assertEqual(rec1AfterEdit.doctorQuestions.length, 2, '改期／編輯覆診預約後必須完整保留原有問題與醫生回覆');
+    } finally {
+      editHost.remove();
+    }
+  } finally {
+    modDoctor.unmount();
     host.remove();
   }
 });

@@ -69,8 +69,8 @@
  * @property {string} error
  */
 
-export const APP_VERSION = 'v1.5.8';
-export const CORE_BUILD = 'v1.5.8';
+export const APP_VERSION = 'v1.5.8a';
+export const CORE_BUILD = 'v1.5.8a';
 export const DATA_VERSION = 2;
 export const UNIFIED_DB_NAME = 'baby-tracker-unified.v1';
 export const PHOTO_CACHE_LIMIT = 30;
@@ -100,6 +100,9 @@ export const LIMITS = Object.freeze({
   maxLongNoteLen: 500,
   maxDetailLen: 80,
   maxIdLen: 80,
+  maxDoctorQuestions: 30,
+  maxDoctorQuestionLen: 120,
+  maxDoctorAnswerLen: 300,
   submitLockMs: 1200,
   tempMin: 34,
   tempMax: 42.5,

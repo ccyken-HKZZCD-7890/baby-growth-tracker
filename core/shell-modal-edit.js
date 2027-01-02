@@ -1285,6 +1285,9 @@ export function createEditRecordModal({
         } else {
           payload.detailText = q('edit-more-detail')?.value || '';
         }
+        if (subId === 'doctor' && existingRec && existingRec.subType === 'doctor' && Array.isArray(existingRec.doctorQuestions)) {
+          payload.doctorQuestions = existingRec.doctorQuestions;
+        }
       }
 
       const photoWasRemoved = Boolean(editState.photoRemoved);
